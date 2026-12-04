@@ -1,0 +1,6 @@
+Hanroll.xcodeproj/
+.build/
+xcuserdata/
+DerivedData/
+*.xcworkspace/xcuserdata/
+.swiftpm/

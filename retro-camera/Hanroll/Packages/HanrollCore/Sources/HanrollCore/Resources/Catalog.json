@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "bodies": [
+    { "id": "body_ondo", "name": "온도 R1", "summary": "살짝 따뜻하고 부드러운 기본 바디",
+      "temperatureShift": 300, "tint": 2, "contrast": 1.05, "saturation": 1.0, "highlightRolloff": 0.3, "exposureOffset": 0 },
+    { "id": "body_seorae", "name": "서래 S2", "summary": "차갑고 또렷한 도시형 바디",
+      "temperatureShift": -400, "tint": -3, "contrast": 1.15, "saturation": 0.95, "highlightRolloff": 0.15, "exposureOffset": -0.1 },
+    { "id": "body_haneul", "name": "하늘 C3", "summary": "밝고 바랜 듯한 소프트 바디",
+      "temperatureShift": 150, "tint": 5, "contrast": 0.9, "saturation": 0.9, "highlightRolloff": 0.6, "exposureOffset": 0.15 }
+  ],
+  "lenses": [
+    { "id": "lens_w28", "name": "광각 28", "summary": "넓게 담는 거리 사진용",
+      "focalLength": 28, "maxAperture": 2.8, "vignetteIntensity": 0.35, "vignetteRadius": 0.9, "edgeSoftness": 0.25, "chromaticAberration": 0.0015, "apertureBlur": 0.3 },
+    { "id": "lens_s35", "name": "스냅 35", "summary": "가볍게 들고 다니는 일상 렌즈",
+      "focalLength": 35, "maxAperture": 2.0, "vignetteIntensity": 0.25, "vignetteRadius": 1.0, "edgeSoftness": 0.15, "chromaticAberration": 0.001, "apertureBlur": 0.4 },
+    { "id": "lens_n50", "name": "표준 50", "summary": "눈으로 보는 것과 비슷한 화각",
+      "focalLength": 50, "maxAperture": 1.4, "vignetteIntensity": 0.3, "vignetteRadius": 1.0, "edgeSoftness": 0.2, "chromaticAberration": 0.0012, "apertureBlur": 0.7 },
+    { "id": "lens_p85", "name": "인물 85", "summary": "배경을 부드럽게 흐리는 인물 렌즈",
+      "focalLength": 85, "maxAperture": 1.8, "vignetteIntensity": 0.2, "vignetteRadius": 1.1, "edgeSoftness": 0.3, "chromaticAberration": 0.0008, "apertureBlur": 0.8 }
+  ],
+  "films": [
+    { "id": "film_bomnal", "name": "봄날 100", "summary": "파스텔 톤의 따뜻한 데이라이트 필름",
+      "iso": 100, "saturation": 1.05, "grainSize": 0.0006, "grainIntensity": 0.25, "grainChroma": 0.3, "halation": 0.15,
+      "shadowTint": [0.02, 0.0, -0.01], "highlightTint": [0.03, 0.015, -0.02],
+      "curves": {
+        "r": [[0, 0.04], [0.25, 0.27], [0.5, 0.53], [0.75, 0.78], [1, 0.97]],
+        "g": [[0, 0.03], [0.25, 0.26], [0.5, 0.52], [0.75, 0.77], [1, 0.96]],
+        "b": [[0, 0.05], [0.25, 0.26], [0.5, 0.5], [0.75, 0.74], [1, 0.94]] } },
+    { "id": "film_pureunbam", "name": "푸른밤 800", "summary": "차가운 텅스텐 느낌의 밤 필름",
+      "iso": 800, "saturation": 0.9, "grainSize": 0.0012, "grainIntensity": 0.45, "grainChroma": 0.4, "halation": 0.35,
+      "shadowTint": [-0.03, 0.0, 0.04], "highlightTint": [0.0, 0.01, 0.03],
+      "curves": {
+        "r": [[0, 0.02], [0.25, 0.22], [0.5, 0.48], [0.75, 0.74], [1, 0.95]],
+        "g": [[0, 0.03], [0.25, 0.24], [0.5, 0.5], [0.75, 0.76], [1, 0.97]],
+        "b": [[0, 0.07], [0.25, 0.29], [0.5, 0.55], [0.75, 0.8], [1, 1]] } },
+    { "id": "film_eunbit", "name": "은빛 400", "summary": "진한 대비의 흑백 필름",
+      "iso": 400, "saturation": 0.0, "grainSize": 0.001, "grainIntensity": 0.5, "grainChroma": 0.0, "halation": 0.0,
+      "shadowTint": [0.0, 0.0, 0.0], "highlightTint": [0.0, 0.0, 0.0],
+      "curves": {
+        "r": [[0, 0.02], [0.25, 0.2], [0.5, 0.5], [0.75, 0.8], [1, 0.98]],
+        "g": [[0, 0.02], [0.25, 0.2], [0.5, 0.5], [0.75, 0.8], [1, 0.98]],
+        "b": [[0, 0.02], [0.25, 0.2], [0.5, 0.5], [0.75, 0.8], [1, 0.98]] } },
+    { "id": "film_noeul", "name": "노을 200", "summary": "금빛 하이라이트의 저녁 필름",
+      "iso": 200, "saturation": 1.15, "grainSize": 0.0008, "grainIntensity": 0.3, "grainChroma": 0.3, "halation": 0.25,
+      "shadowTint": [0.01, -0.01, -0.02], "highlightTint": [0.05, 0.02, -0.04],
+      "curves": {
+        "r": [[0, 0.03], [0.25, 0.27], [0.5, 0.55], [0.75, 0.8], [1, 1]],
+        "g": [[0, 0.02], [0.25, 0.24], [0.5, 0.51], [0.75, 0.76], [1, 0.97]],
+        "b": [[0, 0.01], [0.25, 0.21], [0.5, 0.46], [0.75, 0.7], [1, 0.9]] } },
+    { "id": "film_sup", "name": "숲 160", "summary": "초록이 깊은 차분한 필름",
+      "iso": 160, "saturation": 1.0, "grainSize": 0.0007, "grainIntensity": 0.25, "grainChroma": 0.25, "halation": 0.1,
+      "shadowTint": [-0.01, 0.02, 0.0], "highlightTint": [0.0, 0.02, -0.01],
+      "curves": {
+        "r": [[0, 0.02], [0.25, 0.23], [0.5, 0.49], [0.75, 0.75], [1, 0.96]],
+        "g": [[0, 0.03], [0.25, 0.26], [0.5, 0.52], [0.75, 0.77], [1, 0.98]],
+        "b": [[0, 0.03], [0.25, 0.24], [0.5, 0.49], [0.75, 0.74], [1, 0.94]] } },
+    { "id": "film_gyeoul", "name": "겨울 50", "summary": "고운 입자의 맑고 차가운 필름",
+      "iso": 50, "saturation": 0.85, "grainSize": 0.0004, "grainIntensity": 0.15, "grainChroma": 0.2, "halation": 0.05,
+      "shadowTint": [-0.01, 0.0, 0.02], "highlightTint": [-0.01, 0.0, 0.02],
+      "curves": {
+        "r": [[0, 0.0], [0.25, 0.23], [0.5, 0.5], [0.75, 0.77], [1, 1]],
+        "g": [[0, 0.0], [0.25, 0.24], [0.5, 0.51], [0.75, 0.78], [1, 1]],
+        "b": [[0, 0.02], [0.25, 0.27], [0.5, 0.54], [0.75, 0.8], [1, 1]] } },
+    { "id": "film_bada", "name": "바다 400", "summary": "청록 암부의 시원한 필름",
+      "iso": 400, "saturation": 1.1, "grainSize": 0.001, "grainIntensity": 0.35, "grainChroma": 0.35, "halation": 0.2,
+      "shadowTint": [-0.03, 0.02, 0.03], "highlightTint": [0.02, 0.01, -0.01],
+      "curves": {
+        "r": [[0, 0.01], [0.25, 0.22], [0.5, 0.5], [0.75, 0.78], [1, 0.98]],
+        "g": [[0, 0.04], [0.25, 0.26], [0.5, 0.52], [0.75, 0.77], [1, 0.97]],
+        "b": [[0, 0.06], [0.25, 0.28], [0.5, 0.52], [0.75, 0.75], [1, 0.95]] } },
+    { "id": "film_yagyeong", "name": "야경 1600", "summary": "거친 입자와 번짐이 강한 고감도 필름",
+      "iso": 1600, "saturation": 0.95, "grainSize": 0.0016, "grainIntensity": 0.6, "grainChroma": 0.5, "halation": 0.6,
+      "shadowTint": [0.0, -0.01, 0.03], "highlightTint": [0.04, 0.0, -0.02],
+      "curves": {
+        "r": [[0, 0.05], [0.25, 0.25], [0.5, 0.52], [0.75, 0.79], [1, 0.97]],
+        "g": [[0, 0.04], [0.25, 0.23], [0.5, 0.5], [0.75, 0.77], [1, 0.95]],
+        "b": [[0, 0.07], [0.25, 0.26], [0.5, 0.51], [0.75, 0.76], [1, 0.95]] } }
+  ]
+}

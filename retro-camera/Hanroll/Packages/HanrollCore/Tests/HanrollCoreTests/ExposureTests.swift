@@ -1,0 +1,207 @@
+import XCTest
+@testable import HanrollCore
+
+final class ExposureTests: XCTestCase {
+    let caps = Fixtures.caps
+    /// 측광 목표 = 1/100s × ISO 100 (현재 노출이 목표와 같음)
+    let meter = MeterReading(duration: 0.01, iso: 100, targetOffset: 0)
+
+    func testApertureBrightnessFactor() {
+        XCTAssertEqual(ExposureMath.apertureBrightnessFactor(reference: 2.8, selected: 5.6), 0.25, accuracy: 1e-12)
+        XCTAssertEqual(ExposureMath.apertureBrightnessFactor(reference: 2.8, selected: 1.4), 4, accuracy: 1e-12)
+        XCTAssertEqual(ExposureMath.apertureBrightnessFactor(reference: 2, selected: 0), 1)
+        XCTAssertEqual(ExposureMath.apertureBrightnessFactor(reference: .nan, selected: 2), 1)
+        XCTAssertEqual(ExposureMath.apertureEV(reference: 2, selected: 4), -2, accuracy: 1e-12)
+    }
+
+    func testReferenceApertureUsesDeviceValueOrDocumentedConstant() {
+        XCTAssertEqual(ExposureMath.referenceAperture(caps), 1.78)
+        var c = caps; c.lensAperture = nil
+        XCTAssertEqual(ExposureMath.referenceAperture(c), ExposureMath.fallbackReferenceAperture)
+        c.lensAperture = .infinity
+        XCTAssertEqual(ExposureMath.referenceAperture(c), ExposureMath.fallbackReferenceAperture)
+    }
+
+    func testAutoModeClampsBiasAndIgnoresApertureBrightness() {
+        var s = ExposureSettings(mode: .auto, bias: 12, virtualAperture: 16)
+        var p = ExposureMath.plan(settings: s, caps: caps, meter: meter, focalLength35: 28)
+        XCTAssertEqual(p.device, .auto(bias: 8))
+        XCTAssertTrue(p.limits.contains(.biasMax))
+        XCTAssertEqual(p.renderEV, 0) // 자동 노출에서는 가상 f 밝기 계수를 곱하지 않는다
+        s.bias = -1
+        p = ExposureMath.plan(settings: s, caps: caps, meter: meter, focalLength35: 28)
+        XCTAssertEqual(p.device, .auto(bias: -1))
+        XCTAssertTrue(p.limits.isEmpty)
+    }
+
+    func testShutterPriorityCompensatesWithISO() {
+        let s = ExposureSettings(mode: .shutterPriority, bias: 0, shutter: 1.0 / 400)
+        let p = ExposureMath.plan(settings: s, caps: caps, meter: meter, focalLength35: 28)
+        guard case let .custom(d, iso) = p.device else { return XCTFail() }
+        XCTAssertEqual(d, 1.0 / 400, accuracy: 1e-12)
+        XCTAssertEqual(iso, 400, accuracy: 1e-9)
+        XCTAssertEqual(p.renderEV, 0, accuracy: 1e-9)
+        XCTAssertFalse(p.limits.contains(.digitalCompensation))
+        XCTAssertEqual(p.meterEV!, 0, accuracy: 1e-9)
+    }
+
+    func testShutterPriorityHitsISOLimitAndMarksDigitalCompensation() {
+        let s = ExposureSettings(mode: .shutterPriority, bias: 0, shutter: 1.0 / 16000)
+        let p = ExposureMath.plan(settings: s, caps: caps, meter: meter, focalLength35: 28)
+        guard case let .custom(_, iso) = p.device else { return XCTFail() }
+        XCTAssertEqual(iso, caps.maxISO)
+        XCTAssertTrue(p.limits.contains(.isoMax))
+        XCTAssertTrue(p.limits.contains(.digitalCompensation))
+        XCTAssertGreaterThan(p.renderEV, 0)
+        XCTAssertLessThanOrEqual(p.renderEV, 4)
+    }
+
+    func testShutterPriorityAppliesEVToTargetExposure() {
+        let s = ExposureSettings(mode: .shutterPriority, bias: 1, shutter: 1.0 / 100)
+        let p = ExposureMath.plan(settings: s, caps: caps, meter: meter, focalLength35: 28)
+        guard case let .custom(_, iso) = p.device else { return XCTFail() }
+        XCTAssertEqual(iso, 200, accuracy: 1e-9)
+    }
+
+    func testVirtualAperturePriorityKeepsMeteredBrightness() {
+        // 기준 f1.78에서 f3.56으로 조이면 셔터가 4배 느려지고 ISO가 내려가 밝기 유지
+        let m = MeterReading(duration: 0.01, iso: 400, targetOffset: 0)
+        let s = ExposureSettings(mode: .virtualAperturePriority, bias: 0, virtualAperture: 3.56)
+        let p = ExposureMath.plan(settings: s, caps: caps, meter: m, focalLength35: 28)
+        guard case let .custom(d, iso) = p.device else { return XCTFail() }
+        XCTAssertEqual(d, 0.04, accuracy: 1e-9)
+        XCTAssertEqual(iso, 100, accuracy: 1e-9)
+        XCTAssertEqual(d * iso, 0.01 * 400, accuracy: 1e-9)
+        XCTAssertEqual(p.renderEV, 0, accuracy: 1e-9) // 보정 뒤 f 계수를 다시 곱하지 않는다
+        XCTAssertTrue(p.handheldWarning) // 1/25s > 1/28s
+    }
+
+    func testVirtualAperturePriorityFallsBackToShutterWhenISOAtLimit() {
+        // 매우 밝은 장면: ISO 최저에 닿으면 셔터를 빠르게 해서 맞춘다
+        let bright = MeterReading(duration: 1.0 / 8000, iso: 32, targetOffset: 0)
+        let s = ExposureSettings(mode: .virtualAperturePriority, bias: 0, virtualAperture: 16)
+        let p = ExposureMath.plan(settings: s, caps: caps, meter: bright, focalLength35: 28)
+        guard case let .custom(d, iso) = p.device else { return XCTFail() }
+        XCTAssertEqual(d * iso, 32.0 / 8000, accuracy: 1e-12)
+        XCTAssertEqual(p.renderEV, 0, accuracy: 1e-9)
+    }
+
+    func testManualKeepsValuesAndAppliesVirtualApertureToRendering() {
+        let s = ExposureSettings(mode: .manual, bias: 2, virtualAperture: 3.56, shutter: 1.0 / 100, iso: 100)
+        let p = ExposureMath.plan(settings: s, caps: caps, meter: meter, focalLength35: 28)
+        XCTAssertEqual(p.device, .custom(duration: 0.01, iso: 100))
+        XCTAssertEqual(p.renderEV, -2, accuracy: 1e-9) // f값↑ → 어두워짐
+        XCTAssertFalse(p.biasEnabled) // M에서는 EV 비활성
+        XCTAssertEqual(p.meterEV!, -2, accuracy: 1e-9)
+    }
+
+    func testManualClampsOutOfRangeAndInvalidNumbers() {
+        let s = ExposureSettings(mode: .manual, bias: 0, virtualAperture: .nan, shutter: 60, iso: .infinity)
+        let p = ExposureMath.plan(settings: s, caps: caps, meter: nil, focalLength35: 28)
+        guard case let .custom(d, iso) = p.device else { return XCTFail() }
+        XCTAssertEqual(d, caps.maxDuration)
+        XCTAssertEqual(iso, caps.minISO) // 비유한 값은 안전한 최솟값
+        XCTAssertTrue(p.limits.contains(.shutterMax))
+        XCTAssertTrue(p.limits.contains(.invalidInput))
+        XCTAssertTrue(d.isFinite && iso.isFinite)
+        XCTAssertNil(p.meterEV)
+    }
+
+    func testNegativeAndZeroInputs() {
+        let s = ExposureSettings(mode: .manual, bias: 0, virtualAperture: -2, shutter: 0, iso: -100)
+        let p = ExposureMath.plan(settings: s, caps: caps, meter: meter, focalLength35: .nan)
+        guard case let .custom(d, iso) = p.device else { return XCTFail() }
+        XCTAssertEqual(d, caps.minDuration)
+        XCTAssertEqual(iso, caps.minISO)
+        XCTAssertTrue(p.limits.contains(.shutterMin))
+        XCTAssertTrue(p.limits.contains(.isoMin))
+        XCTAssertTrue(p.limits.contains(.invalidInput))
+        XCTAssertTrue(p.renderEV.isFinite)
+    }
+
+    func testMeterReadingWithNonFiniteValues() {
+        XCTAssertNil(MeterReading(duration: .nan, iso: 100, targetOffset: 0).meteredExposureProduct)
+        XCTAssertNil(MeterReading(duration: 0.01, iso: 0, targetOffset: 0).meteredExposureProduct)
+        XCTAssertEqual(MeterReading(duration: 0.01, iso: 100, targetOffset: 1).meteredExposureProduct!, 0.5, accuracy: 1e-12)
+    }
+
+    func testMeterDisplayIsClampedToPlusMinusThree() {
+        let s = ExposureSettings(mode: .manual, virtualAperture: 1.78, shutter: 1, iso: 3072)
+        let p = ExposureMath.plan(settings: s, caps: caps, meter: meter, focalLength35: 28)
+        XCTAssertEqual(p.meterEV, 3)
+    }
+
+    func testHandheldLimit() {
+        XCTAssertTrue(ExposureMath.isBelowHandheldLimit(shutter: 1.0 / 30, focalLength35: 50))
+        XCTAssertFalse(ExposureMath.isBelowHandheldLimit(shutter: 1.0 / 60, focalLength35: 50))
+        XCTAssertFalse(ExposureMath.isBelowHandheldLimit(shutter: .nan, focalLength35: 50))
+    }
+
+    func testStopsRespectDeviceRange() {
+        let shutters = ExposureMath.shutterStops(caps: caps)
+        XCTAssertEqual(shutters.first!, 1.0 / 8000, accuracy: 1e-12)
+        XCTAssertEqual(shutters.last!, 1)
+        let isos = ExposureMath.isoStops(caps: caps)
+        XCTAssertTrue(isos.allSatisfy { $0 >= 32 * 0.999 && $0 <= 3072 * 1.001 })
+        XCTAssertTrue(isos.contains(100))
+        XCTAssertTrue(isos.contains(400))
+        XCTAssertEqual(ExposureMath.apertureStops(lensMaxAperture: 2.8).first, 2.8)
+        var broken = caps; broken.minISO = 500; broken.maxISO = 100
+        XCTAssertEqual(ExposureMath.isoStops(caps: broken), [])
+    }
+
+    func testShutterLabels() {
+        XCTAssertEqual(ExposureMath.shutterLabel(1.0 / 125), "1/125")
+        XCTAssertEqual(ExposureMath.shutterLabel(2), "2\"")
+        XCTAssertEqual(ExposureMath.shutterLabel(.nan), "–")
+    }
+}
+
+/// 가짜 기기 지원 매트릭스
+final class CapabilityMatrixTests: XCTestCase {
+    func caps(custom: Bool, bias: Bool, isoValid: Bool = true) -> ExposureCapabilities {
+        ExposureCapabilities(supportsCustom: custom, supportsContinuousAuto: true, supportsBias: bias,
+                             minISO: isoValid ? 50 : .nan, maxISO: 2000, minDuration: 1e-4, maxDuration: 0.5,
+                             minBias: bias ? -2 : 0, maxBias: bias ? 2 : 0, lensAperture: 2.2)
+    }
+
+    func testMatrix() {
+        let meter = MeterReading(duration: 0.01, iso: 100, targetOffset: 0)
+        for custom in [true, false] {
+            for bias in [true, false] {
+                for isoValid in [true, false] {
+                    let c = caps(custom: custom, bias: bias, isoValid: isoValid)
+                    let usable = custom && isoValid
+                    XCTAssertEqual(ExposureMath.availableModes(c), usable ? ExposureMode.allCases : [.auto])
+                    for mode in ExposureMode.allCases {
+                        let p = ExposureMath.plan(settings: ExposureSettings(mode: mode, bias: 1.5), caps: c, meter: meter, focalLength35: 35)
+                        if mode.requiresCustom && !usable {
+                            // 지원하지 않을 때만 Auto로 복귀하고 이유를 남긴다
+                            XCTAssertEqual(p.mode, .auto)
+                            XCTAssertNotNil(p.fallbackReason)
+                        } else {
+                            XCTAssertEqual(p.mode, mode)
+                            XCTAssertNil(p.fallbackReason)
+                        }
+                        // 하드웨어 호출 전에 값이 제한돼야 한다
+                        switch p.device {
+                        case .auto(let b):
+                            XCTAssertTrue(bias ? (-2...2).contains(b) : b == 0)
+                        case .custom(let d, let iso):
+                            XCTAssertTrue((1e-4...0.5).contains(d))
+                            XCTAssertTrue((50...2000).contains(iso))
+                        }
+                        if !bias { XCTAssertFalse(p.biasEnabled) }
+                    }
+                }
+            }
+        }
+    }
+
+    func testSupportedModeIsNeverSilentlyChanged() {
+        let c = caps(custom: true, bias: true)
+        for mode in ExposureMode.allCases {
+            XCTAssertEqual(ExposureMath.resolveMode(mode, caps: c).mode, mode)
+        }
+    }
+}
