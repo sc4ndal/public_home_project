@@ -1,0 +1,35 @@
+# Codemagic(개인 무료 플랜: 월 500분 macOS M2)용 대체 빌드.
+# GitHub Actions(.github/workflows/hanroll-ios.yml)와 같은 .ipa를 만든다.
+# 자동 트리거 없음: Codemagic 화면에서 브랜치를 골라 'Start new build'로만 실행(두 곳에서 중복 빌드 방지).
+workflows:
+  hanroll-unsigned-ipa:
+    name: Hanroll unsigned IPA
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    environment:
+      xcode: latest
+    scripts:
+      - name: Xcode 프로젝트 생성(XcodeGen)
+        script: |
+          cd "$CM_BUILD_DIR/retro-camera/Hanroll"
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+      - name: 기기용 빌드(서명 없음)
+        script: |
+          cd "$CM_BUILD_DIR/retro-camera/Hanroll"
+          xcodebuild build \
+            -project Hanroll.xcodeproj -scheme Hanroll -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/device \
+            CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO
+      - name: .ipa 포장
+        script: |
+          cd "$CM_BUILD_DIR/retro-camera/Hanroll"
+          APP=build/device/Build/Products/Release-iphoneos/Hanroll.app
+          test -d "$APP" || { echo "Hanroll.app 없음"; exit 1; }
+          plutil -extract NSCameraUsageDescription raw "$APP/Info.plist"
+          rm -rf build/ipa && mkdir -p build/ipa/Payload
+          cp -R "$APP" build/ipa/Payload/
+          (cd build/ipa && zip -qry ../Hanroll-unsigned.ipa Payload)
+    artifacts:
+      - retro-camera/Hanroll/build/Hanroll-unsigned.ipa

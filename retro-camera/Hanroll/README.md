@@ -15,7 +15,7 @@
 ## 실행
 
 ```sh
-cd SubP/retro-camera/Hanroll
+cd retro-camera/Hanroll
 xcodegen generate          # Hanroll.xcodeproj 생성
 open Hanroll.xcodeproj
 ```

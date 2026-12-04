@@ -1,0 +1,110 @@
+# 한롤(Hanroll) iOS 빌드: Mac 없이 GitHub의 macOS 러너에서
+#  1) HanrollCore 단위 테스트
+#  2) 시뮬레이터 빌드 + 앱 테스트(AppTests)
+#  3) 서명 안 된 기기용 .ipa(Sideloadly 등으로 무료 Apple ID 서명·설치용)
+#  4) 시뮬레이터용 .app zip(Appetize.io 등 브라우저 시뮬레이터 업로드용)
+# 컴파일 오류는 xcbeautify가 GitHub 주석(annotation)으로 남긴다.
+name: Hanroll iOS
+
+on:
+  push:
+    branches: ['claude/**', main]
+    paths:
+      - 'retro-camera/Hanroll/**'
+      - '!retro-camera/Hanroll/**/*.md'
+      - '.github/workflows/hanroll-ios.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: hanroll-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: retro-camera/Hanroll
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 도구 확인
+        run: |
+          xcodebuild -version
+          brew install xcodegen xcbeautify
+
+      - name: HanrollCore 단위 테스트
+        working-directory: retro-camera/Hanroll/Packages/HanrollCore
+        run: swift test
+
+      - name: Xcode 프로젝트 생성
+        run: xcodegen generate
+
+      - name: 시뮬레이터 빌드 + 앱 테스트
+        run: |
+          set -o pipefail
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)["devices"]
+          ios = sorted((k for k in d if "iOS" in k), key=lambda k: [int(x) for x in k.rsplit("iOS-", 1)[-1].split("-")])
+          for k in reversed(ios):
+              for dev in d[k]:
+                  if dev["name"].startswith("iPhone"):
+                      print(dev["udid"]); sys.exit(0)
+          sys.exit(1)')
+          echo "simulator: $UDID"
+          xcodebuild test \
+            -project Hanroll.xcodeproj -scheme Hanroll \
+            -destination "id=$UDID" \
+            -derivedDataPath build/sim \
+            -resultBundlePath build/AppTests.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            | xcbeautify --renderer github-actions
+
+      - name: 결과 요약(주석으로 남김)
+        if: always()
+        run: |
+          if [ -d build/AppTests.xcresult ]; then
+            S=$(xcrun xcresulttool get test-results summary --path build/AppTests.xcresult --compact 2>/dev/null || true)
+            echo "::notice title=AppTests::$(echo "$S" | python3 -c 'import json,sys
+          try:
+              d=json.load(sys.stdin); print("result=%s total=%s passed=%s failed=%s skipped=%s" % (d.get("result"), d.get("totalTestCount"), d.get("passedTests"), d.get("failedTests"), d.get("skippedTests")))
+          except Exception as e:
+              print("요약 읽기 실패:", e)')"
+          fi
+          PL=build/sim/Build/Products/Debug-iphonesimulator/Hanroll.app/Info.plist
+          if [ -f "$PL" ]; then
+            for k in NSCameraUsageDescription NSPhotoLibraryAddUsageDescription CFBundleDisplayName; do
+              v=$(plutil -extract "$k" raw "$PL" 2>/dev/null) || { echo "::error title=Info.plist::$k 없음"; exit 1; }
+              echo "::notice title=Info.plist $k::$v"
+            done
+            test -f build/sim/Build/Products/Debug-iphonesimulator/Hanroll.app/PrivacyInfo.xcprivacy \
+              && echo "::notice title=PrivacyInfo::포함됨" || echo "::error title=PrivacyInfo::앱 번들에 없음"
+          fi
+
+      - name: 시뮬레이터 앱 압축
+        run: |
+          cd build/sim/Build/Products/Debug-iphonesimulator
+          zip -qry "$GITHUB_WORKSPACE/Hanroll-simulator.zip" Hanroll.app
+
+      - name: 기기용 빌드(서명 없음) → .ipa
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project Hanroll.xcodeproj -scheme Hanroll -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/device \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            | xcbeautify --renderer github-actions
+          mkdir -p Payload
+          cp -R build/device/Build/Products/Release-iphoneos/Hanroll.app Payload/
+          zip -qry "$GITHUB_WORKSPACE/Hanroll-unsigned.ipa" Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Hanroll-builds
+          path: |
+            Hanroll-unsigned.ipa
+            Hanroll-simulator.zip
+          retention-days: 14

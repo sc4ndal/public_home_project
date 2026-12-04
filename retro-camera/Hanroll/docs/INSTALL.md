@@ -2,7 +2,7 @@
 
 ## 1. 빌드: GitHub Actions (자동)
 
-`SubP/retro-camera/Hanroll/` 아래 코드가 바뀌어 푸시되면 `.github/workflows/hanroll-ios.yml`이 GitHub의 macOS 러너에서 자동으로 돈다(1회 약 3분).
+`retro-camera/Hanroll/` 아래 코드가 바뀌어 푸시되면 `.github/workflows/hanroll-ios.yml`이 GitHub의 macOS 러너에서 자동으로 돈다(1회 약 3분).
 
 1. HanrollCore 단위 테스트
 2. 시뮬레이터 빌드 + 앱 테스트(AppTests)
@@ -11,9 +11,9 @@
 
 **받는 법:** GitHub 저장소 → Actions → `Hanroll iOS` → 최근 실행 → 맨 아래 Artifacts의 `Hanroll-builds` 다운로드(14일 보관) → 압축 풀기.
 
-> 비공개 저장소라 macOS 실행 시간은 무료 Actions 할당량에서 차감된다(macOS는 Linux보다 비쌈). 문서(`*.md`)만 바꾼 푸시는 빌드하지 않는다.
+> 공개 저장소라 GitHub 표준 macOS 러너를 무료로 쓴다. 문서(`*.md`)만 바꾼 푸시는 빌드하지 않는다. 아티팩트는 저장소에 로그인한 사람이면 누구나 받을 수 있다.
 
-**대안: Codemagic** (Actions 할당량이 부족할 때). 저장소 루트의 `codemagic.yaml`이 같은 `.ipa`를 만든다.
+**대안: Codemagic** (GitHub macOS 러너 대기가 길 때 등). 저장소 루트의 `codemagic.yaml`이 같은 `.ipa`를 만든다.
 1. [codemagic.io](https://codemagic.io/)에 GitHub로 가입(개인 계정 — 팀 계정은 무료 분이 없음) → 이 저장소 추가
 2. 워크플로 `Hanroll unsigned IPA` 선택 → 브랜치 고르고 Start new build(자동 실행 없음)
 3. 빌드가 끝나면 Artifacts의 `Hanroll-unsigned.ipa` 다운로드
