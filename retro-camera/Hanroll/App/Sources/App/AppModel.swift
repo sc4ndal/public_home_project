@@ -77,6 +77,8 @@ final class AppModel: ObservableObject {
     private var lastExposureApply = Date.distantPast
     private var photosProcessing = false
     private var launched = false
+    /// 사진 앱 저장 설정을 한 번도 저장한 적 없음(첫 실행). 기본값 켜짐을 안내하는 데 쓴다.
+    private let photosChoiceUnset: Bool
     private let previewSeed: UInt64 = 0x5EED
 
     private enum Keys {
@@ -98,7 +100,9 @@ final class AppModel: ObservableObject {
         filmID = savedFilm.flatMap { catalog.film($0)?.id } ?? catalog.films[0].id
         aspect = defaults.string(forKey: Keys.aspect).flatMap(AspectRatio.init(rawValue:)) ?? .threeTwo
         favorites = Set(defaults.stringArray(forKey: Keys.favorites) ?? [])
-        savePhotosEnabled = defaults.bool(forKey: Keys.savePhotos)
+        // 사진 앱 저장은 기본 켜짐(사용자 결정). 사용자가 끈 적이 있으면 그 값을 따른다.
+        photosChoiceUnset = defaults.object(forKey: Keys.savePhotos) == nil
+        savePhotosEnabled = (defaults.object(forKey: Keys.savePhotos) as? Bool) ?? true
         plan = ExposureMath.plan(settings: ExposureSettings(), caps: DeviceCapabilities.none.exposure, meter: nil, focalLength35: 28)
 
         camera.onEvent = { [weak self] event in self?.handle(event) }
@@ -130,6 +134,11 @@ final class AppModel: ObservableObject {
     func launch() {
         guard !launched else { return }
         launched = true
+        if photosChoiceUnset {
+            // 첫 실행: 기본값을 기록하고 iCloud 동기화 가능성을 한 번 알린다(권한 창은 첫 저장 때 뜬다).
+            defaults.set(savePhotosEnabled, forKey: Keys.savePhotos)
+            showICloudNotice = true
+        }
         if let store {
             let report = store.loadAndRecover()
             reloadAlbum()

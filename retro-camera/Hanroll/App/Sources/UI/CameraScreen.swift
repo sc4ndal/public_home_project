@@ -24,7 +24,7 @@ struct CameraScreen: View {
             Button("확인", role: .cancel) {}
             Button("저장 안 함") { model.savePhotosEnabled = false }
         } message: {
-            Text("앞으로 찍는 사진을 사진 앱에도 추가해요. 사진 앱에 저장된 사진은 기기의 iCloud 사진 설정에 따라 동기화될 수 있어요. 앱은 iCloud 설정을 바꾸지 않아요. 첫 저장 때 '사진 추가' 권한을 물어봐요.")
+            Text("찍은 사진을 앱 안 앨범과 함께 사진 앱에도 저장해요(위치 정보는 빼요). 사진 앱의 사진은 기기의 iCloud 사진 설정에 따라 동기화될 수 있어요. 앱은 iCloud 설정을 바꾸지 않아요. 첫 저장 때 '사진 추가' 권한을 물어봐요. 나중에 노출 패널에서 끌 수 있어요.")
         }
     }
 
