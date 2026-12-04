@@ -514,7 +514,7 @@ final class AVCameraService: NSObject, CameraService {
                 case .audioDeviceInUseByAnotherClient, .videoDeviceInUseByAnotherClient: message = "다른 앱이나 통화가 카메라를 사용 중이에요."
                 case .videoDeviceNotAvailableWithMultipleForegroundApps: message = "여러 앱을 함께 띄운 상태에서는 카메라를 쓸 수 없어요."
                 case .videoDeviceNotAvailableDueToSystemPressure: message = "기기가 뜨거워 카메라를 잠시 멈췄어요."
-                @unknown default: break
+                default: break  // 새 SDK에서 추가된 이유는 기본 문구로 안내
                 }
             }
             self?.emit(.state(.interrupted(message)))

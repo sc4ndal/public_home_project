@@ -22,8 +22,7 @@ targets:
       - path: App/Sources
       - path: App/Resources
         buildPhase: resources
-    info:
-      path: App/Info.plist
+    # 주의: XcodeGen의 `info:` 키를 쓰면 Info.plist를 다시 생성해 권한 문구가 지워진다. 파일을 그대로 쓴다.
     dependencies:
       - package: HanrollCore
     settings:
