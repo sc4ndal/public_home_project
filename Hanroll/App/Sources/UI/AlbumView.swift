@@ -1,0 +1,229 @@
+import HanrollCore
+import ImageIO
+import SwiftUI
+import UIKit
+
+/// 앱 안 앨범. 롤별로 묶어 보여 준다.
+struct AlbumView: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    private var rolls: [(roll: Int, records: [PhotoRecord])] {
+        Dictionary(grouping: model.records, by: \.roll)
+            .map { entry -> (roll: Int, records: [PhotoRecord]) in
+                (roll: entry.key, records: entry.value.sorted { $0.cut < $1.cut })
+            }
+            .sorted { $0.roll > $1.roll }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if model.records.isEmpty {
+                    VStack(spacing: 8) {
+                        Image(systemName: "film").font(.largeTitle)
+                        Text("아직 찍은 사진이 없어요").font(.headline)
+                        Text("롤 \(model.counter.roll) · \(model.counter.remainingInRoll)컷 남음").font(.footnote)
+                    }
+                    .foregroundStyle(.secondary)
+                } else {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 18, pinnedViews: [.sectionHeaders]) {
+                            ForEach(rolls, id: \.roll) { group in
+                                Section {
+                                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 4)], spacing: 4) {
+                                        ForEach(group.records) { rec in
+                                            NavigationLink(value: rec.id) {
+                                                Thumbnail(record: rec)
+                                            }
+                                            .accessibilityLabel("롤 \(rec.roll) \(rec.cut)번째 컷")
+                                        }
+                                    }
+                                    .padding(.horizontal, 4)
+                                } header: {
+                                    HStack {
+                                        Text("롤 \(group.roll)").font(.headline)
+                                        Spacer()
+                                        Text("\(group.records.count)/\(RollCounter.cutsPerRoll)").font(.footnote.monospacedDigit())
+                                    }
+                                    .padding(.horizontal, 12).padding(.vertical, 6)
+                                    .background(.bar)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("앨범")
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(for: UUID.self) { id in
+                PhotoDetailView(id: id)
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("닫기") { dismiss() }
+                }
+                #if DEBUG
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        Button("새 롤 시작(개발용)") { model.debugStartNewRoll() }
+                    } label: { Image(systemName: "ellipsis.circle") }
+                }
+                #endif
+            }
+        }
+    }
+}
+
+struct Thumbnail: View {
+    @EnvironmentObject var model: AppModel
+    let record: PhotoRecord
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            Rectangle().fill(Color.gray.opacity(0.2))
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else if model.isFileMissing(record) {
+                Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+            }
+            HStack(spacing: 3) {
+                Text(String(format: "%02ld", record.cut)).font(.caption2.monospacedDigit().weight(.bold))
+                if let icon = photosIcon {
+                    Image(systemName: icon).font(.caption2)
+                }
+            }
+            .padding(3)
+            .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 3))
+            .foregroundStyle(.white)
+            .padding(3)
+        }
+        .aspectRatio(1, contentMode: .fill)
+        .clipped()
+        .task(id: record.id) {
+            guard let url = model.thumbnailURL(for: record) else { return }
+            image = await ImageLoader.thumbnail(url: url, maxPixel: 300)
+        }
+    }
+
+    private var photosIcon: String? {
+        switch record.photosState {
+        case .saved: return "checkmark.circle"
+        case .pending, .saving: return "arrow.up.circle"
+        case .retryableFailure, .permissionDenied: return "exclamationmark.circle"
+        case .outcomeUnknown: return "questionmark.circle"
+        case .notRequested: return nil
+        }
+    }
+}
+
+struct PhotoDetailView: View {
+    @EnvironmentObject var model: AppModel
+    let id: UUID
+    @State private var image: UIImage?
+
+    private var record: PhotoRecord? { model.records.first { $0.id == id } }
+
+    var body: some View {
+        ScrollView {
+            if let rec = record {
+                VStack(alignment: .leading, spacing: 14) {
+                    Group {
+                        if let image {
+                            Image(uiImage: image).resizable().scaledToFit()
+                        } else if model.isFileMissing(rec) {
+                            Label("사진 파일을 찾을 수 없어요.", systemImage: "exclamationmark.triangle")
+                                .frame(maxWidth: .infinity, minHeight: 200)
+                        } else {
+                            ProgressView().frame(maxWidth: .infinity, minHeight: 200)
+                        }
+                    }
+                    photosSection(rec)
+                    metadata(rec)
+                }
+                .padding()
+                .task(id: rec.id) {
+                    guard let url = model.thumbnailURL(for: rec) else { return }
+                    image = await ImageLoader.thumbnail(url: url, maxPixel: 2000)
+                }
+            } else {
+                Text("사진을 찾을 수 없어요.").padding()
+            }
+        }
+        .navigationTitle(record.map { "롤 \($0.roll) · \($0.cut)" } ?? "")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder private func photosSection(_ rec: PhotoRecord) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("사진 앱").font(.headline)
+            switch rec.photosState {
+            case .notRequested:
+                Text("앱 안 앨범에만 저장돼 있어요.").font(.footnote)
+                Button("사진 앱에 저장") { model.requestPhotosSave(rec.id) }
+            case .pending, .saving:
+                HStack { ProgressView(); Text("사진 앱에 저장 중이에요.").font(.footnote) }
+            case .saved:
+                Label("사진 앱에 저장됨", systemImage: "checkmark.circle").font(.footnote)
+            case .retryableFailure, .permissionDenied, .outcomeUnknown:
+                if let msg = PhotosSaveMachine.userMessage(rec.photosState) {
+                    Text(msg).font(.footnote)
+                }
+                Button(rec.photosState == .outcomeUnknown ? "다시 저장(중복될 수 있어요)" : "다시 저장") {
+                    model.userRetryPhotosSave(rec.id)
+                }
+                if rec.photosState == .permissionDenied {
+                    Button("설정 열기") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                    }
+                }
+            }
+        }
+    }
+
+    private func metadata(_ rec: PhotoRecord) -> some View {
+        let s = rec.snapshot
+        let rows: [(String, String)] = [
+            ("촬영", rec.createdAt.formatted(date: .abbreviated, time: .shortened)),
+            ("카메라 · 렌즈 · 필름", "\(s.body.name) · \(s.lens.name) · \(s.film.name)"),
+            ("비율 · 크기", "\(s.aspect.rawValue) · \(rec.pixelWidth)×\(rec.pixelHeight)"),
+            ("노출 모드", s.mode.label),
+            ("센서 ISO · 셔터", "\(formatISO(s.sensorISO)) · \(ExposureMath.shutterLabel(s.shutter))"),
+            ("노출 보정", formatEV(s.bias) + " EV"),
+            ("가상 조리개", formatF(s.virtualAperture) + " (렌더링 근사)"),
+            ("렌더링 노출", formatEV(s.renderEV) + " EV"),
+            ("화각", "\(Int(s.effectiveFocalLength.rounded()))mm · \(s.zoomKind)"),
+            ("카메라", s.frontCamera ? "전면" : "후면"),
+            ("위치 정보", "저장 안 함")
+        ]
+        return VStack(alignment: .leading, spacing: 6) {
+            Text("정보").font(.headline)
+            ForEach(rows, id: \.0) { row in
+                HStack(alignment: .top) {
+                    Text(row.0).foregroundStyle(.secondary)
+                    Spacer()
+                    Text(row.1).multilineTextAlignment(.trailing)
+                }
+                .font(.footnote)
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+}
+
+/// ImageIO로 원본 전체를 디코딩하지 않고 축소본을 만든다.
+enum ImageLoader {
+    static func thumbnail(url: URL, maxPixel: Int) async -> UIImage? {
+        await Task.detached(priority: .userInitiated) {
+            guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+            let opts: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixel
+            ]
+            guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
+            return UIImage(cgImage: cg)
+        }.value
+    }
+}

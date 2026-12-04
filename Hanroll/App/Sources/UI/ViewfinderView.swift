@@ -1,0 +1,160 @@
+import HanrollCore
+import MetalKit
+import SwiftUI
+import UIKit
+
+/// MTKView를 감싸고 탭(초점)·길게 누르기(초점·노출 고정, 구현 가정) 위치를 넘겨준다.
+struct MetalViewfinder: UIViewRepresentable {
+    let renderer: PreviewRenderer
+    var onTap: (CGPoint, CGSize) -> Void
+    var onLongPress: (CGPoint, CGSize) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> MTKView {
+        let view = MTKView(frame: .zero, device: SharedCI.metalDevice)
+        renderer.configure(view)
+        view.isAccessibilityElement = true
+        view.accessibilityLabel = "뷰파인더"
+        view.accessibilityHint = "두 번 탭하면 가운데에 초점을 맞춰요."
+        view.accessibilityTraits = .allowsDirectInteraction
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped(_:)))
+        let long = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.longPressed(_:)))
+        long.minimumPressDuration = 0.5
+        view.addGestureRecognizer(tap)
+        view.addGestureRecognizer(long)
+        return view
+    }
+
+    func updateUIView(_ uiView: MTKView, context: Context) {
+        context.coordinator.parent = self
+    }
+
+    final class Coordinator: NSObject {
+        var parent: MetalViewfinder
+        init(_ parent: MetalViewfinder) { self.parent = parent }
+
+        @objc func tapped(_ g: UITapGestureRecognizer) {
+            guard let v = g.view else { return }
+            parent.onTap(g.location(in: v), v.bounds.size)
+        }
+
+        @objc func longPressed(_ g: UILongPressGestureRecognizer) {
+            guard g.state == .began, let v = g.view else { return }
+            parent.onLongPress(g.location(in: v), v.bounds.size)
+        }
+    }
+}
+
+struct ViewfinderView: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                Color.black
+                MetalViewfinder(renderer: model.renderer,
+                                onTap: { p, size in model.tapFocus(at: p, viewSize: size, lock: false) },
+                                onLongPress: { p, size in model.tapFocus(at: p, viewSize: size, lock: true) })
+                if let marker = model.focusMarker {
+                    FocusSquare(event: model.focusEvent, locked: model.focusLocked)
+                        .position(marker)
+                        .allowsHitTesting(false)
+                }
+                VStack {
+                    HStack {
+                        if model.focusLocked {
+                            Button { model.unlockFocus() } label: {
+                                Label("초점·노출 고정", systemImage: "lock.fill")
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 8).padding(.vertical, 4)
+                                    .background(Theme.accent.opacity(0.85), in: Capsule())
+                                    .foregroundStyle(.black)
+                            }
+                            .accessibilityHint("탭하면 고정을 풀어요")
+                        }
+                        Spacer()
+                        if model.capabilities.isSimulated {
+                            Text("시뮬레이터 샘플 장면")
+                                .font(.caption2)
+                                .padding(4)
+                                .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 4))
+                        }
+                    }
+                    Spacer()
+                    HStack {
+                        if model.manualFocusPosition != nil {
+                            Text("수동 초점 · 피킹")
+                                .font(.caption2)
+                                .padding(4)
+                                .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 4))
+                        }
+                        Spacer()
+                        Text(model.aspect.rawValue)
+                            .font(.caption2.monospacedDigit())
+                            .padding(4)
+                            .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 4))
+                    }
+                }
+                .padding(8)
+                .foregroundStyle(.white)
+                overlayMessage
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .aspectRatio(1 / model.aspect.longOverShort, contentMode: .fit)
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+
+    @ViewBuilder private var overlayMessage: some View {
+        switch model.sessionState {
+        case .interrupted(let message), .failed(let message):
+            Text(message)
+                .font(.callout)
+                .multilineTextAlignment(.center)
+                .padding()
+                .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 8))
+                .padding()
+        case .idle where model.cameraAuthorization == .authorized:
+            ProgressView().tint(.white)
+        default:
+            EmptyView()
+        }
+    }
+}
+
+struct FocusSquare: View {
+    var event: FocusEvent?
+    var locked: Bool
+
+    var color: Color {
+        switch event {
+        case .succeeded: return .green
+        case .failed: return Theme.warning
+        case .exposureOnly: return Theme.simulated
+        default: return Theme.accent
+        }
+    }
+
+    var label: String {
+        switch event {
+        case .succeeded: return locked ? "초점 고정" : "초점 맞음"
+        case .failed: return "초점 실패"
+        case .exposureOnly: return "노출만 맞춤"
+        default: return "초점 맞추는 중"
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Rectangle()
+                .strokeBorder(color, lineWidth: 1.5)
+                .frame(width: 72, height: 72)
+            Text(label)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(color)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+    }
+}

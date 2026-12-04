@@ -1,0 +1,60 @@
+# XcodeGen 프로젝트 정의. 생성: `xcodegen generate` → Hanroll.xcodeproj
+name: Hanroll
+options:
+  bundleIdPrefix: com.example.hanroll   # 배포 전 실제 번들 ID로 바꾸세요
+  deploymentTarget:
+    iOS: "16.4"
+  developmentLanguage: ko
+packages:
+  HanrollCore:
+    path: Packages/HanrollCore
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.4"
+    TARGETED_DEVICE_FAMILY: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+targets:
+  Hanroll:
+    type: application
+    platform: iOS
+    sources:
+      - path: App/Sources
+      - path: App/Resources
+        buildPhase: resources
+    info:
+      path: App/Info.plist
+    dependencies:
+      - package: HanrollCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.hanroll.app
+        PRODUCT_NAME: Hanroll
+        INFOPLIST_FILE: App/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_STYLE: Automatic
+        SUPPORTS_MACCATALYST: NO
+        SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+  HanrollTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: AppTests
+    dependencies:
+      - target: Hanroll
+      - package: HanrollCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.hanroll.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/Hanroll.app/Hanroll
+        BUNDLE_LOADER: $(TEST_HOST)
+schemes:
+  Hanroll:
+    build:
+      targets:
+        Hanroll: all
+        HanrollTests: [test]
+    test:
+      targets:
+        - HanrollTests
