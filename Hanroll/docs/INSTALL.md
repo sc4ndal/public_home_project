@@ -13,6 +13,12 @@
 
 > 비공개 저장소라 macOS 실행 시간은 무료 Actions 할당량에서 차감된다(macOS는 Linux보다 비쌈). 문서(`*.md`)만 바꾼 푸시는 빌드하지 않는다.
 
+**대안: Codemagic** (Actions 할당량이 부족할 때). 저장소 루트의 `codemagic.yaml`이 같은 `.ipa`를 만든다.
+1. [codemagic.io](https://codemagic.io/)에 GitHub로 가입(개인 계정 — 팀 계정은 무료 분이 없음) → 이 저장소 추가
+2. 워크플로 `Hanroll unsigned IPA` 선택 → 브랜치 고르고 Start new build(자동 실행 없음)
+3. 빌드가 끝나면 Artifacts의 `Hanroll-unsigned.ipa` 다운로드
+
+
 ## 2. 내 아이폰에 설치 (무료 Apple ID)
 
 앱스토어 없이 설치하려면 **내 Apple ID로 서명**해야 한다. 무료 Apple ID의 제한:
@@ -23,7 +29,26 @@
 
 보조 Apple ID를 하나 만들어 쓰는 것을 권장한다(비밀번호를 서드파티 도구에 입력하기 때문).
 
-### 방법 A. Sideloadly (Windows PC) — 가장 간단
+### 방법 0. LiveContainer + SideStore (권장) — 무료 슬롯 1칸으로 앱 여러 개
+
+LiveContainer는 서명된 앱 하나 안에서 다른 `.ipa`를 실행하는 컨테이너다. 무료 Apple ID의 3앱 제한 중 1칸만 쓰고, 그 안에 한롤 등 직접 만든 앱을 개수 제한 없이 넣는다.
+
+1. **PC(최초 1회):** iTunes(Apple 웹사이트판) + [iloader](https://iloader.app/) 설치 → 아이폰 USB 연결·신뢰 → iloader에 무료 Apple ID 로그인 → **LiveContainer+SideStore** 설치(LiveContainer 안정판 3.8.0은 구버전 경고가 있으니 iloader의 최신 항목 또는 Nightly). 페어링 파일도 iloader가 넣어 준다.
+2. **아이폰:** 설정 → 일반 → VPN 및 기기 관리 → 내 Apple ID **신뢰** / 설정 → 개인정보 보호 및 보안 → **개발자 모드** 켜기(재시동) / App Store에서 **LocalDevVPN** 설치 후 Connect
+3. **인증서 연결:** LiveContainer 실행 → 왼쪽 위 SideStore → 같은 Apple ID로 로그인 → My Apps → Refresh All. SideStore를 완전히 닫고 LiveContainer → Settings → **Import Certificate from SideStore** → 버튼이 `Remove Certificate`로 바뀌면 성공
+4. **한롤 설치:** Actions 아티팩트 zip을 아이폰 `파일` 앱에 저장 → 탭해서 압축 풀기 → `Hanroll-unsigned.ipa`를 LiveContainer Apps 탭의 `+`로 추가 → 실행
+5. **권한:** 카메라·사진 권한 창에는 "한롤"이 아니라 **"LiveContainer"** 이름이 뜬다 → 허용
+6. **7일 갱신:** LocalDevVPN Connect → LiveContainer → SideStore → Refresh All. 단축어 자동화(며칠마다 VPN 연결 → Refresh)로 자동화할 수 있다.
+
+**한롤을 LiveContainer로 쓸 때 주의**
+
+- 앱 안 앨범 사진은 LiveContainer의 저장 공간 안에 저장된다. **LiveContainer를 지우면 앱 안 사진도 같이 지워진다.** 노출 패널 → 고급 → **"사진 앱에도 저장"을 켜 두는 것을 권장**한다.
+- 카메라·사진 권한은 LiveContainer 단위로 관리된다(설정 앱에서도 LiveContainer 항목).
+- 아래는 아직 확인하지 못한 점이다. 문제가 생기면 방법 A로 단독 설치해 비교한다.
+  - LiveContainer의 Info.plist에 카메라·사진 추가 권한 문구가 들어 있는지(없으면 카메라를 켤 때 앱이 종료됨)
+  - 프리셋 카탈로그(Swift 패키지 리소스 `Bundle.module`)를 컨테이너 안에서 정상적으로 찾는지(못 찾으면 실행 직후 종료)
+
+### 방법 A. Sideloadly (Windows PC) — 단독 설치, 가장 단순
 
 1. Windows PC에 **Apple 웹사이트판** iTunes·iCloud 설치(Microsoft Store판은 호환 안 됨), [Sideloadly](https://sideloadly.io/) 설치
 2. 아이폰을 USB로 연결 → 아이폰에서 "이 컴퓨터를 신뢰" 
