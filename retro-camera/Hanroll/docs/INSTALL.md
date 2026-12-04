@@ -38,7 +38,7 @@ LiveContainer는 서명된 앱 하나 안에서 다른 `.ipa`를 실행하는 �
 3. **인증서 연결:** LiveContainer 실행 → 왼쪽 위 SideStore → 같은 Apple ID로 로그인 → My Apps → Refresh All. SideStore를 완전히 닫고 LiveContainer → Settings → **Import Certificate from SideStore** → 버튼이 `Remove Certificate`로 바뀌면 성공
 4. **한롤 설치:** Actions 아티팩트 zip을 아이폰 `파일` 앱에 저장 → 탭해서 압축 풀기 → `Hanroll-unsigned.ipa`를 LiveContainer Apps 탭의 `+`로 추가 → 실행
 5. **권한:** 카메라·사진 권한 창에는 "한롤"이 아니라 **"LiveContainer"** 이름이 뜬다 → 허용
-6. **7일 갱신:** LocalDevVPN Connect → LiveContainer → SideStore → Refresh All. 단축어 자동화(며칠마다 VPN 연결 → Refresh)로 자동화할 수 있다.
+6. **7일 갱신:** PC 데몬이 아니라 **아이폰 안의 SideStore**가 갱신한다. LocalDevVPN Connect → LiveContainer → SideStore → Refresh All. 단축어 앱 → 자동화로 매일 "Refresh Apps"를 돌리게 할 수 있다(처음 한 번 직접 실행해 권한 허용, LocalDevVPN의 Connect On Demand 켜기). LiveContainer로 넣은 앱이 갱신 성공 표시 뒤에도 만료됐다는 보고가 있으니, 처음 몇 주는 만료일을 직접 확인한다.
 
 **한롤을 LiveContainer로 쓸 때 주의**
 
@@ -55,7 +55,12 @@ LiveContainer는 서명된 앱 하나 안에서 다른 `.ipa`를 실행하는 �
 3. Sideloadly에 `Hanroll-unsigned.ipa`를 끌어다 놓고 Apple ID 입력 → Start
 4. 아이폰: 설정 → 개인정보 보호 및 보안 → **개발자 모드** 켜기(재시동)
 5. 아이폰: 설정 → 일반 → VPN 및 기기 관리 → 내 Apple ID 개발자 → **신뢰**
-6. 7일마다: 같은 PC에서 다시 Start(같은 Apple ID). PC가 켜져 있으면 Sideloadly의 자동 갱신 옵션도 쓸 수 있다.
+6. **7일 갱신 자동화(Sideloadly 데몬):**
+   - 설치할 때 Sideloadly의 자동 갱신(auto refresh) 옵션을 켠다. 이후 갱신은 작업 표시줄 트레이의 **Sideloadly Daemon**이 한다(본 창은 닫아도 됨).
+   - 데몬이 PC 시작 시 자동 실행되게 둔다. 데몬이 안 떠 있으면 자동 갱신이 멈춘다.
+   - 와이파이로 갱신하려면 처음 한 번 USB로 연결한 상태에서 iTunes → 기기 → 요약 → 옵션 → **"Wi-Fi를 통해 이 iPhone과 동기화"** 켜기 → 적용.
+   - PC는 켜져 있고 아이폰과 같은 와이파이에 있어야 한다. 아이폰 화면이 꺼져 있으면 와이파이 연결이 끊길 수 있으니, 만료 며칠 전 구간에 화면이 켜진 채로 같은 네트워크에 있는 때가 있어야 한다. 데몬은 만료 며칠 전부터 갱신을 시도한다.
+   - 자동 갱신이 실패하면 USB로 연결해 Sideloadly에서 다시 Start.
 
 "App ID를 쓸 수 없음" 오류가 나면 Sideloadly 고급 옵션에서 번들 ID를 바꿔 서명한다(기본값 `com.example.hanroll.app`).
 
