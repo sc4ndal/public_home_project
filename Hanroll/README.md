@@ -2,7 +2,9 @@
 
 36컷 롤 감성의 오리지널 레트로 필름 카메라 iOS 앱. 사양은 [`../ios카메라개발.md`](../ios카메라개발.md), 진행 상황은 [`PROGRESS.md`](PROGRESS.md)에 있습니다.
 
-> **빌드 미검증**: iOS 앱(`App/`)은 Linux 환경에서 작성해 Xcode로 빌드·실행해 보지 못했습니다. 문법 검사(`swiftc -parse`)만 통과했습니다. 첫 빌드에서 컴파일 오류가 나올 수 있습니다.
+> **현재 상태**: GitHub Actions(macOS 러너)에서 시뮬레이터 빌드와 앱 테스트가 통과했습니다. 실기기에서는 아직 실행해 보지 않았습니다.
+>
+> **Mac이 없다면**: [`docs/INSTALL.md`](docs/INSTALL.md) — GitHub Actions로 빌드하고 무료 Apple ID로 아이폰에 설치하는 방법.
 
 ## 요구 사항
 

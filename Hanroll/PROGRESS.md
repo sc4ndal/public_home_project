@@ -2,20 +2,21 @@
 
 `../ios카메라개발.md` 지시에 따라 만드는 오리지널 레트로 필름 카메라 iOS 앱. 대상 폴더(`SubP/retro-camera/`)에 기존 파일이 있어 새 하위 폴더 `Hanroll/`에서 작업한다.
 
-## 상태: 코드 1차 완성, iOS 빌드 미검증
+## 상태: 시뮬레이터 빌드·테스트 통과, 실기기 미검증
 
-- 이 환경은 Linux이고 Xcode/`xcodebuild`가 없다. iOS 앱(`App/`, `AppTests/`)은 **빌드·실행·테스트하지 못했다(빌드 미검증)**. 각 파일이 `swiftc -parse`(문법 검사)를 통과한 것만 확인했다. 타입 검사는 UIKit·AVFoundation 등이 없어 하지 못했으므로 첫 Xcode 빌드에서 컴파일 오류가 나올 수 있다.
-- `HanrollCore` 패키지는 Linux용 Swift 5.10.1로 빌드하고 단위 테스트를 실행했다(아래 결과). iOS/macOS에서의 실행은 아직 확인하지 않았다.
-- 시뮬레이터 결과: 없음(미실행). 실기기 결과: 없음(미실행).
+- Mac이 없어 GitHub Actions macOS 러너(`.github/workflows/hanroll-ios.yml`)로 빌드한다. 설치 방법은 `docs/INSTALL.md`.
+- 시뮬레이터 결과(GitHub Actions, macOS 러너, 2026-12-04): **빌드 성공, 경고 없음, AppTests 6개 모두 통과**, 앱 번들에 권한 문구·PrivacyInfo 포함 확인. 서명 없는 기기용 .ipa 생성 성공.
+- 화면을 사람이 직접 본 적은 아직 없다(테스트는 처리·저장 로직만 확인).
+- 실기기 결과: 없음(미설치).
 
 ## 단계별 상태
 
 | 단계 | 내용 | 상태 |
 |---|---|---|
 | 1 | 프리셋·노출·좌표·저장 로직(`HanrollCore`) | 완료, Linux 테스트 통과 |
-| 2 | 카메라 서비스(실기기·시뮬레이터), 필터 파이프라인, 프리뷰, 사진 처리 | 코드 작성, 빌드 미검증 |
-| 3 | 앱 모델(촬영 큐, 앱 앨범 저장, 사진 앱 저장 상태, 권한 흐름) | 코드 작성, 빌드 미검증 |
-| 4 | SwiftUI 화면, 햅틱·효과음, 프로젝트 설정, 문서 | 코드 작성, 빌드 미검증 |
+| 2 | 카메라 서비스(실기기·시뮬레이터), 필터 파이프라인, 프리뷰, 사진 처리 | 시뮬레이터 빌드·테스트 통과, 실기기 미검증 |
+| 3 | 앱 모델(촬영 큐, 앱 앨범 저장, 사진 앱 저장 상태, 권한 흐름) | 시뮬레이터 빌드 통과, 실기기 미검증 |
+| 4 | SwiftUI 화면, 햅틱·효과음, 프로젝트 설정, 문서 | 시뮬레이터 빌드 통과, 화면 육안 확인 전 |
 | – | 영상 모드 | 만들지 않음(사양상 별도 승인 필요) |
 
 ## 완료
@@ -28,7 +29,7 @@
   - 기기 방향 추정, EXIF 방향, GPS 등 위치 메타데이터 제거
   - 필터 레시피 합성(결정적 시드), 촬영 설정 스냅샷
   - 앱 내부 앨범 저장 트랜잭션(단계별 강제 종료 복구), 36컷 롤 카운터, Photos 저장 상태 머신
-- iOS 앱 (빌드 미검증)
+- iOS 앱 (시뮬레이터 빌드·테스트 통과)
   - `Camera/`: `CameraService` 프로토콜, `AVCameraService`(세션·VideoDataOutput 프리뷰·PhotoOutput 촬영·노출·초점·줌·중단 처리), `SimulatedCameraService`(움직이는 샘플 장면, 노출에 따른 밝기, 가짜 GPS·EXIF 방향 6이 들어간 촬영 결과), CoreMotion 방향 추정
   - `Processing/`: 바디→렌즈→필름 Core Image 필터, MTKView 프리뷰(최신 프레임만, FPS 저하 시 무거운 효과 생략), 사진 처리(방향 정규화→크롭→필터→위치 제거→HEIC/JPEG, 저장 전 위치 재확인)
   - `Photos/`: add-only 저장
@@ -41,9 +42,9 @@
 
 ## 다음 작업
 
-1. macOS에서 `xcodegen generate` 후 빌드, 컴파일 오류 수정
-2. 시뮬레이터에서 `AppTests` 실행, 샘플 장면으로 촬영·앨범·사진 앱 저장 흐름 확인
-3. 실기기에서 아래 확인 항목 점검 후 이 문서에 기록
+1. Actions 아티팩트의 .ipa를 무료 Apple ID로 아이폰에 설치(`docs/INSTALL.md`)
+2. 실기기에서 아래 확인 항목 점검 후 이 문서에 기록
+3. (선택) Appetize.io로 시뮬레이터 화면 확인
 4. (선택) 확대 보기(돋보기), 깊이 기반 흐림
 
 ## 빌드·테스트 결과
@@ -51,7 +52,9 @@
 - `HanrollCore` (Linux, Swift 5.10.1, `swift test`): **68개 테스트 모두 통과**, 경고 없이 빌드됨.
   - 테스트가 실제로 오류를 잡는지 확인하려고 일부러 버그 2개(Presets.md 수치 1개 변경, 저장 복구 단계 1줄 삭제)를 넣고 돌렸더니 4개가 실패했고, 되돌린 뒤 다시 68개 모두 통과했다.
   - 툴체인은 Ubuntu 25.04 패키지 `swiftlang 5.10.1`을 압축만 풀어 썼다. 재현 방법: macOS에서 `cd Packages/HanrollCore && swift test`.
-- iOS 앱 18개 파일(약 3,500줄): `swiftc -parse` 문법 검사 통과. 빌드·타입 검사·테스트는 미실행(Xcode 없음).
+- iOS 앱: Linux에서 `swiftc -parse` 문법 검사 통과 후 GitHub Actions(macOS 러너)에서 실제 빌드.
+  - 1차: 빌드·테스트 성공. 단 XcodeGen `info:` 키가 Info.plist를 다시 만들어 권한 문구·세로 고정이 빠지는 문제와 switch 경고 2개 발견 → 수정.
+  - 2차: 빌드 경고 없음, AppTests 6/6 통과, 번들의 `NSCameraUsageDescription`·`NSPhotoLibraryAddUsageDescription`·표시 이름 `한롤`·PrivacyInfo 확인.
 
 ## 실기기·시뮬레이터에서 확인할 항목
 

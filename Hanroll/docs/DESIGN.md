@@ -1,15 +1,15 @@
 # 한롤 설계 노트
 
-사양(`../../ios카메라개발.md`)을 코드로 옮기며 내린 결정을 기록한다. **관찰된 사실**은 코드·테스트로 확인한 것, **구현 가정**은 실기기·시뮬레이터에서 아직 확인하지 않은 것이다. 현재 iOS 앱은 빌드 미검증이므로 iOS 프레임워크 동작에 관한 내용은 모두 구현 가정이다.
+사양(`../../ios카메라개발.md`)을 코드로 옮기며 내린 결정을 기록한다. **관찰된 사실**은 코드·테스트로 확인한 것, **구현 가정**은 실기기·시뮬레이터에서 아직 확인하지 않은 것이다. iOS 앱은 GitHub Actions에서 시뮬레이터 빌드·앱 테스트(6개)를 통과했지만 실기기에서는 아직 실행하지 않았으므로, 카메라 하드웨어·화면 표시에 관한 내용은 구현 가정이다.
 
 ## 1. 계층
 
 | 계층 | 위치 | 역할 | 검증 |
 |---|---|---|---|
 | 순수 로직 | `Packages/HanrollCore` | 프리셋, 노출 계산, 좌표 변환, 방향, 메타데이터 정리, 필터 레시피, 저장 트랜잭션, 상태 머신 | Linux에서 단위 테스트 68개 통과(관찰된 사실) |
-| 카메라 | `App/Sources/Camera` | `CameraService` 프로토콜, `AVCameraService`(실기기), `SimulatedCameraService`(시뮬레이터·테스트) | 빌드 미검증 |
-| 이미지 처리 | `App/Sources/Processing` | Core Image 필터, MTKView 프리뷰, 결과 인코딩 | 빌드 미검증 |
-| UI | `App/Sources/UI`, `App/Sources/App` | SwiftUI 화면, `AppModel` | 빌드 미검증 |
+| 카메라 | `App/Sources/Camera` | `CameraService` 프로토콜, `AVCameraService`(실기기), `SimulatedCameraService`(시뮬레이터·테스트) | 시뮬레이터 빌드 통과, 실기기 미검증 |
+| 이미지 처리 | `App/Sources/Processing` | Core Image 필터, MTKView 프리뷰, 결과 인코딩 | 시뮬레이터 빌드 통과, 실기기 미검증 |
+| UI | `App/Sources/UI`, `App/Sources/App` | SwiftUI 화면, `AppModel` | 시뮬레이터 빌드 통과, 실기기 미검증 |
 
 UI는 `CameraService` 프로토콜에만 의존하므로 시뮬레이터에서는 가짜 카메라로 같은 흐름(노출 → 프리뷰 → 촬영 → 처리 → 저장)을 탄다.
 
@@ -47,7 +47,7 @@ UI는 `CameraService` 프로토콜에만 의존하므로 시뮬레이터에서�
 
 - UI는 세로 고정, 아이콘만 기기 방향에 맞춰 회전(`uprightIcon`).
 - 방향은 CoreMotion 중력으로 추정하고 히스테리시스를 둬 경계에서 흔들리지 않게 함(관찰된 사실: 단위 테스트). 평평하게 놓으면 직전 방향 유지.
-- 촬영 시 방향을 사진 연결에 반영하고, 처리 단계에서 EXIF 방향을 픽셀에 한 번만 적용한 뒤 방향 값 1로 저장(구현 가정: 시뮬레이터 테스트 `testProcessProducesUprightCroppedPortrait` 작성, 미실행).
+- 촬영 시 방향을 사진 연결에 반영하고, 처리 단계에서 EXIF 방향을 픽셀에 한 번만 적용한 뒤 방향 값 1로 저장(시뮬레이터 테스트 `testProcessProducesUprightCroppedPortrait` 통과. 실기기 촬영 방향은 구현 가정).
 
 ## 6. 프리뷰와 결과의 차이
 
