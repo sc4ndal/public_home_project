@@ -40,7 +40,11 @@
 5. **자동 갱신:** LocalDevVPN에서 Connect On Demand 켜기 → 단축어 앱 → 자동화 → 매일(예: 밤 충전 중) SideStore "Refresh All Apps" 실행. 처음 한 번은 단축어를 직접 실행해 권한을 허용한다. SideStore 자신도 함께 갱신된다.
 6. **새 버전 설치:** 새 ipa를 4번처럼 다시 추가하면 업데이트된다(앱 안 사진 유지, 같은 Apple ID 기준).
 
-주의: iOS 26.4 이상에서 SideStore 갱신이 안 된다는 보고가 있다. 설치 전 SideStore 문서·이슈를 확인한다. SideStore까지 만료되면(7일 넘게 갱신 못 함) PC에서 iloader로 다시 설치해야 한다.
+주의(iOS 26.4 이상·iOS 27, 2026-12 기준 사용자 보고. 공식 해결책 아님):
+- iOS 27에서 단축어의 "Refresh All Apps"가 SideStore가 실행 중이 아니면 "You are not signed in"으로 실패한다는 이슈(SideStore #1584)가 있다. 자동화를 **"앱 열기: SideStore" → "대기 5초" → "Refresh All Apps"** 순서로 만든다.
+- LocalDevVPN 1.3에서 터널 IP가 바뀐 뒤 갱신이 실패했고, 터널 IP를 `10.7.0.0/32`로 되돌리고 SideStore를 다시 시작하니 됐다는 보고(SideStore #1460)가 있다. 갱신이 실패할 때만 시도한다.
+- iloader의 iOS 27.2 지원은 확인되지 않았고 서명 오류 보고가 있다. 최신 iloader를 쓰고, 안 되면 방법 A(Sideloadly + PC 데몬)로 간다.
+- 갱신은 "시작됨"이 아니라 SideStore의 앱 만료일이 실제로 늘어났는지로 확인한다. SideStore까지 만료되면(7일 넘게 갱신 못 함) PC에서 iloader로 다시 설치해야 한다.
 
 ### 방법 0. LiveContainer + SideStore — 무료 슬롯 1칸으로 앱 여러 개
 
