@@ -24,12 +24,25 @@
 앱스토어 없이 설치하려면 **내 Apple ID로 서명**해야 한다. 무료 Apple ID의 제한:
 
 - 서명 유효기간 **7일** → 7일마다 다시 서명(재설치 아님, 앱 안 사진은 유지)
-- 동시에 설치할 수 있는 직접 서명 앱 **3개**, 일주일에 새 App ID **10개**
+- 직접 서명 앱은 **기기당 동시에 3개**(Apple 안내 기준), 계정당 일주일에 새 App ID **10개**
 - 처음 한 번 PC와 USB 연결 필요
 
 보조 Apple ID를 하나 만들어 쓰는 것을 권장한다(비밀번호를 서드파티 도구에 입력하기 때문).
 
-### 방법 0. LiveContainer + SideStore (권장) — 무료 슬롯 1칸으로 앱 여러 개
+### 방법 S. SideStore 단독 + LocalDevVPN (권장) — PC 없이 폰에서 갱신
+
+슬롯 2칸(SideStore, 한롤)을 쓴다. 한롤이 일반 앱처럼 설치돼 권한 창에 "한롤"이 뜨고 사진도 한롤 자체에 보관된다.
+
+1. **PC(최초 1회):** iTunes(Apple 웹사이트판) + [iloader](https://iloader.app/) 설치 → 아이폰 USB 연결·"이 컴퓨터 신뢰" → iloader에 Apple ID 로그인 → **SideStore (Stable)** 설치. 페어링 파일은 iloader가 넣어 준다.
+2. **아이폰:** 설정 → 일반 → VPN 및 기기 관리 → 내 Apple ID **신뢰** / 설정 → 개인정보 보호 및 보안 → **개발자 모드** 켜기(재시동, 이때 한 번만) / App Store에서 **LocalDevVPN** 설치 → Connect
+3. **SideStore:** iloader와 같은 Apple ID로 로그인 → My Apps → Refresh All 한 번
+4. **한롤 설치:** Actions 아티팩트 zip을 `파일` 앱에 저장·압축 풀기 → LocalDevVPN 연결 상태에서 SideStore → My Apps → `+` → `Hanroll-unsigned.ipa`
+5. **자동 갱신:** LocalDevVPN에서 Connect On Demand 켜기 → 단축어 앱 → 자동화 → 매일(예: 밤 충전 중) SideStore "Refresh All Apps" 실행. 처음 한 번은 단축어를 직접 실행해 권한을 허용한다. SideStore 자신도 함께 갱신된다.
+6. **새 버전 설치:** 새 ipa를 4번처럼 다시 추가하면 업데이트된다(앱 안 사진 유지, 같은 Apple ID 기준).
+
+주의: iOS 26.4 이상에서 SideStore 갱신이 안 된다는 보고가 있다. 설치 전 SideStore 문서·이슈를 확인한다. SideStore까지 만료되면(7일 넘게 갱신 못 함) PC에서 iloader로 다시 설치해야 한다.
+
+### 방법 0. LiveContainer + SideStore — 무료 슬롯 1칸으로 앱 여러 개
 
 LiveContainer는 서명된 앱 하나 안에서 다른 `.ipa`를 실행하는 컨테이너다. 무료 Apple ID의 3앱 제한 중 1칸만 쓰고, 그 안에 한롤 등 직접 만든 앱을 개수 제한 없이 넣는다.
 
