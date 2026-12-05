@@ -29,7 +29,7 @@
 
 보조 Apple ID를 하나 만들어 쓰는 것을 권장한다(비밀번호를 서드파티 도구에 입력하기 때문).
 
-### 방법 S. SideStore 단독 + LocalDevVPN (권장) — PC 없이 폰에서 갱신
+### 방법 S. SideStore 단독 + LocalDevVPN — PC 없이 폰에서 갱신
 
 슬롯 2칸(SideStore, 한롤)을 쓴다. 한롤이 일반 앱처럼 설치돼 권한 창에 "한롤"이 뜨고 사진도 한롤 자체에 보관된다.
 
@@ -65,7 +65,9 @@ LiveContainer는 서명된 앱 하나 안에서 다른 `.ipa`를 실행하는 �
   - LiveContainer의 Info.plist에 카메라·사진 추가 권한 문구가 들어 있는지(없으면 카메라를 켤 때 앱이 종료됨)
   - 프리셋 카탈로그(Swift 패키지 리소스 `Bundle.module`)를 컨테이너 안에서 정상적으로 찾는지(못 찾으면 실행 직후 종료)
 
-### 방법 A. Sideloadly (Windows PC) — 단독 설치, 가장 단순
+### 방법 A. Sideloadly + PC 데몬 (Windows PC) — 현재 선택한 방법
+
+그림으로 된 단계별 안내: https://claude.ai/artifact/NkjNyoCKug6uZkhxsKBANB (소유자 전용 링크)
 
 1. Windows PC에 **Apple 웹사이트판** iTunes·iCloud 설치(Microsoft Store판은 호환 안 됨), [Sideloadly](https://sideloadly.io/) 설치
 2. 아이폰을 USB로 연결 → 아이폰에서 "이 컴퓨터를 신뢰" 
