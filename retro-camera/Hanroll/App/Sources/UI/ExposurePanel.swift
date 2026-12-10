@@ -270,8 +270,8 @@ struct ExposurePanel: View {
                       position: StopScale.aperture.position(of: max(model.exposure.virtualAperture, 0.5)),
                       range: (stops?.stops.count ?? 0) > 1 ? stops?.range : nil,
                       majorLabel: { Self.majorLabel(.aperture, $0) { formatF($0).replacingOccurrences(of: "f", with: "") } },
-                      tint: Theme.simulated,
                       extraTicks: (stops?.stops ?? []).filter(\.isExtra).map { ($0.position, formatF($0.value).replacingOccurrences(of: "f", with: "")) },
+                      tint: Theme.simulated,
                       enabled: rulerEnabled) { x in
                 if let v = stops?.nearest(toPosition: x)?.value { model.setVirtualAperture(v) }
             }

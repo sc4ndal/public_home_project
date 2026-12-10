@@ -153,7 +153,7 @@ final class LensEffectTests: XCTestCase {
         XCTAssertEqual(at(dark, 1, 1) / at(plain, 1, 1), 0.5, accuracy: 0.06)
         XCTAssertEqual(at(dark, 398, 398) / at(plain, 398, 398), 0.5, accuracy: 0.06)
         // 가장자리 가운데(t≈0.71)는 2^-0.5 근처
-        XCTAssertEqual(at(dark, 1, 200) / at(plain, 1, 200), Float(pow(2, -0.5)), accuracy: 0.06)
+        XCTAssertEqual(at(dark, 1, 200) / at(plain, 1, 200), Float(0.7071), accuracy: 0.06)
     }
 
     func testDepthBlursBackgroundButKeepsSubjectSharp() {
