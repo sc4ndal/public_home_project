@@ -67,6 +67,7 @@
 - iOS 앱: Linux에서 `swiftc -parse` 문법 검사 통과 후 GitHub Actions(macOS 러너)에서 실제 빌드.
   - 1차: 빌드·테스트 성공. 단 XcodeGen `info:` 키가 Info.plist를 다시 만들어 권한 문구·세로 고정이 빠지는 문제와 switch 경고 2개 발견 → 수정.
   - 2차: 빌드 경고 없음, AppTests 6/6 통과, 번들의 `NSCameraUsageDescription`·`NSPhotoLibraryAddUsageDescription`·표시 이름 `한롤`·PrivacyInfo 확인.
+  - 3차(2026-12-10, 0.2.0 변경, 커밋 24bf93e): 코어 테스트·시뮬레이터 빌드·기기용 .ipa 모두 성공, 컴파일 경고 없음, **AppTests 14/14 통과**(렌즈·필름 선택 테스트 6개 추가). 화면 배치는 CI에서 볼 수 없어 기기 확인 항목으로 남김.
 
 ## 실기기·시뮬레이터에서 확인할 항목
 

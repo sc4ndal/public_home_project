@@ -25,7 +25,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>필름 카메라처럼 사진을 찍으려면 카메라 접근이 필요해요. 영상은 녹화하지 않아요.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>찍은 사진을 사진 앱에도 추가해요(위치 정보 제외, 앱의 노출 패널에서 끌 수 있어요). 기존 사진은 읽지 않아요.</string>
+	<string>찍은 사진을 사진 앱에도 추가해요(위치 정보 제외, 앱의 앨범 화면에서 끌 수 있어요). 기존 사진은 읽지 않아요.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
