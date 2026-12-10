@@ -3,12 +3,13 @@
 #  2) 시뮬레이터 빌드 + 앱 테스트(AppTests)
 #  3) 서명 안 된 기기용 .ipa(Sideloadly 등으로 무료 Apple ID 서명·설치용)
 #  4) 시뮬레이터용 .app zip(Appetize.io 등 브라우저 시뮬레이터 업로드용)
-#  5) hanroll-v* 태그일 때만: GitHub Release를 만들고 Hanroll.ipa 를 첨부
+#  5) 릴리스일 때만: GitHub Release(태그 hanroll-v<버전>)를 만들고 Hanroll.ipa 를 첨부
 #     → https://github.com/sc4ndal/public_home_project/releases/latest/download/Hanroll.ipa
 # 컴파일 오류는 xcbeautify가 GitHub 주석(annotation)으로 남긴다.
 #
-# 새 버전 내기: App/Info.plist 의 CFBundleShortVersionString 을 올려 커밋한 뒤
-#   git tag hanroll-v<같은 버전> && git push origin hanroll-v<같은 버전>
+# 새 버전 내기: App/Info.plist 의 CFBundleShortVersionString 을 올려 커밋한 뒤 둘 중 하나
+#   - GitHub Actions 탭 → Hanroll iOS → Run workflow → "릴리스 버전"에 같은 버전 입력
+#   - git tag hanroll-v<같은 버전> && git push origin hanroll-v<같은 버전>
 name: Hanroll iOS
 
 on:
@@ -21,6 +22,11 @@ on:
       - '!retro-camera/Hanroll/**/*.md'
       - '.github/workflows/hanroll-ios.yml'
   workflow_dispatch:
+    inputs:
+      release_version:
+        description: "릴리스 버전 (예: 0.1.0). 비우면 빌드만 해요. App/Info.plist 버전과 같아야 해요."
+        required: false
+        default: ""
 
 concurrency:
   group: hanroll-ios-${{ github.ref }}
@@ -31,9 +37,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 45
     permissions:
-      contents: write   # Release 만들기
-    env:
-      IS_RELEASE: ${{ startsWith(github.ref, 'refs/tags/hanroll-v') }}
+      contents: write   # Release 와 태그 만들기
     defaults:
       run:
         working-directory: retro-camera/Hanroll
@@ -42,14 +46,24 @@ jobs:
         with:
           fetch-depth: 0   # 릴리스 노트에 이전 태그 이후 커밋을 적기 위해
 
-      - name: 릴리스 버전 확인
-        if: env.IS_RELEASE == 'true'
+      - name: 릴리스인지 판단
         env:
-          TAG: ${{ github.ref_name }}
+          REF: ${{ github.ref }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.release_version }}
+        run: |
+          tag=""
+          case "$REF" in refs/tags/hanroll-v*) tag="$REF_NAME" ;; esac
+          if [ -z "$tag" ] && [ -n "$INPUT_VERSION" ]; then tag="hanroll-v${INPUT_VERSION#v}"; fi
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          echo "릴리스 태그: ${tag:-없음(빌드만)}"
+
+      - name: 릴리스 버전 확인
+        if: env.RELEASE_TAG != ''
         run: |
           app=$(plutil -extract CFBundleShortVersionString raw App/Info.plist)
-          if [ "${TAG#hanroll-v}" != "$app" ]; then
-            echo "::error title=버전 불일치::태그 ${TAG} 와 Info.plist 버전 ${app} 이 달라요. Info.plist 를 먼저 올려 커밋하세요."
+          if [ "${RELEASE_TAG#hanroll-v}" != "$app" ]; then
+            echo "::error title=버전 불일치::릴리스 ${RELEASE_TAG} 와 Info.plist 버전 ${app} 이 달라요. Info.plist 를 먼저 올려 커밋하세요."
             exit 1
           fi
           # 릴리스마다 빌드 번호가 달라지게 실행 번호를 넣는다(저장소에는 커밋하지 않음).
@@ -137,12 +151,12 @@ jobs:
           retention-days: 14
 
       - name: Release 만들기
-        if: env.IS_RELEASE == 'true'
+        if: env.RELEASE_TAG != ''
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
         run: |
+          TAG="$RELEASE_TAG"
           version="${TAG#hanroll-v}"
           cp Hanroll-unsigned.ipa Hanroll.ipa
           shasum -a 256 Hanroll.ipa > Hanroll.ipa.sha256
@@ -159,5 +173,12 @@ jobs:
             fi
           } > notes.md
           cat notes.md
-          gh release create "$TAG" Hanroll.ipa Hanroll.ipa.sha256 Hanroll-simulator.zip \
-            --title "한롤 ${version} (테스트 빌드)" --notes-file notes.md --verify-tag --latest
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # 같은 버전을 다시 돌리면 파일만 바꿔 올린다.
+            gh release upload "$TAG" Hanroll.ipa Hanroll.ipa.sha256 Hanroll-simulator.zip --clobber
+          else
+            # 태그가 없으면 이 커밋에 새로 만든다(Run workflow 로 릴리스할 때).
+            gh release create "$TAG" Hanroll.ipa Hanroll.ipa.sha256 Hanroll-simulator.zip \
+              --target "$GITHUB_SHA" --title "한롤 ${version} (테스트 빌드)" --notes-file notes.md --latest
+          fi
+          echo "::notice title=Release::https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"

@@ -88,6 +88,9 @@
     .top .btn-primary:active { background: var(--read); }
     .top .btn-quiet { border: 1px solid var(--band-rule); color: var(--band-ink); }
     .top .btn-quiet:hover { border-color: var(--chrome); }
+    .btn-download { background: var(--acc); color: var(--acc-ink); margin-block: 0.25rem 0.5rem; }
+    .btn-download:hover { background: var(--acc-hover); }
+    .btn-download:active { background: var(--read); }
     .top .btn-quiet:active { background: var(--panel); }
     a:active { opacity: 0.8; }
     .phone-pic { display: block; width: 100%; max-width: 17rem; height: auto; margin-inline: auto; }
@@ -308,25 +311,24 @@
         <div class="step">
           <div>
             <div class="step-head"><span class="num" aria-hidden="true">1</span><h3>한롤 설치 파일 받기 (PC)</h3></div>
-            <ol>
-              <li><a href="https://github.com/sc4ndal/public_home_project/actions/workflows/hanroll-ios.yml">GitHub의 Hanroll iOS 빌드 목록</a>에서 초록 체크가 붙은 가장 위 실행을 열어요.</li>
-              <li>맨 아래 <b>Artifacts</b>의 <code>Hanroll-builds</code>를 받아요. GitHub 로그인이 필요해요.</li>
-              <li>압축을 풀면 나오는 <code>Hanroll-unsigned.ipa</code>를 바탕화면에 둬요.</li>
-            </ol>
-            <p class="where">빌드 결과는 14일 동안 보관돼요.</p>
+            <p><a class="btn btn-download" href="https://github.com/sc4ndal/public_home_project/releases/latest/download/Hanroll.ipa">Hanroll.ipa 받기</a></p>
+            <p>GitHub 로그인 없이 최신 버전이 바로 받아져요. 받은 <code>Hanroll.ipa</code>를 바탕화면에 둬요.</p>
+            <p class="where">버전마다 바뀐 점은 <a href="https://github.com/sc4ndal/public_home_project/releases">Releases 목록</a>에 있어요. 아직 릴리스 전인 개발 빌드는 <a href="https://github.com/sc4ndal/public_home_project/actions/workflows/hanroll-ios.yml">Actions 빌드 결과</a>에서 받을 수 있어요(14일 보관, 로그인 필요).</p>
           </div>
-          <div class="pic"><svg viewBox="0 0 360 220" role="img" aria-label="GitHub 실행 화면 아래 Artifacts에서 Hanroll-builds를 받는 그림">
+          <div class="pic"><svg viewBox="0 0 360 220" role="img" aria-label="GitHub Releases 화면에서 최신 버전의 Hanroll.ipa를 받는 그림">
             <rect x="0" y="0" width="360" height="220" rx="8" fill="var(--bg)"/>
             <rect x="0" y="0" width="360" height="26" rx="8" fill="var(--line)"/>
             <circle cx="14" cy="13" r="4" fill="#e66"/><circle cx="28" cy="13" r="4" fill="#eb4"/><circle cx="42" cy="13" r="4" fill="#5b5"/>
-            <circle cx="26" cy="50" r="9" fill="var(--ok)"/><path d="M21 50l4 4 7-8" stroke="#fff" stroke-width="2.5" fill="none"/>
-            <text x="44" y="55" font-size="14" fill="var(--ink)" font-weight="600">Hanroll iOS · build</text>
-            <rect x="16" y="72" width="328" height="8" rx="4" fill="var(--line)"/><rect x="16" y="88" width="240" height="8" rx="4" fill="var(--line)"/>
-            <text x="16" y="124" font-size="14" fill="var(--ink)" font-weight="700">Artifacts</text>
-            <rect x="16" y="134" width="328" height="44" rx="8" fill="var(--card)" stroke="var(--acc)" stroke-width="2"/>
-            <path d="M36 146v14m-6-6l6 6 6-6M28 166h16" stroke="var(--acc2)" stroke-width="2.5" fill="none" stroke-linecap="round"/>
-            <text x="56" y="161" font-size="14" fill="var(--ink)">Hanroll-builds</text>
-            <text x="180" y="206" text-anchor="middle" font-size="13" fill="var(--mute)">압축 풀기 → Hanroll-unsigned.ipa</text>
+            <text x="16" y="54" font-size="15" fill="var(--ink)" font-weight="700">한롤 0.1.0 (테스트 빌드)</text>
+            <rect x="232" y="41" width="50" height="18" rx="9" fill="none" stroke="var(--ok)"/><text x="257" y="54" text-anchor="middle" font-size="11" fill="var(--ok)">Latest</text>
+            <rect x="16" y="70" width="300" height="8" rx="4" fill="var(--line)"/>
+            <text x="16" y="106" font-size="13" fill="var(--ink)" font-weight="700">Assets</text>
+            <rect x="16" y="116" width="328" height="34" rx="6" fill="var(--card)" stroke="var(--acc)" stroke-width="2"/>
+            <path d="M34 124v12m-5-5l5 5 5-5M28 142h12" stroke="var(--acc2)" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+            <text x="52" y="138" font-size="13" fill="var(--ink)" font-weight="600">Hanroll.ipa</text>
+            <rect x="16" y="156" width="328" height="24" rx="6" fill="var(--card)" stroke="var(--line)"/>
+            <text x="52" y="172" font-size="12" fill="var(--mute)">Hanroll.ipa.sha256</text>
+            <text x="180" y="206" text-anchor="middle" font-size="13" fill="var(--mute)">압축 없이 .ipa 그대로 받아져요</text>
           </svg></div>
         </div>
 
@@ -408,7 +410,7 @@
             <ol>
               <li><b>iDevice</b>에서 내 아이폰을 골라요.</li>
               <li><b>Apple account</b>에 Apple ID 이메일을 넣어요.</li>
-              <li><code>Hanroll-unsigned.ipa</code>를 왼쪽 IPA 칸에 끌어다 놓아요.</li>
+              <li><code>Hanroll.ipa</code>를 왼쪽 IPA 칸에 끌어다 놓아요.</li>
               <li><b>Advanced options</b>를 펼쳐 <b>자동 갱신</b>(automatic refresh)이 켜져 있는지 봐요. 기본으로 켜져 있어요.</li>
               <li><b>Start</b>를 누르고 Apple ID 비밀번호와 2단계 인증 코드를 넣어요. “Done”이 뜨면 끝이에요.</li>
             </ol>
@@ -419,7 +421,7 @@
             <rect x="0" y="0" width="360" height="26" rx="8" fill="#d8d3c8"/><text x="12" y="18" font-size="13" fill="#222">Sideloadly</text>
             <rect x="16" y="42" width="84" height="104" rx="8" fill="#fff" stroke="#f29e33" stroke-width="2" stroke-dasharray="5 4"/>
             <rect x="38" y="62" width="40" height="40" rx="10" fill="#121213"/><circle cx="58" cy="82" r="11" fill="none" stroke="#c7c7c2" stroke-width="2.5"/><circle cx="58" cy="82" r="5" fill="#f29e33"/>
-            <text x="58" y="124" text-anchor="middle" font-size="11" fill="#333">Hanroll-</text><text x="58" y="138" text-anchor="middle" font-size="11" fill="#333">unsigned.ipa</text>
+            <text x="58" y="130" text-anchor="middle" font-size="11" fill="#333">Hanroll.ipa</text>
             <text x="116" y="56" font-size="12" fill="#555">iDevice</text>
             <rect x="116" y="62" width="228" height="26" rx="5" fill="#fff" stroke="#bbb"/><text x="124" y="80" font-size="12" fill="#222">내 iPhone</text><path d="M330 72l5 5 5-5" stroke="#666" stroke-width="2" fill="none"/>
             <text x="116" y="108" font-size="12" fill="#555">Apple account</text>
@@ -547,7 +549,7 @@
           <div><b>Sideloadly에 아이폰이 안 보여요</b>iTunes·iCloud를 Apple 웹사이트판으로 다시 설치하고 PC를 재시동해요. 다른 케이블이나 USB 포트도 써 봐요.</div>
           <div><b>앱이 안 열려요 (만료)</b>앱을 <b>지우지 마세요</b>. 지우면 앱 안 사진도 지워져요. USB로 연결해 <b>같은 Apple ID</b>로 Start를 다시 누르면 덮어쓰기로 살아나요.</div>
           <div><b>“App ID 한도” 오류</b>무료 계정은 일주일에 새 App ID를 10개까지 만들 수 있어요. 며칠 기다리거나 Advanced options에서 번들 ID를 바꿔 설치해요.</div>
-          <div><b>새 버전 설치</b>새 <code>.ipa</code>를 같은 Apple ID로 다시 Start하면 업데이트돼요. 찍은 사진은 그대로 남아요.</div>
+          <div><b>새 버전 설치</b>위 1단계 버튼으로 새 <code>Hanroll.ipa</code>를 받아 같은 Apple ID로 다시 Start하면 업데이트돼요. 찍은 사진은 그대로 남아요.</div>
           <div><b>사진이 사진 앱에 없어요</b>한롤 ± 버튼 → 노출 패널 맨 아래 “사진 앱에도 저장”이 켜져 있는지, 설정 → 한롤 → 사진이 “사진 추가만”인지 확인해요.</div>
           <div><b>앱 슬롯이 모자라요</b>무료 Apple ID로 직접 설치하는 앱은 기기당 3개까지예요. 안 쓰는 사이드로드 앱을 지우면 자리가 생겨요.</div>
         </div>

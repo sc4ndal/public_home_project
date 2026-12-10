@@ -9,9 +9,16 @@
 3. 서명 없는 기기용 `Hanroll-unsigned.ipa`
 4. 시뮬레이터용 `Hanroll-simulator.zip`
 
-**받는 법:** GitHub 저장소 → Actions → `Hanroll iOS` → 최근 실행 → 맨 아래 Artifacts의 `Hanroll-builds` 다운로드(14일 보관) → 압축 풀기.
+**받는 법 (권장): Releases**
+- 최신 버전 바로 받기: <https://github.com/sc4ndal/public_home_project/releases/latest/download/Hanroll.ipa> (로그인 필요 없음, 압축 없이 `.ipa` 그대로)
+- 버전 목록과 바뀐 점: <https://github.com/sc4ndal/public_home_project/releases>
+- 아래 설치 단계의 `Hanroll-unsigned.ipa`는 Releases에서 받은 `Hanroll.ipa`와 같은 파일이다.
 
-> 공개 저장소라 GitHub 표준 macOS 러너를 무료로 쓴다. 문서(`*.md`)만 바꾼 푸시는 빌드하지 않는다. 아티팩트는 저장소에 로그인한 사람이면 누구나 받을 수 있다.
+**새 버전 올리기:** `App/Info.plist`의 `CFBundleShortVersionString`을 올려 커밋한 뒤, GitHub → Actions → `Hanroll iOS` → **Run workflow** → "릴리스 버전"에 같은 버전(예: `0.2.0`)을 넣고 실행. 빌드·테스트가 통과하면 `hanroll-v0.2.0` 태그와 Release가 만들어지고 `Hanroll.ipa`가 첨부된다. PC에서 `git tag hanroll-v0.2.0 && git push origin hanroll-v0.2.0`으로 태그를 올려도 같다. 버전이 Info.plist와 다르면 빌드가 멈춘다.
+
+**개발 중 빌드:** 릴리스 전 최신 빌드는 Actions → `Hanroll iOS` → 최근 실행 → 맨 아래 Artifacts의 `Hanroll-builds`(14일 보관, GitHub 로그인 필요) → 압축 풀기.
+
+> 공개 저장소라 GitHub 표준 macOS 러너를 무료로 쓴다. 문서(`*.md`)만 바꾼 푸시는 빌드하지 않는다.
 
 **대안: Codemagic** (GitHub macOS 러너 대기가 길 때 등). 저장소 루트의 `codemagic.yaml`이 같은 `.ipa`를 만든다.
 1. [codemagic.io](https://codemagic.io/)에 GitHub로 가입(개인 계정 — 팀 계정은 무료 분이 없음) → 이 저장소 추가
