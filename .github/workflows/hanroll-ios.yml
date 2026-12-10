@@ -125,9 +125,9 @@ jobs:
             icon=$(plutil -extract CFBundleIcons.CFBundlePrimaryIcon.CFBundleIconName raw "$PL" 2>/dev/null || true)
             files=$(ls build/sim/Build/Products/Debug-iphonesimulator/Hanroll.app | grep -c '^AppIcon' || true)
             if [ "$icon" = AppIcon ] && [ "$files" -gt 0 ]; then
-              echo "::notice title=앱 아이콘::$icon (아이콘 파일 $files개)"
+              echo "::notice title=앱 아이콘::$icon (아이콘 파일 ${files}개)"
             else
-              echo "::error title=앱 아이콘::번들에 아이콘이 없음(CFBundleIconName=${icon:-없음}, 파일 $files개)"
+              echo "::error title=앱 아이콘::번들에 아이콘이 없음(CFBundleIconName=${icon:-없음}, 파일 ${files}개)"
             fi
           fi
 
