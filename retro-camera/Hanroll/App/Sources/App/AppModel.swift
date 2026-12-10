@@ -72,6 +72,10 @@ final class AppModel: ObservableObject {
     @Published var lensFilter: LensFilter { didSet { defaults.set(lensFilter.rawValue, forKey: Keys.lensFilter); refreshPreview() } }
     /// 뷰파인더 3×3 구도선(사진에는 들어가지 않음)
     @Published var gridEnabled: Bool { didSet { defaults.set(gridEnabled, forKey: Keys.grid) } }
+    /// 렌즈 앞 ND 필터. 셔터가 2^스톱배 길어진 것처럼 프레임을 모아 평균한다(장노출).
+    @Published var ndFilter: NDFilter { didSet { defaults.set(ndFilter.rawValue, forKey: Keys.ndFilter) } }
+    /// 진행 중인 장노출(화면 진행 표시용)
+    @Published private(set) var longExposureRun: LongExposureRun?
     /// 프리뷰에서 지금 적용 중인 심도 계획(피사체를 못 찾았거나 흐림이 없으면 nil)
     @Published private(set) var depthPlan: DepthOfField.Plan?
     @Published var openPanel: SelectorPanel?
@@ -95,13 +99,16 @@ final class AppModel: ObservableObject {
     /// 사진 앱 저장 설정을 한 번도 저장한 적 없음(첫 실행). 기본값 켜짐을 안내하는 데 쓴다.
     private let photosChoiceUnset: Bool
     private let previewSeed: UInt64 = 0x5EED
+    /// 카메라 프레임을 장노출 스태커에도 넘긴다.
+    private let frameTap = FrameTap()
+    private var pendingLongExposure: PendingLongExposure?
 
     private enum Keys {
         static let look = "sel.look", backLens = "sel.lens", frontLens = "sel.lens.front", aspect = "sel.aspect"
         /// 바디와 필름을 따로 고르던 때의 필름 선택(룩 id와 같다)
         static let legacyFilm = "sel.film"
         static let favorites = "favorites", savePhotos = "savePhotos"
-        static let lensFilter = "sel.lensFilter", grid = "view.grid"
+        static let lensFilter = "sel.lensFilter", grid = "view.grid", ndFilter = "sel.ndFilter"
     }
 
     init(camera: CameraService, photos: PhotosSaving, store: AlbumStore?, catalog: Catalog, defaults: UserDefaults = .standard) {
@@ -125,6 +132,7 @@ final class AppModel: ObservableObject {
         })
         lensFilter = defaults.string(forKey: Keys.lensFilter).flatMap(LensFilter.init(rawValue:)) ?? .none
         gridEnabled = defaults.bool(forKey: Keys.grid)
+        ndFilter = defaults.string(forKey: Keys.ndFilter).flatMap(NDFilter.init(rawValue:)) ?? .none
         // 사진 앱 저장은 기본 켜짐(사용자 결정). 사용자가 끈 적이 있으면 그 값을 따른다.
         photosChoiceUnset = defaults.object(forKey: Keys.savePhotos) == nil
         savePhotosEnabled = (defaults.object(forKey: Keys.savePhotos) as? Bool) ?? true
@@ -134,7 +142,11 @@ final class AppModel: ObservableObject {
 
         camera.onEvent = { [weak self] event in self?.handle(event) }
         let renderer = self.renderer
-        camera.onFrame = { frame in renderer.enqueue(frame) }
+        let tap = frameTap
+        camera.onFrame = { frame in
+            renderer.enqueue(frame)
+            tap.send(frame)
+        }
         renderer.onFrameSizeChange = { [weak self] size in self?.frameSize = size }
         renderer.onFPS = { [weak self] fps in DispatchQueue.main.async { self?.observedFPS = fps } }
         renderer.onDepthPlan = { [weak self] plan in
@@ -164,7 +176,7 @@ final class AppModel: ObservableObject {
     var effectiveFocalLength: Double { zoomPlan?.effectiveFocalLength ?? lens.focalLength }
     var canShoot: Bool {
         cameraAuthorization == .authorized && sessionState == .running && store != nil
-            && inFlightCaptures < AppModel.maxInFlightCaptures
+            && (inFlightCaptures < AppModel.maxInFlightCaptures || longExposureRun != nil)
     }
 
     // MARK: 생명주기
@@ -230,6 +242,7 @@ final class AppModel: ObservableObject {
         switch event {
         case .state(let s):
             sessionState = s
+            if s != .running { cancelLongExposure("카메라가 멈춰 장노출을 취소했어요. 컷은 사용되지 않았어요.") }
             if case .interrupted(let message) = s { post(.warning, message) }
             if case .failed(let message) = s { post(.error, message) }
         case .capabilities(let caps):
@@ -536,6 +549,7 @@ final class AppModel: ObservableObject {
     // MARK: 카메라 전환·플래시
 
     func switchCamera() {
+        cancelLongExposure()
         let next = position.toggled
         if next == .front && !capabilities.hasFrontCamera { post(.info, "전면 카메라가 없어요."); return }
         if next == .back && !capabilities.hasBackCamera { post(.info, "후면 카메라가 없어요."); return }
@@ -562,6 +576,11 @@ final class AppModel: ObservableObject {
     // MARK: 촬영
 
     func shutter() {
+        // 장노출 중에 다시 누르면 거기서 끝내고 저장한다(벌브처럼).
+        if longExposureRun != nil {
+            finishLongExposure(early: true)
+            return
+        }
         guard store != nil else { post(.error, "앱 앨범 저장소가 없어 촬영할 수 없어요."); return }
         guard sessionState == .running else { post(.warning, "카메라가 준비되지 않았어요."); return }
         guard inFlightCaptures < AppModel.maxInFlightCaptures else {
@@ -590,8 +609,13 @@ final class AppModel: ObservableObject {
             sceneKelvin: meter?.whiteBalanceKelvin,
             lensPosition: manualFocusPosition ?? meter?.lensPosition,
             manualFocus: manualFocusPosition != nil,
-            minimumFocusMM: capabilities.focus.minimumFocusDistanceMM.map(Double.init))
+            minimumFocusMM: capabilities.focus.minimumFocusDistanceMM.map(Double.init),
+            ndFilter: ndFilter == .none ? nil : ndFilter)
         let wantsPhotos = savePhotosEnabled
+        if let longPlan = longExposurePlan, longPlan.isStacked {
+            startLongExposure(longPlan, snapshot: snapshot, wantsPhotos: wantsPhotos)
+            return
+        }
         var custom = false
         if case .custom = currentPlan.device { custom = true }
         let request = CaptureRequest(flash: flash, orientation: orientation, customExposure: custom)
@@ -644,6 +668,68 @@ final class AppModel: ObservableObject {
                 self.post(.error, "사진을 저장하지 못했어요. 컷은 사용되지 않았어요. 다시 찍어 주세요. (\(error.localizedDescription))")
             }
         }
+    }
+
+    // MARK: 장노출(ND 필터)
+
+    /// ND 필터를 끼웠을 때의 장노출 계획(지금 셔터 × 2^스톱). ND가 없으면 nil.
+    var longExposurePlan: LongExposure.Plan? {
+        guard ndFilter != .none else { return nil }
+        return LongExposure.plan(sensorShutter: currentShutter ?? meter?.duration ?? 1.0 / 60, filter: ndFilter)
+    }
+
+    private func startLongExposure(_ p: LongExposure.Plan, snapshot: CaptureSnapshot, wantsPhotos: Bool) {
+        let stacker = LongExposureStacker()
+        let start = Date()
+        let job = PendingLongExposure(token: UUID(), stacker: stacker, snapshot: snapshot, wantsPhotos: wantsPhotos,
+                                      orientation: orientation, plan: p, startedAt: start)
+        pendingLongExposure = job
+        longExposureRun = LongExposureRun(filter: ndFilter, seconds: p.seconds, startedAt: start)
+        frameTap.set { frame in stacker.add(frame) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + p.seconds) { [weak self] in
+            guard let self, self.pendingLongExposure?.token == job.token else { return }
+            self.finishLongExposure(early: false)
+        }
+    }
+
+    /// 프레임 모으기를 끝내고 평균 이미지로 사진을 만든다. early: 셔터를 다시 눌러 일찍 끝냄.
+    private func finishLongExposure(early: Bool) {
+        guard let job = pendingLongExposure else { return }
+        pendingLongExposure = nil
+        longExposureRun = nil
+        frameTap.set(nil)
+        Haptics.shutter()
+        let seconds = early ? min(max(Date().timeIntervalSince(job.startedAt), 1.0 / 30), job.plan.seconds) : job.plan.seconds
+        let iso = job.snapshot.sensorISO
+        job.stacker.finish { [weak self] image, frames, _ in
+            guard let self else { return }
+            var snap = job.snapshot
+            snap.stackedFrames = frames
+            snap.frameShutter = job.plan.frameShutter
+            let result: Result<CapturedPhoto, Error>
+            if let image, frames >= 2,
+               let data = LongExposureStacker.encode(LongExposureStacker.upright(image, orientation: job.orientation),
+                                                     iso: iso, seconds: seconds) {
+                result = .success(CapturedPhoto(data: data, actualISO: iso > 0 ? iso : nil, actualDuration: seconds))
+            } else {
+                result = .failure(LongExposureError.notEnoughFrames)
+            }
+            self.processingQueue.async {
+                self.finishCapture(result, snapshot: snap, wantsPhotos: job.wantsPhotos)
+            }
+        }
+    }
+
+    /// 장노출을 버린다(컷은 쓰지 않는다).
+    func cancelLongExposure(_ message: String = "장노출을 취소했어요. 컷은 사용되지 않았어요.") {
+        guard let job = pendingLongExposure else { return }
+        pendingLongExposure = nil
+        longExposureRun = nil
+        frameTap.set(nil)
+        job.stacker.finish { _, _, _ in }
+        inFlightCaptures -= 1
+        Haptics.warning()
+        post(.info, message)
     }
 
     func reloadAlbum() {
@@ -796,4 +882,28 @@ final class AppModel: ObservableObject {
 
     func thumbnailURL(for record: PhotoRecord) -> URL? { store?.fileURL(for: record) }
     func isFileMissing(_ record: PhotoRecord) -> Bool { store?.isFileMissing(record.id) ?? false }
+}
+
+/// 진행 중인 장노출(화면 표시용)
+struct LongExposureRun: Equatable {
+    var filter: NDFilter
+    var seconds: Double
+    var startedAt: Date
+}
+
+/// 장노출 한 장의 촬영 정보
+private struct PendingLongExposure {
+    var token: UUID
+    var stacker: LongExposureStacker
+    var snapshot: CaptureSnapshot
+    var wantsPhotos: Bool
+    var orientation: PhysicalOrientation
+    var plan: LongExposure.Plan
+    var startedAt: Date
+}
+
+enum LongExposureError: LocalizedError {
+    case notEnoughFrames
+
+    var errorDescription: String? { "장노출 프레임을 충분히 받지 못했어요." }
 }

@@ -423,29 +423,62 @@ struct LensFilterButton: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        Button { model.cycleLensFilter() } label: {
-            ZStack(alignment: .bottomTrailing) {
-                StarGlyph(points: model.lensFilter.points == 0 ? 4 : model.lensFilter.points)
-                    .stroke(model.lensFilter == .none ? Color.white : Theme.accent, lineWidth: 1.6)
-                    .frame(width: 22, height: 22)
-                    .opacity(model.lensFilter == .none ? 0.75 : 1)
-                if model.lensFilter != .none {
-                    Text("\(model.lensFilter.points)")
-                        .font(.system(size: 9, weight: .heavy).monospacedDigit())
-                        .foregroundStyle(.black)
-                        .padding(.horizontal, 3)
-                        .background(Theme.accent, in: Capsule())
-                        .offset(x: 6, y: 4)
+        Menu {
+            Section("스타 필터") {
+                Picker("스타 필터", selection: $model.lensFilter) {
+                    ForEach(LensFilter.allCases) { f in Text(f.label).tag(f) }
                 }
+                .pickerStyle(.inline)
             }
-            .frame(width: 44, height: 44)
-            .contentShape(Rectangle())
+            Section("ND 필터 · 장노출") {
+                Picker("ND 필터", selection: $model.ndFilter) {
+                    ForEach(NDFilter.allCases) { f in Text(f.label).tag(f) }
+                }
+                .pickerStyle(.inline)
+            }
+        } label: {
+            glyph
         }
-        .buttonStyle(.plain)
+        .disabled(model.longExposureRun != nil)
         .accessibilityLabel("렌즈 필터")
-        .accessibilityValue(model.lensFilter.label)
-        .accessibilityHint("누를 때마다 스타 필터 4·6·8포인트, 없음으로 바뀌어요")
+        .accessibilityValue(model.lensFilter.label + ", " + model.ndFilter.label)
+        .accessibilityHint("스타 필터와 ND 필터를 골라요")
         .uprightIcon(model.orientation)
+    }
+
+    private var glyph: some View {
+        ZStack {
+            if model.ndFilter != .none {
+                // ND는 어두운 유리
+                Circle().fill(Color.white.opacity(0.16)).frame(width: 32, height: 32)
+                Circle().strokeBorder(Theme.accent.opacity(0.8), lineWidth: 1).frame(width: 32, height: 32)
+            }
+            StarGlyph(points: model.lensFilter.points == 0 ? 4 : model.lensFilter.points)
+                .stroke(model.lensFilter == .none ? Color.white : Theme.accent, lineWidth: 1.6)
+                .frame(width: 22, height: 22)
+                .opacity(model.lensFilter == .none ? 0.75 : 1)
+        }
+        .frame(width: 44, height: 44)
+        .overlay(alignment: .bottomTrailing) {
+            if model.lensFilter != .none {
+                badge("\(model.lensFilter.points)")
+            }
+        }
+        .overlay(alignment: .topLeading) {
+            if model.ndFilter != .none {
+                badge(model.ndFilter.shortLabel)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
+    private func badge(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 8, weight: .heavy).monospacedDigit())
+            .foregroundStyle(.black)
+            .padding(.horizontal, 3)
+            .background(Theme.accent, in: Capsule())
+            .fixedSize()
     }
 }
 

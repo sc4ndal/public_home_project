@@ -120,12 +120,15 @@ final class LensFilterTests: XCTestCase {
     /// 예전 사진 기록에는 렌즈 필터·광원·심도 값이 없다. 그대로 읽히고 필터 없음으로 처리한다.
     func testOldSnapshotWithoutNewFieldsDecodes() throws {
         var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(Fixtures.snapshot())) as! [String: Any]
-        for key in ["lensFilter", "sceneKelvin", "lensPosition", "manualFocus", "minimumFocusMM", "depthOfField"] {
+        for key in ["lensFilter", "sceneKelvin", "lensPosition", "manualFocus", "minimumFocusMM", "depthOfField",
+                    "ndFilter", "stackedFrames", "frameShutter"] {
             json.removeValue(forKey: key)
         }
         let data = try JSONSerialization.data(withJSONObject: json)
         let snap = try JSONDecoder().decode(CaptureSnapshot.self, from: data)
         XCTAssertNil(snap.lensFilter)
+        XCTAssertNil(snap.ndFilter)
+        XCTAssertNil(snap.stackedFrames)
         XCTAssertEqual(FilterRecipe.compose(snapshot: snap, shortSidePx: 1000).starLineAngles, [])
     }
 }

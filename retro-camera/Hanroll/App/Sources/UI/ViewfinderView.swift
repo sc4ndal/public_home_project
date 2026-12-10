@@ -88,6 +88,16 @@ struct ViewfinderView: View {
                         }
                     }
                     Spacer()
+                    if model.ndFilter != .none, model.longExposureRun == nil, let p = model.longExposurePlan {
+                        HStack {
+                            Text(LongExposure.describe(p, filter: model.ndFilter))
+                                .font(.caption2)
+                                .lineLimit(2)
+                                .padding(4)
+                                .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 4))
+                            Spacer(minLength: 0)
+                        }
+                    }
                     HStack {
                         if model.manualFocusPosition != nil {
                             Text("수동 초점 · 피킹")
@@ -104,6 +114,9 @@ struct ViewfinderView: View {
                 }
                 .padding(8)
                 .foregroundStyle(.white)
+                if let run = model.longExposureRun {
+                    LongExposureOverlay(run: run) { model.cancelLongExposure() }
+                }
                 overlayMessage
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -178,5 +191,38 @@ struct FocusSquare: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
+    }
+}
+
+/// 장노출 중 진행 표시. 셔터를 다시 누르면 그때까지 모은 것으로 끝내고, 취소하면 버린다.
+struct LongExposureOverlay: View {
+    let run: LongExposureRun
+    let cancel: () -> Void
+
+    var body: some View {
+        TimelineView(.periodic(from: run.startedAt, by: 0.1)) { context in
+            let elapsed = min(max(context.date.timeIntervalSince(run.startedAt), 0), run.seconds)
+            VStack(spacing: 8) {
+                Text("\(run.filter.shortLabel) 장노출")
+                    .font(.caption.weight(.bold))
+                ProgressView(value: elapsed, total: max(run.seconds, 0.01))
+                    .tint(Theme.accent)
+                    .frame(width: 160)
+                Text(String(format: "%.1f / %.1f초", elapsed, run.seconds))
+                    .font(.caption.monospacedDigit())
+                Text("움직이지 마세요 · 셔터를 다시 누르면 여기서 끝내요")
+                    .font(.caption2)
+                    .multilineTextAlignment(.center)
+                Button("취소", action: cancel)
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.bordered)
+                    .tint(.white)
+            }
+            .padding(12)
+            .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 10))
+            .foregroundStyle(.white)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("장노출 \(Int(elapsed))초, 전체 \(Int(run.seconds.rounded()))초")
+        }
     }
 }

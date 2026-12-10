@@ -225,6 +225,14 @@ struct PhotoDetailView: View {
         if let filter = s.lensFilter, filter != .none {
             rows.append(("렌즈 필터", filter.label))
         }
+        if let nd = s.ndFilter, nd != .none {
+            if let frames = s.stackedFrames {
+                rows.append(("ND 필터", "\(nd.label) · 프레임 \(frames)장 평균(장노출)"))
+                if let fs = s.frameShutter { rows.append(("프레임 셔터", ExposureMath.shutterLabel(fs))) }
+            } else {
+                rows.append(("ND 필터", "\(nd.label) · 흐름이 거의 없어 한 장으로 찍음"))
+            }
+        }
         if let k = s.sceneKelvin, let balance = s.film.balanceKelvin, (s.film.castStrength ?? 0) > 0 {
             rows.append(("광원", "약 \(Int((k / 100).rounded()) * 100)K (필름 \(Int(balance))K)"))
         }

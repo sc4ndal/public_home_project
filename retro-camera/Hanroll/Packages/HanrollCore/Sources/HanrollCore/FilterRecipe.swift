@@ -47,13 +47,20 @@ public struct CaptureSnapshot: Codable, Equatable {
     public var minimumFocusMM: Double?
     /// 결과 처리에서 실제로 적용한 심도 계획(피사체를 찾지 못했으면 nil)
     public var depthOfField: DepthOfField.Plan?
+    /// 렌즈 앞 ND 필터
+    public var ndFilter: NDFilter?
+    /// 장노출로 평균한 프레임 수(한 장으로 찍었으면 nil). 이때 shutter는 프레임을 모은 전체 시간이다.
+    public var stackedFrames: Int?
+    /// 장노출에서 센서가 프레임마다 쓴 셔터(초)
+    public var frameShutter: Double?
 
     public init(body: BodyPreset, lens: LensPreset, film: FilmPreset, aspect: AspectRatio, mode: ExposureMode,
                 sensorISO: Double, shutter: Double, bias: Double, virtualAperture: Double, renderEV: Double,
                 frontCamera: Bool, grainSeed: UInt64, approximateBlur: Bool = true,
                 zoomKind: String, effectiveFocalLength: Double,
                 lensFilter: LensFilter? = nil, sceneKelvin: Double? = nil, lensPosition: Double? = nil,
-                manualFocus: Bool? = nil, minimumFocusMM: Double? = nil, depthOfField: DepthOfField.Plan? = nil) {
+                manualFocus: Bool? = nil, minimumFocusMM: Double? = nil, depthOfField: DepthOfField.Plan? = nil,
+                ndFilter: NDFilter? = nil, stackedFrames: Int? = nil, frameShutter: Double? = nil) {
         self.body = body
         self.lens = lens
         self.film = film
@@ -75,6 +82,9 @@ public struct CaptureSnapshot: Codable, Equatable {
         self.manualFocus = manualFocus
         self.minimumFocusMM = minimumFocusMM
         self.depthOfField = depthOfField
+        self.ndFilter = ndFilter
+        self.stackedFrames = stackedFrames
+        self.frameShutter = frameShutter
     }
 }
 
