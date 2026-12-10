@@ -1,129 +1,157 @@
 import HanrollCore
 import SwiftUI
 
-/// CAMERA · LENS · FILM 선택 패널. 하단 영역을 대체해 뷰파인더를 가리지 않는다.
+/// 렌즈·필름 자세히 보기. 하단의 고정 높이 영역 안에 들어가 뷰파인더와 셔터 위치를 바꾸지 않는다.
+/// 좌우로 밀거나 ‹ › 로 넘기고, ★ 로 즐겨찾기한다.
 struct PresetPanel: View {
     @EnvironmentObject var model: AppModel
     let kind: SelectorPanel
 
     var body: some View {
-        VStack(spacing: 10) {
-            HStack {
-                Text(title).font(.caption.weight(.bold)).foregroundStyle(Theme.chrome.opacity(0.7))
-                Spacer()
-                Button {
-                    model.toggleFavorite(currentID)
-                } label: {
-                    Image(systemName: model.favorites.contains(currentID) ? "star.fill" : "star")
-                        .foregroundStyle(Theme.accent)
-                        .frame(minWidth: 44, minHeight: 44)
+        VStack(spacing: 2) {
+            HStack(spacing: 6) {
+                Text(kind == .lens ? "LENS" : "FILM")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(Theme.chrome.opacity(0.7))
+                Text(positionText)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.5))
+                if kind == .lens, model.lens.camera == .front {
+                    PresetBadge(text: "전면 전용")
                 }
-                .accessibilityLabel(model.favorites.contains(currentID) ? "즐겨찾기 해제" : "즐겨찾기")
-                Button {
-                    withAnimation { model.openPanel = nil }
-                } label: {
-                    Image(systemName: "xmark").frame(minWidth: 44, minHeight: 44)
+                if kind == .film, model.look.saturation == 0 {
+                    PresetBadge(text: "흑백")
+                }
+                Spacer()
+                Button { model.toggleFavorite(currentID) } label: {
+                    Image(systemName: isFavorite ? "star.fill" : "star")
+                        .foregroundStyle(Theme.accent)
+                        .frame(width: 40, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel(isFavorite ? "즐겨찾기 해제" : "즐겨찾기")
+                Button { withAnimation(.easeOut(duration: 0.2)) { model.openPanel = nil } } label: {
+                    Image(systemName: "xmark")
+                        .font(.footnote.weight(.bold))
+                        .frame(width: 40, height: 30)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("닫기")
             }
-            HStack(spacing: 8) {
-                Button { model.cycle(kind, by: -1) } label: {
-                    Image(systemName: "chevron.left").font(.title2).frame(minWidth: 44, minHeight: 64)
-                }
-                .accessibilityLabel("이전")
-                VStack(spacing: 4) {
-                    Text(currentName).font(.title3.weight(.bold))
+            HStack(spacing: 2) {
+                arrow(-1)
+                VStack(spacing: 2) {
+                    Text(currentName)
+                        .font(.headline)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                     Text(currentSummary)
-                        .font(.footnote)
+                        .font(.caption)
                         .foregroundStyle(.white.opacity(0.75))
                         .multilineTextAlignment(.center)
-                        .lineLimit(3)
-                        .minimumScaleFactor(0.8)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.85)
                 }
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
                 .accessibilityElement(children: .combine)
-                Button { model.cycle(kind, by: 1) } label: {
-                    Image(systemName: "chevron.right").font(.title2).frame(minWidth: 44, minHeight: 64)
+                .accessibilityAdjustableAction { direction in
+                    switch direction {
+                    case .increment: model.cycle(kind, by: 1)
+                    case .decrement: model.cycle(kind, by: -1)
+                    @unknown default: break
+                    }
                 }
-                .accessibilityLabel("다음")
+                arrow(1)
             }
-            .gesture(DragGesture(minimumDistance: 30).onEnded { v in
+            .frame(maxHeight: .infinity)
+            .gesture(DragGesture(minimumDistance: 24).onEnded { v in
+                guard abs(v.translation.width) > abs(v.translation.height) else { return }
                 if v.translation.width < -30 { model.cycle(kind, by: 1) }
                 if v.translation.width > 30 { model.cycle(kind, by: -1) }
             })
-            HStack(spacing: 14) {
-                ForEach(keyNumbers, id: \.0) { item in
-                    VStack(spacing: 1) {
-                        Text(item.1).font(.callout.monospacedDigit().weight(.semibold)).foregroundStyle(Theme.readout)
-                        Text(item.0).font(.caption2).foregroundStyle(.white.opacity(0.6))
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            }
-            Text("\(model.body.name) · \(model.lens.name) · \(model.film.name)")
-                .font(.caption2)
-                .foregroundStyle(.white.opacity(0.55))
+            keyNumbersLine
+                .frame(height: 22)
         }
         .foregroundStyle(.white)
-        .padding(12)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.bodyPanel, in: RoundedRectangle(cornerRadius: 14))
         .padding(.horizontal, 12)
     }
 
-    private var title: String {
-        switch kind {
-        case .body: return "CAMERA"
-        case .lens: return "LENS"
-        case .film: return "FILM"
-        case .exposure: return "EXPOSURE"
+    private func arrow(_ step: Int) -> some View {
+        Button { model.cycle(kind, by: step) } label: {
+            Image(systemName: step < 0 ? "chevron.left" : "chevron.right")
+                .font(.title3.weight(.semibold))
+                .frame(width: 36, height: 50)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(step < 0 ? "이전" : "다음")
     }
 
-    private var currentID: String {
-        switch kind {
-        case .body: return model.body.id
-        case .lens: return model.lens.id
-        case .film, .exposure: return model.film.id
-        }
+    // MARK: 현재 값
+
+    private var ids: [String] {
+        kind == .lens ? model.availableLenses.map(\.id) : model.catalog.looks.map(\.id)
     }
 
-    private var currentName: String {
-        switch kind {
-        case .body: return model.body.name
-        case .lens: return model.lens.name
-        case .film, .exposure: return model.film.name
-        }
+    private var currentID: String { kind == .lens ? model.lens.id : model.look.id }
+    private var isFavorite: Bool { model.favorites.contains(currentID) }
+    private var currentName: String { kind == .lens ? model.lens.name : model.look.name }
+    private var currentSummary: String { kind == .lens ? model.lens.summary : model.look.summary }
+
+    private var positionText: String {
+        guard let i = ids.firstIndex(of: currentID) else { return "" }
+        return "\(i + 1)/\(ids.count)"
     }
 
-    private var currentSummary: String {
-        switch kind {
-        case .body: return model.body.summary
-        case .lens: return model.lens.summary
-        case .film, .exposure: return model.film.summary
+    /// 핵심 수치를 한 줄로
+    private var keyNumbersLine: some View {
+        let items = keyNumbers
+        return HStack(spacing: 12) {
+            ForEach(items.indices, id: \.self) { i in
+                (Text(items[i].0 + " ").foregroundColor(.white.opacity(0.6))
+                    + Text(items[i].1).foregroundColor(Theme.readout))
+                    .font(.caption.monospacedDigit())
+                    .lineLimit(1)
+            }
         }
+        .minimumScaleFactor(0.8)
+        .accessibilityElement(children: .combine)
     }
 
-    /// 핵심 수치 2~4개
     private var keyNumbers: [(String, String)] {
         switch kind {
-        case .body:
-            let b = model.body
-            return [("색온도", String(format: "%+.0fK", b.temperatureShift)),
-                    ("대비", String(format: "%.2f", b.contrast)),
-                    ("채도", String(format: "%.2f", b.saturation))]
         case .lens:
             let l = model.lens
-            var items = [("초점거리", "\(Int(l.focalLength))mm"), ("최대 조리개(가상)", formatF(l.maxAperture))]
+            var items = [("초점거리", "\(Int(l.focalLength))mm"), ("최대", formatF(l.maxAperture))]
             if let z = model.zoomPlan {
                 items.append(("구현", z.kind == .optical ? "광학" : "디지털 크롭"))
                 if z.clamped { items.append(("실제", "\(Int(z.effectiveFocalLength.rounded()))mm")) }
             }
             return items
-        case .film, .exposure:
-            let f = model.film
+        default:
+            let f = model.look
             return [("ISO", "\(Int(f.iso))"),
-                    ("입자", String(format: "%.0f%%", f.grainIntensity * 100)),
-                    ("할레이션", String(format: "%.0f%%", f.halation * 100))]
+                    ("대비", String(format: "%.2f", f.contrast)),
+                    ("색온도", String(format: "%+.0fK", f.temperatureShift)),
+                    ("입자", String(format: "%.0f%%", f.grainIntensity * 100))]
         }
+    }
+}
+
+struct PresetBadge: View {
+    var text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 10, weight: .bold))
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .background(Theme.simulated.opacity(0.25), in: Capsule())
+            .foregroundStyle(Theme.simulated)
     }
 }

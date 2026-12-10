@@ -24,55 +24,64 @@ struct CameraScreen: View {
             Button("확인", role: .cancel) {}
             Button("저장 안 함") { model.savePhotosEnabled = false }
         } message: {
-            Text("찍은 사진을 앱 안 앨범과 함께 사진 앱에도 저장해요(위치 정보는 빼요). 사진 앱의 사진은 기기의 iCloud 사진 설정에 따라 동기화될 수 있어요. 앱은 iCloud 설정을 바꾸지 않아요. 첫 저장 때 '사진 추가' 권한을 물어봐요. 나중에 노출 패널에서 끌 수 있어요.")
+            Text("찍은 사진을 앱 안 앨범과 함께 사진 앱에도 저장해요(위치 정보는 빼요). 사진 앱의 사진은 기기의 iCloud 사진 설정에 따라 동기화될 수 있어요. 앱은 iCloud 설정을 바꾸지 않아요. 첫 저장 때 '사진 추가' 권한을 물어봐요. 나중에 앨범 화면 위쪽에서 끌 수 있어요.")
         }
     }
 
+    /// 위에서 아래로 표시창 → 뷰파인더 창 → 하단 영역(고정 높이) → 셔터 줄(고정 높이).
+    /// 뷰파인더 창은 남은 공간을 채우고, 화면 비율이 바뀌면 창 안의 사진 영역만 바뀐다.
+    /// 그래서 비율을 바꾸거나 패널을 열어도 버튼과 셔터 위치가 움직이지 않는다.
     private var cameraBody: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             TopReadout()
-            ViewfinderView()
-                .padding(6)
-                .background(
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(Theme.leather)
-                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.chrome.opacity(0.25), lineWidth: 1))
-                )
-                .padding(.horizontal, 12)
-                .layoutPriority(1)
-            ControlsRow()
-            bottomArea
+            ZStack {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(Theme.leather)
+                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.chrome.opacity(0.25), lineWidth: 1))
+                ViewfinderView()
+                    .padding(6)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.horizontal, 12)
+            bottomTray
+                .frame(height: CameraLayout.trayHeight)
+            ShutterRow()
+                .frame(height: CameraLayout.shutterRowHeight)
         }
-        .padding(.bottom, 8)
+        .padding(.bottom, 6)
     }
 
-    @ViewBuilder private var bottomArea: some View {
-        if let panel = model.openPanel {
-            Group {
-                switch panel {
-                case .exposure: ExposurePanel()
-                default: PresetPanel(kind: panel)
-                }
+    @ViewBuilder private var bottomTray: some View {
+        ZStack {
+            switch model.openPanel {
+            case .exposure?:
+                ExposurePanel().transition(.opacity)
+            case let panel?:
+                PresetPanel(kind: panel).transition(.opacity)
+            case nil:
+                QuickPicker().transition(.opacity)
             }
-            .transition(.move(edge: .bottom).combined(with: .opacity))
-        } else {
-            VStack(spacing: 12) {
-                SelectorBar()
-                ShutterButton()
-            }
-            .transition(.opacity)
         }
+        .animation(.easeOut(duration: 0.18), value: model.openPanel)
     }
+}
+
+enum CameraLayout {
+    /// 하단 영역 높이. 노출 다이얼·렌즈·필름 패널이 모두 이 안에 들어간다.
+    static let trayHeight: CGFloat = 128
+    static let shutterRowHeight: CGFloat = 84
 }
 
 // MARK: 상단 표시
 
+/// 롤·컷, 노출 모드, 셔터·ISO·EV·가상 f·필름 값. 값을 누르면 아래에 그 항목의 다이얼이 열린다.
+/// 경고 줄은 늘 한 줄 높이를 차지해서 경고가 생기거나 사라져도 아래 화면이 밀리지 않는다.
 struct TopReadout: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        VStack(spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
+        VStack(spacing: 4) {
+            HStack(alignment: .center, spacing: 8) {
                 Text("롤 \(model.counter.roll)")
                     .font(.caption.weight(.semibold))
                 Text(String(format: "%02ld/%ld", model.counter.nextCut, RollCounter.cutsPerRoll))
@@ -80,58 +89,115 @@ struct TopReadout: View {
                     .foregroundStyle(Theme.readout)
                     .accessibilityLabel("다음 컷 \(model.counter.nextCut), 36컷 중")
                 Spacer()
-                Text(model.plan.mode.label)
-                    .font(.caption.weight(.bold))
-                    .padding(.horizontal, 6).padding(.vertical, 2)
-                    .background(Theme.bodyPanel, in: Capsule())
                 if model.plan.handheldWarning {
                     Label("손떨림 주의", systemImage: "hand.raised")
                         .font(.caption2)
                         .foregroundStyle(Theme.warning)
                 }
-            }
-            Button {
-                withAnimation { model.openPanel = model.openPanel == .exposure ? nil : .exposure }
-            } label: {
-                HStack(spacing: 12) {
-                    readout("센서 ISO", sensorISOText, color: Theme.readout)
-                    readout("셔터", shutterText, color: Theme.readout)
-                    readout("EV", model.plan.biasEnabled ? formatEV(model.exposure.bias) : "–", color: Theme.readout)
-                    readout("가상 f", formatF(model.exposure.virtualAperture), color: Theme.simulated)
-                    readout("필름 ISO", "\(Int(model.film.iso))", color: Theme.chrome)
+                Button { model.toggleExposurePanel(.shutter) } label: {
+                    Text(model.plan.mode.label)
+                        .font(.caption.weight(.bold))
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(model.plan.mode == .auto ? Theme.bodyPanel : Theme.accent.opacity(0.85), in: Capsule())
+                        .foregroundStyle(model.plan.mode == .auto ? Color.white : Color.black)
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("노출 모드 \(model.plan.mode.label)")
+                .accessibilityHint("노출 다이얼을 열어요")
             }
-            .buttonStyle(.plain)
-            .accessibilityHint("노출 설정을 열어요")
+            .frame(height: 28)
+            HStack(spacing: 4) {
+                readout(.shutter, "셔터", model.currentShutter.map(ExposureMath.shutterLabel) ?? "자동",
+                        auto: model.shutterIsAuto)
+                readout(.iso, "ISO", model.currentISO.map(formatISO) ?? "자동", auto: model.isoIsAuto)
+                readout(.ev, "EV", model.plan.biasEnabled ? formatEV(model.exposure.bias) : "–")
+                readout(.aperture, "가상 f", formatF(model.exposure.virtualAperture), color: Theme.simulated)
+                filmReadout
+            }
             MeterBar(plan: model.plan)
-            if let limit = model.plan.limitText {
-                Text(limit).font(.caption2).foregroundStyle(Theme.warning)
-            } else if model.plan.limits.contains(.digitalCompensation) {
-                Text("센서 한계로 디지털 노출 보정 \(formatEV(model.plan.renderEV)) 적용 중")
-                    .font(.caption2).foregroundStyle(Theme.simulated)
-            }
+            Text(statusText)
+                .font(.caption2)
+                .foregroundStyle(statusColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity)
+                .frame(height: 14)
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 16)
-        .padding(.top, 6)
+        .padding(.horizontal, 12)
+        .padding(.top, 4)
     }
 
-    private var sensorISOText: String {
-        if case .custom(_, let iso) = model.plan.device { return formatISO(iso) }
-        return model.meter.map { formatISO($0.iso) } ?? "자동"
-    }
-
-    private var shutterText: String {
-        if case .custom(let d, _) = model.plan.device { return ExposureMath.shutterLabel(d) }
-        return model.meter.map { ExposureMath.shutterLabel($0.duration) } ?? "자동"
-    }
-
-    private func readout(_ title: String, _ value: String, color: Color) -> some View {
-        VStack(spacing: 1) {
-            Text(value).font(.callout.monospacedDigit().weight(.semibold)).foregroundStyle(color)
-            Text(title).font(.caption2).foregroundStyle(.white.opacity(0.6))
+    private var statusText: String {
+        if let limit = model.plan.limitText { return limit }
+        if model.plan.limits.contains(.digitalCompensation) {
+            return "센서 한계로 디지털 노출 보정 \(formatEV(model.plan.renderEV)) 적용 중"
         }
-        .accessibilityElement(children: .combine)
+        return " "
+    }
+
+    private var statusColor: Color {
+        model.plan.limitText != nil ? Theme.warning : Theme.simulated
+    }
+
+    private func isOpen(_ tab: ExposureTab) -> Bool {
+        model.openPanel == .exposure && model.exposureTab == tab
+    }
+
+    private func readout(_ tab: ExposureTab, _ title: String, _ value: String,
+                         color: Color = Theme.readout, auto: Bool = false) -> some View {
+        Button { model.toggleExposurePanel(tab) } label: {
+            ReadoutCell(title: title, value: value, color: color, auto: auto, selected: isOpen(tab))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title) \(value)\(auto ? ", 자동" : "")")
+        .accessibilityHint(isOpen(tab) ? "다이얼을 닫아요" : "\(title) 다이얼을 열어요")
+    }
+
+    private var filmReadout: some View {
+        Button {
+            model.openPanel = model.openPanel == .film ? nil : .film
+            Haptics.tick()
+        } label: {
+            ReadoutCell(title: "필름", value: "\(Int(model.film.iso))", color: Theme.chrome, auto: false,
+                        selected: model.openPanel == .film)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("필름 \(model.look.name)")
+        .accessibilityHint("필름 고르기를 열어요")
+    }
+}
+
+struct ReadoutCell: View {
+    var title: String
+    var value: String
+    var color: Color
+    var auto: Bool
+    var selected: Bool
+
+    var body: some View {
+        VStack(spacing: 1) {
+            Text(value)
+                .font(.callout.monospacedDigit().weight(.semibold))
+                .foregroundStyle(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            HStack(spacing: 2) {
+                Text(title).font(.caption2)
+                if auto {
+                    Text("A")
+                        .font(.system(size: 8, weight: .heavy))
+                        .padding(.horizontal, 2)
+                        .background(Color.white.opacity(0.25), in: RoundedRectangle(cornerRadius: 2))
+                }
+            }
+            .foregroundStyle(.white.opacity(0.6))
+            .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, minHeight: 40)
+        .background(selected ? Color.white.opacity(0.14) : Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(selected ? color.opacity(0.6) : .clear, lineWidth: 1))
+        .contentShape(Rectangle())
     }
 }
 
@@ -154,7 +220,7 @@ struct MeterBar: View {
                     if let ev = plan.meterEV {
                         Circle().fill(Theme.readout)
                             .frame(width: 9, height: 9)
-                            .position(x: w * CGFloat((ev + 3) / 6), y: geo.size.height / 2)
+                            .position(x: w * CGFloat((min(max(ev, -3), 3) + 3) / 6), y: geo.size.height / 2)
                         if abs(plan.simulatedMeterEV) > 0.05 {
                             Circle().strokeBorder(Theme.simulated, lineWidth: 1.5)
                                 .frame(width: 11, height: 11)
@@ -179,83 +245,174 @@ struct MeterBar: View {
     }
 }
 
-// MARK: 조작 줄
+// MARK: 하단 기본 화면: 렌즈·필름 바로 고르기
 
-struct ControlsRow: View {
+/// 렌즈 칩과 필름 칩을 한 번에 보여 준다. 칩을 누르면 바로 바뀌고, 왼쪽 LENS·FILM을 누르면 자세히 보기가 열린다.
+struct QuickPicker: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        HStack(spacing: 22) {
-            iconButton(model.flash.symbol, label: model.flash.label,
-                       disabled: model.capabilities.flashUnavailableReason != nil) { model.cycleFlash() }
-            Button {
-                let all = AspectRatio.allCases
-                let i = all.firstIndex(of: model.aspect) ?? 0
-                model.aspect = all[(i + 1) % all.count]
-                Haptics.tick()
-            } label: {
-                Text(model.aspect.rawValue)
-                    .font(.footnote.monospacedDigit().weight(.bold))
-                    .frame(minWidth: 44, minHeight: 44)
-            }
-            .accessibilityLabel("화면 비율 \(model.aspect.rawValue)")
-            iconButton("arrow.triangle.2.circlepath.camera", label: "전면·후면 전환", disabled: false) { model.switchCamera() }
-            iconButton("plusminus", label: "노출 설정", disabled: false) {
-                withAnimation { model.openPanel = model.openPanel == .exposure ? nil : .exposure }
-            }
-            Button { model.showAlbum = true } label: {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 6).fill(Theme.bodyPanel).frame(width: 40, height: 40)
-                    Image(systemName: "photo.stack")
+        VStack(spacing: 6) {
+            HStack(spacing: 6) {
+                header("LENS", panel: .lens)
+                HStack(spacing: 6) {
+                    ForEach(model.availableLenses, id: \.id) { lens in
+                        chip(lens.name, selected: lens.id == model.lens.id,
+                             favorite: model.favorites.contains(lens.id)) { model.selectLens(lens.id) }
+                            .frame(maxWidth: .infinity)
+                    }
                 }
-                .frame(minWidth: 44, minHeight: 44)
             }
-            .accessibilityLabel("앨범, \(model.records.count)장")
-            .uprightIcon(model.orientation)
+            HStack(spacing: 6) {
+                header("FILM", panel: .film)
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(model.catalog.looks, id: \.id) { look in
+                                chip(look.name, selected: look.id == model.lookID,
+                                     favorite: model.favorites.contains(look.id)) { model.selectLook(look.id) }
+                                    .id(look.id)
+                            }
+                        }
+                    }
+                    .onAppear { proxy.scrollTo(model.lookID, anchor: .center) }
+                    .onChange(of: model.lookID) { id in
+                        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) }
+                    }
+                }
+            }
+            Text("\(model.lens.name) · \(model.look.name) — \(model.look.summary)")
+                .font(.caption2)
+                .foregroundStyle(.white.opacity(0.6))
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityHidden(true)
         }
         .foregroundStyle(.white)
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+
+    private func header(_ title: String, panel: SelectorPanel) -> some View {
+        Button {
+            model.openPanel = panel
+            Haptics.tick()
+        } label: {
+            VStack(spacing: 1) {
+                Text(title).font(.caption2.weight(.bold))
+                Image(systemName: "info.circle").font(.system(size: 10))
+            }
+            .foregroundStyle(Theme.chrome.opacity(0.75))
+            .frame(width: 44, height: 40)
+            .background(Theme.bodyPanel, in: RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title) 자세히 보기")
+    }
+
+    private func chip(_ name: String, selected: Bool, favorite: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 2) {
+                if favorite {
+                    Image(systemName: "star.fill").font(.system(size: 8)).foregroundStyle(Theme.accent)
+                }
+                Text(name)
+                    .font(.footnote.weight(selected ? .bold : .regular))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .padding(.horizontal, 10)
+            .frame(minWidth: 44, minHeight: 40)
+            .frame(maxWidth: .infinity)
+            .foregroundStyle(selected ? Color.black : Color.white)
+            .background(selected ? Theme.readout : Theme.bodyPanel, in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+// MARK: 셔터 줄
+
+/// [플래시][비율][±]  (셔터)  [전환][앨범]. 패널이 열려 있어도 늘 같은 자리에 있다.
+struct ShutterRow: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 2) {
+                iconButton(model.flash.symbol, label: model.flash.label,
+                           disabled: model.capabilities.flashUnavailableReason != nil) { model.cycleFlash() }
+                Button {
+                    let all = AspectRatio.allCases
+                    let i = all.firstIndex(of: model.aspect) ?? 0
+                    model.aspect = all[(i + 1) % all.count]
+                    Haptics.tick()
+                } label: {
+                    Text(model.aspect.rawValue)
+                        .font(.caption.monospacedDigit().weight(.bold))
+                        .padding(.horizontal, 4)
+                        .frame(minWidth: 36, minHeight: 26)
+                        .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.white.opacity(0.7), lineWidth: 1.2))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("화면 비율 \(model.aspect.rawValue)")
+                .uprightIcon(model.orientation)
+                Button { model.toggleExposurePanel(.ev) } label: {
+                    VStack(spacing: 0) {
+                        Image(systemName: "plusminus").font(.title3)
+                        if abs(model.exposure.bias) > 0.05 {
+                            Text(formatEV(model.exposure.bias))
+                                .font(.system(size: 9, weight: .bold).monospacedDigit())
+                                .foregroundStyle(Theme.readout)
+                        }
+                    }
+                    .frame(width: 44, height: 44)
+                    .background(evOpen ? Color.white.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 8))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("노출 보정 \(formatEV(model.exposure.bias))")
+                .accessibilityHint(evOpen ? "노출 보정 다이얼을 닫아요" : "노출 보정 다이얼을 열어요")
+                .uprightIcon(model.orientation)
+            }
+            .frame(maxWidth: .infinity)
+            ShutterButton()
+            HStack(spacing: 10) {
+                iconButton("arrow.triangle.2.circlepath.camera", label: "전면·후면 전환", disabled: false) { model.switchCamera() }
+                Button { model.showAlbum = true } label: {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 6).fill(Theme.bodyPanel).frame(width: 40, height: 40)
+                        Image(systemName: "photo.stack")
+                    }
+                    .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("앨범, \(model.records.count)장")
+                .uprightIcon(model.orientation)
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .padding(.horizontal, 8)
+        .foregroundStyle(.white)
+    }
+
+    private var evOpen: Bool { model.openPanel == .exposure && model.exposureTab == .ev }
 
     private func iconButton(_ symbol: String, label: String, disabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.title3)
-                .frame(minWidth: 44, minHeight: 44)
+                .frame(width: 44, height: 44)
                 .opacity(disabled ? 0.35 : 1)
         }
         .accessibilityLabel(label)
         .accessibilityHint(disabled ? "지원되지 않아요" : "")
         .uprightIcon(model.orientation)
-    }
-}
-
-/// CAMERA · LENS · FILM 선택 버튼
-struct SelectorBar: View {
-    @EnvironmentObject var model: AppModel
-
-    var body: some View {
-        HStack(spacing: 10) {
-            item("CAMERA", model.body.name, panel: .body)
-            item("LENS", model.lens.name, panel: .lens)
-            item("FILM", model.film.name, panel: .film)
-        }
-        .padding(.horizontal, 12)
-    }
-
-    private func item(_ title: String, _ value: String, panel: SelectorPanel) -> some View {
-        Button {
-            withAnimation { model.openPanel = panel }
-            Haptics.tick()
-        } label: {
-            VStack(spacing: 2) {
-                Text(title).font(.caption2.weight(.bold)).foregroundStyle(Theme.chrome.opacity(0.7))
-                Text(value).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
-            }
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .background(Theme.bodyPanel, in: RoundedRectangle(cornerRadius: 8))
-        }
-        .foregroundStyle(.white)
-        .accessibilityLabel("\(title) 선택, 현재 \(value)")
     }
 }
 
@@ -266,9 +423,9 @@ struct ShutterButton: View {
     var body: some View {
         Button { model.shutter() } label: {
             ZStack {
-                Circle().fill(Theme.chrome).frame(width: 78, height: 78)
-                Circle().strokeBorder(Theme.bodyBlack, lineWidth: 3).frame(width: 66, height: 66)
-                Circle().fill(model.canShoot ? Color.white : Color.gray).frame(width: 58, height: 58)
+                Circle().fill(Theme.chrome).frame(width: 74, height: 74)
+                Circle().strokeBorder(Theme.bodyBlack, lineWidth: 3).frame(width: 63, height: 63)
+                Circle().fill(model.canShoot ? Color.white : Color.gray).frame(width: 55, height: 55)
                 if model.inFlightCaptures > 0 {
                     ProgressView().tint(.black)
                 }

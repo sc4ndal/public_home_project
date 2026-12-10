@@ -154,6 +154,98 @@ final class ExposureTests: XCTestCase {
         XCTAssertEqual(ExposureMath.shutterLabel(1.0 / 125), "1/125")
         XCTAssertEqual(ExposureMath.shutterLabel(2), "2\"")
         XCTAssertEqual(ExposureMath.shutterLabel(.nan), "–")
+        // 세밀한 값: 1/N의 N은 정수, 0.3초부터는 0.1초 단위
+        XCTAssertEqual(ExposureMath.shutterLabel(1.0 / 137.4), "1/137")
+        XCTAssertEqual(ExposureMath.shutterLabel(0.25), "1/4")
+        XCTAssertEqual(ExposureMath.shutterLabel(0.29), "0.3\"")
+        XCTAssertEqual(ExposureMath.shutterLabel(0.46), "0.5\"")
+        XCTAssertEqual(ExposureMath.shutterLabel(1.3), "1.3\"")
+    }
+
+    // MARK: ISO 우선
+
+    func testISOPriorityCompensatesWithShutter() {
+        // 측광 목표 0.01s×ISO100 = 1. ISO 400 고정 → 셔터 1/400
+        let s = ExposureSettings(mode: .isoPriority, bias: 0, iso: 400)
+        let p = ExposureMath.plan(settings: s, caps: caps, meter: meter, focalLength35: 28)
+        guard case let .custom(d, iso) = p.device else { return XCTFail() }
+        XCTAssertEqual(iso, 400, accuracy: 1e-9)
+        XCTAssertEqual(d, 1.0 / 400, accuracy: 1e-12)
+        XCTAssertEqual(p.renderEV, 0, accuracy: 1e-9)
+        XCTAssertTrue(p.biasEnabled)
+        XCTAssertEqual(p.meterEV!, 0, accuracy: 1e-9)
+    }
+
+    func testISOPriorityAppliesEVToShutter() {
+        let s = ExposureSettings(mode: .isoPriority, bias: 1, iso: 100)
+        let p = ExposureMath.plan(settings: s, caps: caps, meter: meter, focalLength35: 28)
+        guard case let .custom(d, _) = p.device else { return XCTFail() }
+        XCTAssertEqual(d, 0.02, accuracy: 1e-12) // +1 EV → 셔터 2배
+    }
+
+    func testISOPriorityHitsShutterLimitAndMarksDigitalCompensation() {
+        // 어두운 장면(목표 노출량 100) + 낮은 ISO → 셔터 최대 1초에서도 부족
+        let dark = MeterReading(duration: 0.5, iso: 2000, targetOffset: -0.1)
+        let s = ExposureSettings(mode: .isoPriority, bias: 0, iso: 32)
+        let p = ExposureMath.plan(settings: s, caps: caps, meter: dark, focalLength35: 28)
+        guard case let .custom(d, iso) = p.device else { return XCTFail() }
+        XCTAssertEqual(d, caps.maxDuration)
+        XCTAssertEqual(iso, 32)
+        XCTAssertTrue(p.limits.contains(.shutterMax))
+        XCTAssertTrue(p.limits.contains(.digitalCompensation))
+        XCTAssertEqual(p.renderEV, 4) // 렌더링 보정 범위 끝까지
+        XCTAssertTrue(p.handheldWarning)
+    }
+
+    func testISOPriorityClampsInvalidISO() {
+        let s = ExposureSettings(mode: .isoPriority, bias: 0, iso: .nan)
+        let p = ExposureMath.plan(settings: s, caps: caps, meter: meter, focalLength35: 28)
+        guard case let .custom(_, iso) = p.device else { return XCTFail() }
+        XCTAssertEqual(iso, caps.minISO)
+        XCTAssertTrue(p.limits.contains(.invalidInput))
+    }
+
+    func testModeFromAutoFlags() {
+        XCTAssertEqual(ExposureMode.from(shutterAuto: true, isoAuto: true), .auto)
+        XCTAssertEqual(ExposureMode.from(shutterAuto: false, isoAuto: true), .shutterPriority)
+        XCTAssertEqual(ExposureMode.from(shutterAuto: true, isoAuto: false), .isoPriority)
+        XCTAssertEqual(ExposureMode.from(shutterAuto: false, isoAuto: false), .manual)
+        for mode in [ExposureMode.auto, .shutterPriority, .isoPriority, .manual] {
+            XCTAssertEqual(ExposureMode.from(shutterAuto: mode.shutterIsAuto, isoAuto: mode.isoIsAuto), mode)
+        }
+    }
+
+    // MARK: 다이얼
+
+    func testDialMapsStopsToFineDeviceValues() {
+        XCTAssertEqual(ExposureDial.iso(fromStops: log2(137.3), caps: caps), 137)
+        XCTAssertEqual(ExposureDial.iso(fromStops: 20, caps: caps), caps.maxISO)
+        XCTAssertEqual(ExposureDial.iso(fromStops: .nan, caps: caps), caps.minISO)
+        XCTAssertEqual(ExposureDial.shutter(fromStops: log2(1.0 / 250.4), caps: caps), 1.0 / 250, accuracy: 1e-12)
+        XCTAssertEqual(ExposureDial.shutter(fromStops: 5, caps: caps), caps.maxDuration)
+        XCTAssertEqual(ExposureDial.shutter(fromStops: -40, caps: caps), caps.minDuration)
+        var broken = caps; broken.minDuration = .nan
+        XCTAssertNil(ExposureDial.shutterStopRange(broken))
+        XCTAssertTrue(ExposureDial.shutter(fromStops: 0, caps: broken).isNaN)
+    }
+
+    func testNudgeStepsBySmallestDisplayedUnit() {
+        XCTAssertEqual(ExposureDial.nudgeISO(200, up: true, caps: caps), 201)
+        XCTAssertEqual(ExposureDial.nudgeISO(32, up: false, caps: caps), 32)
+        XCTAssertEqual(ExposureDial.nudgeISO(3072, up: true, caps: caps), 3072)
+        XCTAssertEqual(ExposureDial.nudgeShutter(1.0 / 125, faster: true, caps: caps), 1.0 / 126, accuracy: 1e-12)
+        XCTAssertEqual(ExposureDial.nudgeShutter(1.0 / 125, faster: false, caps: caps), 1.0 / 124, accuracy: 1e-12)
+        // 1/4초 ↔ 0.3초 경계에서 막히지 않는다
+        XCTAssertEqual(ExposureDial.nudgeShutter(0.25, faster: false, caps: caps), 0.3, accuracy: 1e-12)
+        XCTAssertEqual(ExposureDial.nudgeShutter(0.3, faster: true, caps: caps), 0.25, accuracy: 1e-12)
+        XCTAssertEqual(ExposureDial.nudgeShutter(0.3, faster: false, caps: caps), 0.4, accuracy: 1e-12)
+        XCTAssertEqual(ExposureDial.nudgeShutter(1.0, faster: false, caps: caps), 1.0) // 기기 최대
+        XCTAssertEqual(ExposureDial.nudgeShutter(1.0 / 16000, faster: true, caps: caps), 1.0 / 16000, accuracy: 1e-15)
+        // 왕복하면 제자리
+        var t = 1.0 / 60
+        for _ in 0..<5 { t = ExposureDial.nudgeShutter(t, faster: false, caps: caps) }
+        for _ in 0..<5 { t = ExposureDial.nudgeShutter(t, faster: true, caps: caps) }
+        XCTAssertEqual(t, 1.0 / 60, accuracy: 1e-12)
     }
 }
 

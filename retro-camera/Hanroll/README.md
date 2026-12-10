@@ -22,7 +22,7 @@ open Hanroll.xcodeproj
 
 1. `Hanroll` 타깃 > Signing & Capabilities에서 팀을 고르고, 필요하면 `project.yml`의 번들 ID(`com.example.hanroll.app`)를 바꿉니다.
 2. 시뮬레이터: 카메라 대신 움직이는 샘플 장면이 나옵니다(노출·필터·저장 흐름 확인용, 플래시 없음).
-3. 실기기: 카메라 권한 → 촬영 → 앱 안 앨범 저장. 찍은 사진은 사진 앱에도 자동 저장됩니다(기본 켜짐, 첫 실행 때 안내, 첫 저장 시 '사진 추가' 권한 요청). 노출 패널 맨 아래 "사진 앱에도 저장"에서 끌 수 있습니다.
+3. 실기기: 카메라 권한 → 촬영 → 앱 안 앨범 저장. 찍은 사진은 사진 앱에도 자동 저장됩니다(기본 켜짐, 첫 실행 때 안내, 첫 저장 시 '사진 추가' 권한 요청). 앨범 화면 위쪽 "사진 앱에도 저장"에서 끌 수 있습니다.
 
 ## 테스트
 
@@ -44,7 +44,7 @@ Hanroll/
 │   └── Sources/
 │       ├── App/         앱 진입점, AppModel(상태·흐름)
 │       ├── Camera/      CameraService 프로토콜, AVFoundation 구현, 시뮬레이터 가짜 카메라, 방향 추정
-│       ├── Processing/  Core Image 필터(바디→렌즈→필름), MTKView 프리뷰, 사진 처리·인코딩
+│       ├── Processing/  Core Image 필터(톤→렌즈→필름), MTKView 프리뷰, 사진 처리·인코딩
 │       ├── Photos/      사진 앱 add-only 저장
 │       ├── Support/     햅틱·효과음
 │       └── UI/          SwiftUI 화면

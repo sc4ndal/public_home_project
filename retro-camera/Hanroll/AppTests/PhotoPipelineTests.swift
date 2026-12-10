@@ -13,7 +13,7 @@ final class PhotoPipelineTests: XCTestCase {
     }
 
     private func snapshot(aspect: AspectRatio = .threeTwo, seed: UInt64 = 42) -> CaptureSnapshot {
-        CaptureSnapshot(body: catalog.bodies[0], lens: catalog.lenses[0], film: catalog.films[0], aspect: aspect,
+        CaptureSnapshot(body: catalog.looks[0].body, lens: catalog.lenses[0], film: catalog.looks[0].film, aspect: aspect,
                         mode: .auto, sensorISO: 100, shutter: 1.0 / 125, bias: 0, virtualAperture: 2.8,
                         renderEV: 0, frontCamera: false, grainSeed: seed, zoomKind: "광학",
                         effectiveFocalLength: 28)
@@ -58,9 +58,9 @@ final class PhotoPipelineTests: XCTestCase {
 
     func testSameSeedIsDeterministicDifferentSeedDiffers() throws {
         let image = SimulatedCameraService.scene(time: 1, size: CGSize(width: 400, height: 600), ev: 0, zoom: 1, mirrored: false)
-        let film = catalog.films.max { $0.grainIntensity < $1.grainIntensity }!
+        let film = catalog.looks.map(\.film).max { $0.grainIntensity < $1.grainIntensity }!
         func render(seed: UInt64) -> Data {
-            let r = FilterRecipe.compose(body: catalog.bodies[0], lens: catalog.lenses[0], film: film,
+            let r = FilterRecipe.compose(body: catalog.looks[0].body, lens: catalog.lenses[0], film: film,
                                          virtualAperture: 2.8, renderEV: 0, shortSidePx: 400, seed: seed)
             let out = FilterPipeline.apply(image, recipe: r, quality: .full)
             var bytes = Data(count: 400 * 600 * 4)
@@ -108,7 +108,7 @@ final class EndToEndTests: XCTestCase {
         camera.stop()
         let photo = try XCTUnwrap(captured)
 
-        let snap = CaptureSnapshot(body: catalog.bodies[1], lens: catalog.lenses[1], film: catalog.films[2], aspect: .fourThree,
+        let snap = CaptureSnapshot(body: catalog.looks[2].body, lens: catalog.lenses[1], film: catalog.looks[2].film, aspect: .fourThree,
                                    mode: .auto, sensorISO: photo.actualISO ?? 0, shutter: photo.actualDuration ?? 0,
                                    bias: 0, virtualAperture: 2.8, renderEV: 0, frontCamera: false, grainSeed: 1,
                                    zoomKind: "광학", effectiveFocalLength: 35)

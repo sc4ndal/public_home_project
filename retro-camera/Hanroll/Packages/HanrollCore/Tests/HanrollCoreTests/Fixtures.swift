@@ -7,7 +7,7 @@ enum Fixtures {
     }()
 
     static func snapshot(seed: UInt64 = 42) -> CaptureSnapshot {
-        CaptureSnapshot(body: catalog.bodies[0], lens: catalog.lenses[0], film: catalog.films[0],
+        CaptureSnapshot(body: catalog.looks[0].body, lens: catalog.lenses[0], film: catalog.looks[0].film,
                         aspect: .threeTwo, mode: .auto, sensorISO: 100, shutter: 1.0 / 125, bias: 0,
                         virtualAperture: 2.8, renderEV: 0, frontCamera: false, grainSeed: seed,
                         zoomKind: "optical", effectiveFocalLength: 28)

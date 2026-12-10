@@ -54,6 +54,7 @@ struct AlbumView: View {
                     }
                 }
             }
+            .safeAreaInset(edge: .top, spacing: 0) { photosToggle }
             .navigationTitle("앨범")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: UUID.self) { id in
@@ -72,6 +73,24 @@ struct AlbumView: View {
                 #endif
             }
         }
+    }
+}
+
+extension AlbumView {
+    /// 사진 앱 저장 켜기·끄기(예전에는 노출 패널에 있었다)
+    var photosToggle: some View {
+        Toggle(isOn: Binding(get: { model.savePhotosEnabled }, set: { model.setSavePhotos($0, explain: false) })) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("사진 앱에도 저장").font(.subheadline.weight(.semibold))
+                Text("위치 정보는 빼고 저장해요. 기기의 iCloud 사진 설정에 따라 동기화될 수 있어요.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .tint(Theme.accent)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.bar)
     }
 }
 
@@ -186,7 +205,10 @@ struct PhotoDetailView: View {
         let s = rec.snapshot
         let rows: [(String, String)] = [
             ("촬영", rec.createdAt.formatted(date: .abbreviated, time: .shortened)),
-            ("카메라 · 렌즈 · 필름", "\(s.body.name) · \(s.lens.name) · \(s.film.name)"),
+            // 필름 룩으로 합친 뒤의 사진은 바디 단계가 필름과 같은 id를 쓴다. 예전 사진은 그대로 셋 다 보여 준다.
+            s.body.id == s.film.id
+                ? ("렌즈 · 필름", "\(s.lens.name) · \(s.film.name)")
+                : ("카메라 · 렌즈 · 필름", "\(s.body.name) · \(s.lens.name) · \(s.film.name)"),
             ("비율 · 크기", "\(s.aspect.rawValue) · \(rec.pixelWidth)×\(rec.pixelHeight)"),
             ("노출 모드", s.mode.label),
             ("센서 ISO · 셔터", "\(formatISO(s.sensorISO)) · \(ExposureMath.shutterLabel(s.shutter))"),

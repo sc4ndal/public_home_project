@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>한롤 · 레트로 필름 카메라</title>
-  <meta name="description" content="한 롤에 36컷. 바디, 렌즈, 필름을 골라 찍는 레트로 필름 카메라 아이폰 앱 한롤의 소개와 설치 안내">
+  <meta name="description" content="한 롤에 36컷. 렌즈와 필름을 골라 찍는 레트로 필름 카메라 아이폰 앱 한롤의 소개와 설치 안내">
   <meta name="color-scheme" content="light dark">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23121213'/%3E%3Ccircle cx='16' cy='16' r='8' fill='none' stroke='%23c7c7c2' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='3.5' fill='%23f29e33'/%3E%3C/svg%3E">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -107,7 +107,7 @@
 
     /* ---------- 고르는 세 가지 ---------- */
     .kit { display: grid; gap: 2rem; }
-    @media (min-width: 56rem) { .kit { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr); gap: 2.5rem; } }
+    @media (min-width: 56rem) { .kit { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 2.5rem; } }
     .kit-col h3 { display: flex; align-items: baseline; gap: 0.5rem; padding-bottom: 0.5rem; border-bottom: 2px solid var(--ink); }
     .kit-col h3 small { color: var(--mute); font-weight: 400; font-size: 0.875rem; }
     .kit-list { list-style: none; margin: 0; padding: 0; }
@@ -168,14 +168,14 @@
       <div class="intro">
         <div>
           <h1>한롤</h1>
-          <p class="lede">한 롤에 36컷. 바디, 렌즈, 필름을 골라 찍는 레트로 필름 카메라 아이폰 앱이에요.</p>
+          <p class="lede">한 롤에 36컷. 렌즈와 필름을 골라 찍는 레트로 필름 카메라 아이폰 앱이에요.</p>
           <div class="cta">
             <a class="btn btn-primary" href="#install">설치 방법 보기</a>
             <a class="btn btn-quiet" href="#kit">필름과 렌즈 보기</a>
           </div>
-          <p class="status">App Store에는 없어요. GitHub에서 빌드한 테스트 버전을 내 Apple ID로 직접 설치해요. 시뮬레이터 테스트는 통과했고, 실제 아이폰에서의 검증은 아직이에요.</p>
+          <p class="status">App Store에는 없어요. GitHub에서 빌드한 테스트 버전을 내 Apple ID로 직접 설치해요. 시뮬레이터 테스트는 통과했고, 실제 아이폰에서 시험하며 고치고 있어요.</p>
         </div>
-        <svg class="phone-pic" viewBox="0 0 260 470" role="img" aria-label="한롤 카메라 화면 그림: 위에 남은 컷 수, 가운데 뷰파인더, 아래에 바디·렌즈·필름 선택 줄과 셔터">
+        <svg class="phone-pic" viewBox="0 0 260 470" role="img" aria-label="한롤 카메라 화면 그림: 위에 남은 컷 수, 가운데 뷰파인더, 아래에 렌즈·필름 선택 줄과 셔터">
           <rect x="4" y="4" width="252" height="462" rx="44" fill="#0d0d0e" stroke="#5a5a5e" stroke-width="2"/>
           <rect x="16" y="16" width="228" height="438" rx="34" fill="#18181a"/>
           <rect x="94" y="26" width="72" height="20" rx="10" fill="#0d0d0e"/>
@@ -187,18 +187,18 @@
           <rect x="30" y="92" width="200" height="232" rx="6" fill="none" stroke="#c7c7c2" stroke-opacity="0.25"/>
           <g stroke="#fadb8c" stroke-width="2" fill="none"><path d="M112 192 h-10 v10 M148 192 h10 v10 M112 228 h-10 v-10 M148 228 h10 v-10"/></g>
           <g font-size="11" text-anchor="middle">
-            <rect x="30" y="340" width="62" height="30" rx="6" fill="#1f1f20"/><text x="61" y="359" fill="#f3f1ec">온도 R1</text>
-            <rect x="99" y="340" width="62" height="30" rx="6" fill="#1f1f20"/><text x="130" y="359" fill="#f3f1ec">스냅 35</text>
-            <rect x="168" y="340" width="62" height="30" rx="6" fill="#1f1f20" stroke="#f29e33"/><text x="199" y="359" fill="#fadb8c">봄날 100</text>
+            <rect x="30" y="340" width="62" height="30" rx="6" fill="#1f1f20" stroke="#f29e33"/><text x="61" y="359" fill="#fadb8c">스냅 35</text>
+            <rect x="99" y="340" width="62" height="30" rx="6" fill="#fadb8c"/><text x="130" y="359" fill="#1a1206" font-weight="700">봄날 100</text>
+            <rect x="168" y="340" width="62" height="30" rx="6" fill="#1f1f20"/><text x="199" y="359" fill="#f3f1ec">노을 200</text>
           </g>
           <circle cx="130" cy="410" r="26" fill="#c7c7c2"/><circle cx="130" cy="410" r="20" fill="#f3f1ec"/>
-          <rect x="42" y="396" width="28" height="28" rx="6" fill="#3a3a3e"/>
-          <text x="206" y="415" font-size="16" fill="#c7c7c2" text-anchor="middle">±</text>
+          <text x="56" y="416" font-size="18" fill="#c7c7c2" text-anchor="middle">±</text>
+          <rect x="190" y="396" width="28" height="28" rx="6" fill="#3a3a3e"/>
         </svg>
       </div>
       <div class="facts">
         <div><b>36컷 롤</b><span>남은 컷을 세며 찍고, 앨범에 롤 단위로 모여요</span></div>
-        <div><b>96가지 조합</b><span>바디 3, 렌즈 4, 필름 8을 골라 섞어요</span></div>
+        <div><b>필름 12종</b><span>렌즈 5개와 섞어요. 전면 카메라용 셀카 인물 렌즈도 있어요</span></div>
         <div><b>위치 정보 삭제</b><span>저장 전에 사진의 GPS 정보를 지워요</span></div>
         <div><b>iOS 16.4 이상</b><span>무료 Apple ID로 설치해요</span></div>
       </div>
@@ -208,37 +208,34 @@
   <main>
     <section class="band" id="kit" aria-labelledby="kitTitle">
       <div class="wrap">
-        <h2 id="kitTitle">바디, 렌즈, 필름을 골라요</h2>
-        <p class="sec-sub">필름 카메라처럼 세 가지를 따로 고르고, 바디 → 렌즈 → 필름 순서로 겹쳐서 사진 색과 질감을 만들어요. 이름은 모두 이 앱을 위해 새로 지었어요.</p>
+        <h2 id="kitTitle">렌즈와 필름을 골라요</h2>
+        <p class="sec-sub">필름 하나에 색, 톤, 입자가 함께 들어 있어서 렌즈와 필름 두 가지만 고르면 돼요. 화면 아래 칩을 누르면 바로 바뀌어요. 이름은 모두 이 앱을 위해 새로 지었어요.</p>
         <div class="kit">
-          <div class="kit-col">
-            <h3>바디 <small>색온도와 대비</small></h3>
-            <ul class="kit-list">
-              <li><b>온도 R1</b><span>살짝 따뜻하고 부드러운 기본 바디</span></li>
-              <li><b>서래 S2</b><span>차갑고 또렷한 도시형 바디</span></li>
-              <li><b>하늘 C3</b><span>밝고 바랜 듯한 소프트 바디</span></li>
-            </ul>
-          </div>
           <div class="kit-col">
             <h3>렌즈 <small>화각과 주변부</small></h3>
             <ul class="kit-list">
               <li><b>광각 28</b><span>넓게 담는 거리 사진용</span></li>
               <li><b>스냅 35</b><span>가볍게 들고 다니는 일상 렌즈</span></li>
-              <li><b>표준 50</b><span>눈으로 보는 것과 비슷한 화각</span></li>
-              <li><b>인물 85</b><span>배경을 부드럽게 흐리는 인물 렌즈</span></li>
+              <li><b>표준 50</b><span>눈으로 보는 것과 비슷한 화각 · 후면 카메라</span></li>
+              <li><b>인물 85</b><span>배경을 부드럽게 흐리는 인물 렌즈 · 후면 카메라</span></li>
+              <li><b>셀카 인물 32</b><span>가운데 얼굴은 또렷하게, 가장자리는 부드럽게 · 전면 카메라</span></li>
             </ul>
           </div>
           <div class="kit-col">
-            <h3>필름 <small>톤과 입자</small></h3>
+            <h3>필름 <small>색, 톤, 입자</small></h3>
             <ul class="films">
-              <li><span class="iso">ISO 100</span><b>봄날 100</b><span>파스텔 톤의 따뜻한 데이라이트 필름</span></li>
+              <li><span class="iso">ISO 100</span><b>봄날 100</b><span>따뜻하고 부드러운 파스텔 톤</span></li>
+              <li><span class="iso">ISO 200</span><b>노을 200</b><span>금빛 하이라이트와 진한 색</span></li>
+              <li><span class="iso">ISO 160</span><b>숲 160</b><span>초록이 깊고 차분한 색</span></li>
+              <li><span class="iso">ISO 400</span><b>바랜 여름 400</b><span>밝고 바랜 듯한 옛 사진 느낌</span></li>
+              <li><span class="iso">ISO 800</span><b>일회용 800</b><span>쨍한 대비와 굵은 입자</span></li>
+              <li><span class="iso">ISO 400</span><b>바다 400</b><span>청록 암부의 시원한 색</span></li>
+              <li><span class="iso">ISO 160</span><b>도시 160</b><span>차분하게 빠진 색과 또렷한 대비</span></li>
+              <li><span class="iso">ISO 50</span><b>겨울 50</b><span>고운 입자의 맑고 차가운 색</span></li>
               <li><span class="iso">ISO 800</span><b>푸른밤 800</b><span>차가운 텅스텐 느낌의 밤 필름</span></li>
-              <li><span class="iso">ISO 400</span><b>은빛 400</b><span>진한 대비의 흑백 필름</span></li>
-              <li><span class="iso">ISO 200</span><b>노을 200</b><span>금빛 하이라이트의 저녁 필름</span></li>
-              <li><span class="iso">ISO 160</span><b>숲 160</b><span>초록이 깊은 차분한 필름</span></li>
-              <li><span class="iso">ISO 50</span><b>겨울 50</b><span>고운 입자의 맑고 차가운 필름</span></li>
-              <li><span class="iso">ISO 400</span><b>바다 400</b><span>청록 암부의 시원한 필름</span></li>
-              <li><span class="iso">ISO 1600</span><b>야경 1600</b><span>거친 입자와 번짐이 강한 고감도 필름</span></li>
+              <li><span class="iso">ISO 1600</span><b>야경 1600</b><span>거친 입자와 빛 번짐이 강한 고감도</span></li>
+              <li><span class="iso">ISO 400</span><b>은빛 400</b><span>진한 대비의 흑백</span></li>
+              <li><span class="iso">ISO 400</span><b>안개 400</b><span>대비가 낮고 부드러운 흑백</span></li>
             </ul>
           </div>
         </div>
@@ -251,11 +248,11 @@
         <h2 id="shootTitle">찍을 때</h2>
         <p class="sec-sub">필름 카메라처럼 노출을 직접 만질 수도 있고, 자동으로 두고 셔터만 눌러도 돼요.</p>
         <ul class="features">
-          <li><b>노출 모드 네 가지</b><span>자동, 조리개 우선, 셔터 우선, 수동. 아이폰에는 조리개가 없어서 조리개 값은 밝기와 주변 흐림으로 흉내 내요.</span></li>
+          <li><b>셔터와 ISO를 손으로</b><span>위쪽 값을 누르면 가로 다이얼이 열려요. 셔터와 ISO를 각각 자동으로 두거나 고정해서 자동, 셔터 우선, ISO 우선, 수동으로 찍어요. 아이폰에는 조리개가 없어서 조리개 값은 주변 흐림으로 흉내 내요.</span></li>
           <li><b>노출계와 손떨림 경고</b><span>지금 설정이 밝은지 어두운지 눈금으로 보여 주고, 셔터가 너무 느리면 알려 줘요.</span></li>
-          <li><b>터치 초점과 수동 초점</b><span>화면을 눌러 초점과 노출 기준을 잡거나, 고급 설정에서 직접 맞춰요.</span></li>
-          <li><b>롤 단위 앨범</b><span>찍은 사진은 앱 안 앨범에 36컷 롤별로 모여요. 사진마다 쓴 바디, 렌즈, 필름이 남아요.</span></li>
-          <li><b>사진 앱에도 저장</b><span>기본으로 켜져 있어요. 노출 패널 맨 아래에서 끌 수 있고, 권한은 첫 저장 때만 물어봐요.</span></li>
+          <li><b>터치 초점과 수동 초점</b><span>화면을 눌러 초점과 노출 기준을 잡거나, 노출 다이얼의 초점 칸에서 직접 맞춰요.</span></li>
+          <li><b>롤 단위 앨범</b><span>찍은 사진은 앱 안 앨범에 36컷 롤별로 모여요. 사진마다 쓴 렌즈, 필름, 노출 값이 남아요.</span></li>
+          <li><b>사진 앱에도 저장</b><span>기본으로 켜져 있어요. 앨범 화면 위쪽에서 끌 수 있고, 권한은 첫 저장 때만 물어봐요.</span></li>
           <li><b>위치 정보는 남기지 않아요</b><span>저장하기 전에 사진의 GPS 정보를 지우고, 저장 직전에 한 번 더 확인해요.</span></li>
         </ul>
       </div>
@@ -550,7 +547,7 @@
           <div><b>앱이 안 열려요 (만료)</b>앱을 <b>지우지 마세요</b>. 지우면 앱 안 사진도 지워져요. USB로 연결해 <b>같은 Apple ID</b>로 Start를 다시 누르면 덮어쓰기로 살아나요.</div>
           <div><b>“App ID 한도” 오류</b>무료 계정은 일주일에 새 App ID를 10개까지 만들 수 있어요. 며칠 기다리거나 Advanced options에서 번들 ID를 바꿔 설치해요.</div>
           <div><b>새 버전 설치</b>위 1단계 버튼으로 새 <code>Hanroll.ipa</code>를 받아 같은 Apple ID로 다시 Start하면 업데이트돼요. 찍은 사진은 그대로 남아요.</div>
-          <div><b>사진이 사진 앱에 없어요</b>한롤 ± 버튼 → 노출 패널 맨 아래 “사진 앱에도 저장”이 켜져 있는지, 설정 → 한롤 → 사진이 “사진 추가만”인지 확인해요.</div>
+          <div><b>사진이 사진 앱에 없어요</b>한롤 앨범 화면 위쪽 “사진 앱에도 저장”이 켜져 있는지, 설정 → 한롤 → 사진이 “사진 추가만”인지 확인해요.</div>
           <div><b>앱 슬롯이 모자라요</b>무료 Apple ID로 직접 설치하는 앱은 기기당 3개까지예요. 안 쓰는 사이드로드 앱을 지우면 자리가 생겨요.</div>
         </div>
       </div>

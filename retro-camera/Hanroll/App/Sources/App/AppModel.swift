@@ -21,7 +21,13 @@ enum BannerAction: Equatable {
 }
 
 enum SelectorPanel: Equatable {
-    case body, lens, film, exposure
+    case lens, film, exposure
+}
+
+/// 노출 패널에서 다이얼로 조절하는 항목
+enum ExposureTab: String, CaseIterable, Identifiable {
+    case shutter, iso, ev, aperture, focus
+    var id: String { rawValue }
 }
 
 /// 앱 상태와 흐름. 모든 프로퍼티 변경은 메인 스레드에서 한다.
@@ -51,9 +57,11 @@ final class AppModel: ObservableObject {
     @Published var observedFPS: Double = 0
 
     // MARK: 사용자 설정
-    @Published var bodyID: String { didSet { persistSelection(); refreshPreview() } }
-    @Published var lensID: String { didSet { persistSelection(); lensChanged() } }
-    @Published var filmID: String { didSet { persistSelection(); refreshPreview() } }
+    /// 필름 룩(예전의 바디+필름). id는 예전 필름 id와 같다.
+    @Published var lookID: String { didSet { persistSelection(); refreshPreview() } }
+    /// 카메라별로 마지막에 쓴 렌즈
+    @Published var backLensID: String { didSet { persistSelection(); if position == .back { lensChanged() } } }
+    @Published var frontLensID: String { didSet { persistSelection(); if position == .front { lensChanged() } } }
     @Published var aspect: AspectRatio { didSet { defaults.set(aspect.rawValue, forKey: Keys.aspect); refreshPreview() } }
     @Published var flash: FlashSetting = .off
     @Published var exposure = ExposureSettings() { didSet { exposureChanged() } }
@@ -61,6 +69,7 @@ final class AppModel: ObservableObject {
     @Published var savePhotosEnabled: Bool { didSet { defaults.set(savePhotosEnabled, forKey: Keys.savePhotos) } }
     @Published var manualFocusPosition: Double?
     @Published var openPanel: SelectorPanel?
+    @Published var exposureTab: ExposureTab = .shutter
 
     // MARK: 결과 상태
     @Published private(set) var plan: ExposurePlan
@@ -82,7 +91,9 @@ final class AppModel: ObservableObject {
     private let previewSeed: UInt64 = 0x5EED
 
     private enum Keys {
-        static let body = "sel.body", lens = "sel.lens", film = "sel.film", aspect = "sel.aspect"
+        static let look = "sel.look", backLens = "sel.lens", frontLens = "sel.lens.front", aspect = "sel.aspect"
+        /// 바디와 필름을 따로 고르던 때의 필름 선택(룩 id와 같다)
+        static let legacyFilm = "sel.film"
         static let favorites = "favorites", savePhotos = "savePhotos"
     }
 
@@ -92,18 +103,22 @@ final class AppModel: ObservableObject {
         self.store = store
         self.catalog = catalog
         self.defaults = defaults
-        let savedBody = defaults.string(forKey: Keys.body)
-        let savedLens = defaults.string(forKey: Keys.lens)
-        let savedFilm = defaults.string(forKey: Keys.film)
-        bodyID = savedBody.flatMap { catalog.body($0)?.id } ?? catalog.bodies[0].id
-        lensID = savedLens.flatMap { catalog.lens($0)?.id } ?? catalog.lenses[0].id
-        filmID = savedFilm.flatMap { catalog.film($0)?.id } ?? catalog.films[0].id
+        let savedLook = defaults.string(forKey: Keys.look) ?? defaults.string(forKey: Keys.legacyFilm)
+        lookID = savedLook.flatMap { catalog.look($0)?.id } ?? catalog.looks[0].id
+        func savedLens(_ key: String, front: Bool) -> String {
+            if let id = defaults.string(forKey: key), let lens = catalog.lens(id), lens.fits(front: front) { return id }
+            return (catalog.defaultLens(front: front) ?? catalog.lenses[0]).id
+        }
+        backLensID = savedLens(Keys.backLens, front: false)
+        frontLensID = savedLens(Keys.frontLens, front: true)
         aspect = defaults.string(forKey: Keys.aspect).flatMap(AspectRatio.init(rawValue:)) ?? .threeTwo
         favorites = Set(defaults.stringArray(forKey: Keys.favorites) ?? [])
         // 사진 앱 저장은 기본 켜짐(사용자 결정). 사용자가 끈 적이 있으면 그 값을 따른다.
         photosChoiceUnset = defaults.object(forKey: Keys.savePhotos) == nil
         savePhotosEnabled = (defaults.object(forKey: Keys.savePhotos) as? Bool) ?? true
         plan = ExposureMath.plan(settings: ExposureSettings(), caps: DeviceCapabilities.none.exposure, meter: nil, focalLength35: 28)
+        // 가상 조리개는 고른 렌즈의 최대 개방에서 시작
+        exposure.virtualAperture = lens.maxAperture
 
         camera.onEvent = { [weak self] event in self?.handle(event) }
         let renderer = self.renderer
@@ -118,9 +133,17 @@ final class AppModel: ObservableObject {
 
     // MARK: 현재 프리셋
 
-    var body: BodyPreset { catalog.body(bodyID) ?? catalog.bodies[0] }
-    var lens: LensPreset { catalog.lens(lensID) ?? catalog.lenses[0] }
-    var film: FilmPreset { catalog.film(filmID) ?? catalog.films[0] }
+    var look: LookPreset { catalog.look(lookID) ?? catalog.looks[0] }
+    /// 필터 파이프라인의 바디 단계 값(필름 룩의 톤)
+    var body: BodyPreset { look.body }
+    var film: FilmPreset { look.film }
+    var lensID: String { position == .front ? frontLensID : backLensID }
+    var lens: LensPreset {
+        if let l = catalog.lens(lensID), l.fits(front: position == .front) { return l }
+        return catalog.defaultLens(front: position == .front) ?? catalog.lenses[0]
+    }
+    /// 지금 카메라에서 고를 수 있는 렌즈
+    var availableLenses: [LensPreset] { catalog.lenses(front: position == .front) }
     var availableModes: [ExposureMode] { ExposureMath.availableModes(capabilities.exposure) }
     var effectiveFocalLength: Double { zoomPlan?.effectiveFocalLength ?? lens.focalLength }
     var canShoot: Bool {
@@ -259,16 +282,117 @@ final class AppModel: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
     }
 
+    // MARK: 수동 노출(다이얼)
+
+    /// 기기가 센서 ISO·셔터 직접 조절(custom)을 지원하는지
+    var manualExposureSupported: Bool { capabilities.exposure.customUsable }
+
+    /// 지금 실제로 쓰는 셔터(고정값 또는 자동 노출이 고른 값)
+    var currentShutter: Double? {
+        if case .custom(let d, _) = plan.device { return d }
+        return meter?.duration
+    }
+
+    /// 지금 실제로 쓰는 센서 ISO
+    var currentISO: Double? {
+        if case .custom(_, let i) = plan.device { return i }
+        return meter?.iso
+    }
+
+    var shutterIsAuto: Bool { plan.mode.shutterIsAuto }
+    var isoIsAuto: Bool { plan.mode.isoIsAuto }
+
+    /// 셔터를 자동으로 되돌리거나 지금 값으로 고정한다.
+    func setShutterAuto(_ auto: Bool) {
+        guard auto || ensureManualSupported() else { return }
+        var e = exposure
+        if !auto, let t = currentShutter, t.isFinite, t > 0 { e.shutter = ExposureDial.quantizedShutter(t) }
+        keepISOIfFixed(&e)
+        e.mode = ExposureMode.from(shutterAuto: auto, isoAuto: plan.mode.isoIsAuto)
+        exposure = e
+        Haptics.tick()
+    }
+
+    /// ISO를 자동으로 되돌리거나 지금 값으로 고정한다.
+    func setISOAuto(_ auto: Bool) {
+        guard auto || ensureManualSupported() else { return }
+        var e = exposure
+        if !auto, let i = currentISO, i.isFinite, i > 0 { e.iso = i.rounded() }
+        keepShutterIfFixed(&e)
+        e.mode = ExposureMode.from(shutterAuto: plan.mode.shutterIsAuto, isoAuto: auto)
+        exposure = e
+        Haptics.tick()
+    }
+
+    /// 다이얼로 고른 셔터. 자동이었다면 셔터만 수동으로 바뀐다(ISO는 그대로).
+    func setShutter(_ t: Double) {
+        guard t.isFinite, t > 0, ensureManualSupported() else { return }
+        var e = exposure
+        e.shutter = t
+        keepISOIfFixed(&e)
+        e.mode = ExposureMode.from(shutterAuto: false, isoAuto: plan.mode.isoIsAuto)
+        if e != exposure { exposure = e }
+    }
+
+    /// 다이얼로 고른 센서 ISO. 자동이었다면 ISO만 수동으로 바뀐다(셔터는 그대로).
+    func setISO(_ iso: Double) {
+        guard iso.isFinite, iso > 0, ensureManualSupported() else { return }
+        var e = exposure
+        e.iso = iso
+        keepShutterIfFixed(&e)
+        e.mode = ExposureMode.from(shutterAuto: plan.mode.shutterIsAuto, isoAuto: false)
+        if e != exposure { exposure = e }
+    }
+
+    func setBias(_ b: Double) {
+        guard b.isFinite, plan.biasEnabled else { return }
+        if abs(b - exposure.bias) > 1e-9 { exposure.bias = b }
+    }
+
+    func setVirtualAperture(_ f: Double) {
+        guard f.isFinite, f > 0 else { return }
+        if abs(f - exposure.virtualAperture) > 1e-9 { exposure.virtualAperture = f }
+    }
+
+    /// 다른 쪽 값이 이미 고정돼 있으면 그 값을 그대로 둔다(예전 모드에서 남은 값이 섞이지 않게).
+    private func keepISOIfFixed(_ e: inout ExposureSettings) {
+        if !plan.mode.isoIsAuto, case .custom(_, let i) = plan.device { e.iso = i }
+    }
+
+    private func keepShutterIfFixed(_ e: inout ExposureSettings) {
+        if !plan.mode.shutterIsAuto, case .custom(let d, _) = plan.device { e.shutter = d }
+    }
+
+    private func ensureManualSupported() -> Bool {
+        if manualExposureSupported { return true }
+        if !banners.contains(where: { $0.text.hasPrefix("이 카메라는 셔터·ISO") }) {
+            post(.info, "이 카메라는 셔터·ISO 직접 조절을 지원하지 않아 자동 노출만 쓸 수 있어요.")
+        }
+        return false
+    }
+
+    /// 노출 패널을 특정 항목으로 연다. 이미 그 항목이 열려 있으면 닫는다.
+    func toggleExposurePanel(_ tab: ExposureTab) {
+        if openPanel == .exposure && exposureTab == tab {
+            openPanel = nil
+        } else {
+            exposureTab = tab
+            openPanel = .exposure
+        }
+        Haptics.tick()
+    }
+
     // MARK: 프리셋
 
     private func persistSelection() {
-        defaults.set(bodyID, forKey: Keys.body)
-        defaults.set(lensID, forKey: Keys.lens)
-        defaults.set(filmID, forKey: Keys.film)
+        defaults.set(lookID, forKey: Keys.look)
+        defaults.set(backLensID, forKey: Keys.backLens)
+        defaults.set(frontLensID, forKey: Keys.frontLens)
     }
 
     private func lensChanged() {
-        if exposure.virtualAperture < lens.maxAperture - 0.05 {
+        // 렌즈를 바꾸면 가상 조리개는 그 렌즈의 최대 개방에서 시작한다(인물 렌즈의 흐림이 바로 보이게).
+        if abs(exposure.virtualAperture - lens.maxAperture) > 0.01 {
             exposure.virtualAperture = lens.maxAperture
         }
         camera.setLensFocal(lens.focalLength)
@@ -279,11 +403,28 @@ final class AppModel: ObservableObject {
         Haptics.tick()
         SoundEffects.shared.play(.dial)
         switch panel {
-        case .body: bodyID = rotate(catalog.bodies.map(\.id), current: bodyID, step: step)
-        case .lens: lensID = rotate(catalog.lenses.map(\.id), current: lensID, step: step)
-        case .film: filmID = rotate(catalog.films.map(\.id), current: filmID, step: step)
+        case .lens:
+            let next = rotate(availableLenses.map(\.id), current: lens.id, step: step)
+            if position == .front { frontLensID = next } else { backLensID = next }
+        case .film: lookID = rotate(catalog.looks.map(\.id), current: lookID, step: step)
         case .exposure: break
         }
+    }
+
+    /// 하단 칩에서 렌즈를 바로 고른다(지금 카메라에 맞는 렌즈만).
+    func selectLens(_ id: String) {
+        guard id != lens.id, let l = catalog.lens(id), l.fits(front: position == .front) else { return }
+        Haptics.tick()
+        SoundEffects.shared.play(.dial)
+        if position == .front { frontLensID = id } else { backLensID = id }
+    }
+
+    /// 하단 칩에서 필름 룩을 바로 고른다.
+    func selectLook(_ id: String) {
+        guard id != lookID, catalog.look(id) != nil else { return }
+        Haptics.tick()
+        SoundEffects.shared.play(.dial)
+        lookID = id
     }
 
     private func rotate(_ ids: [String], current: String, step: Int) -> String {
@@ -352,6 +493,7 @@ final class AppModel: ObservableObject {
         focusMarker = nil
         focusLocked = false
         manualFocusPosition = nil
+        lensChanged()   // 카메라마다 따로 기억한 렌즈로 바뀐다
         camera.start(position: next)
         Haptics.tick()
     }
@@ -455,8 +597,9 @@ final class AppModel: ObservableObject {
 
     // MARK: 사진 앱 저장
 
-    func setSavePhotos(_ enabled: Bool) {
-        if enabled && !savePhotosEnabled { showICloudNotice = true }
+    /// explain이 false면 iCloud 안내 창을 띄우지 않는다(앨범 화면 토글은 같은 설명을 바로 아래에 보여 준다).
+    func setSavePhotos(_ enabled: Bool, explain: Bool = true) {
+        if explain && enabled && !savePhotosEnabled { showICloudNotice = true }
         savePhotosEnabled = enabled
     }
 

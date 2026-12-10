@@ -3,18 +3,19 @@ import XCTest
 
 final class FilterRecipeTests: XCTestCase {
     let c = Fixtures.catalog
+    var films: [FilmPreset] { c.looks.map(\.film) }
 
     func testSameInputsAndSeedAreDeterministic() {
-        for film in c.films {
-            let a = FilterRecipe.compose(body: c.bodies[1], lens: c.lenses[2], film: film, virtualAperture: 2.8, renderEV: 0.3, shortSidePx: 3024, seed: 123)
-            let b = FilterRecipe.compose(body: c.bodies[1], lens: c.lenses[2], film: film, virtualAperture: 2.8, renderEV: 0.3, shortSidePx: 3024, seed: 123)
+        for film in films {
+            let a = FilterRecipe.compose(body: c.looks[1].body, lens: c.lenses[2], film: film, virtualAperture: 2.8, renderEV: 0.3, shortSidePx: 3024, seed: 123)
+            let b = FilterRecipe.compose(body: c.looks[1].body, lens: c.lenses[2], film: film, virtualAperture: 2.8, renderEV: 0.3, shortSidePx: 3024, seed: 123)
             XCTAssertEqual(a, b)
         }
     }
 
     func testSeedChangesOnlyGrainOffset() {
-        let a = FilterRecipe.compose(body: c.bodies[0], lens: c.lenses[0], film: c.films[0], virtualAperture: 4, renderEV: 0, shortSidePx: 2000, seed: 1)
-        var b = FilterRecipe.compose(body: c.bodies[0], lens: c.lenses[0], film: c.films[0], virtualAperture: 4, renderEV: 0, shortSidePx: 2000, seed: 2)
+        let a = FilterRecipe.compose(body: c.looks[0].body, lens: c.lenses[0], film: films[0], virtualAperture: 4, renderEV: 0, shortSidePx: 2000, seed: 1)
+        var b = FilterRecipe.compose(body: c.looks[0].body, lens: c.lenses[0], film: films[0], virtualAperture: 4, renderEV: 0, shortSidePx: 2000, seed: 2)
         XCTAssertNotEqual(a.grainOffset, b.grainOffset)
         b.grainOffset = a.grainOffset
         XCTAssertEqual(a, b)
@@ -29,9 +30,9 @@ final class FilterRecipeTests: XCTestCase {
     }
 
     func testRelativeSizesIndependentOfResolution() {
-        let film = c.film("film_yagyeong")!
-        let preview = FilterRecipe.compose(body: c.bodies[0], lens: c.lenses[3], film: film, virtualAperture: 1.8, renderEV: 0, shortSidePx: 1080, seed: 9)
-        let full = FilterRecipe.compose(body: c.bodies[0], lens: c.lenses[3], film: film, virtualAperture: 1.8, renderEV: 0, shortSidePx: 3024, seed: 9)
+        let film = c.look("film_yagyeong")!.film
+        let preview = FilterRecipe.compose(body: c.looks[0].body, lens: c.lenses[3], film: film, virtualAperture: 1.8, renderEV: 0, shortSidePx: 1080, seed: 9)
+        let full = FilterRecipe.compose(body: c.looks[0].body, lens: c.lenses[3], film: film, virtualAperture: 1.8, renderEV: 0, shortSidePx: 3024, seed: 9)
         XCTAssertEqual(preview.relativeEdgeBlur, full.relativeEdgeBlur, accuracy: 1e-12)
         XCTAssertEqual(preview.relativeGrainSize, full.relativeGrainSize, accuracy: 1e-12) // 1px 하한에 걸리지 않는 필름
         XCTAssertEqual(preview.grainAmount, full.grainAmount)
@@ -41,9 +42,9 @@ final class FilterRecipeTests: XCTestCase {
     func testPreviewGrainFloorIsWithinDocumentedTolerance() {
         // Presets.md 4절: 1px 하한 때문에 프리뷰(1000px)/결과(4000px) 상대 그레인 비율은 5배 이하.
         var worst = 0.0
-        for film in c.films {
-            let preview = FilterRecipe.compose(body: c.bodies[0], lens: c.lenses[0], film: film, virtualAperture: 2.8, renderEV: 0, shortSidePx: 1000, seed: 1)
-            let full = FilterRecipe.compose(body: c.bodies[0], lens: c.lenses[0], film: film, virtualAperture: 2.8, renderEV: 0, shortSidePx: 4000, seed: 1)
+        for film in films {
+            let preview = FilterRecipe.compose(body: c.looks[0].body, lens: c.lenses[0], film: film, virtualAperture: 2.8, renderEV: 0, shortSidePx: 1000, seed: 1)
+            let full = FilterRecipe.compose(body: c.looks[0].body, lens: c.lenses[0], film: film, virtualAperture: 2.8, renderEV: 0, shortSidePx: 4000, seed: 1)
             let ratio = preview.relativeGrainSize / full.relativeGrainSize
             worst = max(worst, ratio)
             XCTAssertLessThanOrEqual(ratio, 5.0, film.id)
@@ -53,10 +54,10 @@ final class FilterRecipeTests: XCTestCase {
     }
 
     func testHigherFilmISOMeansCoarserStrongerGrainAndLessSaturation() {
-        var low = c.films[0]; low.iso = 100
+        var low = films[0]; low.iso = 100
         var high = low; high.iso = 1600
-        let a = FilterRecipe.compose(body: c.bodies[0], lens: c.lenses[0], film: low, virtualAperture: 2.8, renderEV: 0, shortSidePx: 4000, seed: 1)
-        let b = FilterRecipe.compose(body: c.bodies[0], lens: c.lenses[0], film: high, virtualAperture: 2.8, renderEV: 0, shortSidePx: 4000, seed: 1)
+        let a = FilterRecipe.compose(body: c.looks[0].body, lens: c.lenses[0], film: low, virtualAperture: 2.8, renderEV: 0, shortSidePx: 4000, seed: 1)
+        let b = FilterRecipe.compose(body: c.looks[0].body, lens: c.lenses[0], film: high, virtualAperture: 2.8, renderEV: 0, shortSidePx: 4000, seed: 1)
         XCTAssertGreaterThan(b.grainSizePx, a.grainSizePx)
         XCTAssertGreaterThan(b.grainAmount, a.grainAmount)
         XCTAssertLessThan(b.filmSaturation, a.filmSaturation)
@@ -64,21 +65,21 @@ final class FilterRecipeTests: XCTestCase {
 
     func testWiderVirtualApertureMeansMoreBlurAndVignette() {
         let lens = c.lens("lens_n50")!
-        let open = FilterRecipe.compose(body: c.bodies[0], lens: lens, film: c.films[0], virtualAperture: 1.4, renderEV: 0, shortSidePx: 3000, seed: 1)
-        let closed = FilterRecipe.compose(body: c.bodies[0], lens: lens, film: c.films[0], virtualAperture: 11, renderEV: 0, shortSidePx: 3000, seed: 1)
+        let open = FilterRecipe.compose(body: c.looks[0].body, lens: lens, film: films[0], virtualAperture: 1.4, renderEV: 0, shortSidePx: 3000, seed: 1)
+        let closed = FilterRecipe.compose(body: c.looks[0].body, lens: lens, film: films[0], virtualAperture: 11, renderEV: 0, shortSidePx: 3000, seed: 1)
         XCTAssertGreaterThan(open.edgeBlurRadiusPx, closed.edgeBlurRadiusPx)
         XCTAssertGreaterThan(open.vignetteIntensity, closed.vignetteIntensity)
     }
 
     func testInvalidNumbersAreSanitized() {
-        let r = FilterRecipe.compose(body: c.bodies[0], lens: c.lenses[0], film: c.films[0], virtualAperture: .nan, renderEV: .infinity, shortSidePx: -5, seed: 0)
+        let r = FilterRecipe.compose(body: c.looks[0].body, lens: c.lenses[0], film: films[0], virtualAperture: .nan, renderEV: .infinity, shortSidePx: -5, seed: 0)
         XCTAssertTrue(r.exposureEV.isFinite)
         XCTAssertTrue(r.edgeBlurRadiusPx.isFinite)
         XCTAssertGreaterThanOrEqual(r.grainSizePx, 1)
     }
 
     func testToneCurveIsMonotoneAndHitsEndpoints() {
-        for film in c.films {
+        for film in films {
             for pts in [film.curves.r, film.curves.g, film.curves.b] {
                 let curve = ToneCurve(points: pts)!
                 var prev = -1.0
@@ -106,7 +107,7 @@ final class FilterRecipeTests: XCTestCase {
     }
 
     func testMonochromeFilmCubeHasEqualChannels() {
-        let film = c.film("film_eunbit")!
+        let film = c.look("film_eunbit")!.film
         let cube = ColorCubeBuilder.build(curves: film.curves, saturation: film.saturation, shadowTint: film.shadowTint, highlightTint: film.highlightTint, dimension: 8)
         for i in stride(from: 0, to: cube.count, by: 4) {
             XCTAssertEqual(cube[i], cube[i + 1], accuracy: 1e-6)
@@ -115,7 +116,7 @@ final class FilterRecipeTests: XCTestCase {
     }
 
     func testCubeIsDeterministicAndClamped() {
-        let f = c.films[3]
+        let f = films[3]
         let a = ColorCubeBuilder.build(curves: f.curves, saturation: 1.6, shadowTint: f.shadowTint, highlightTint: f.highlightTint)
         let b = ColorCubeBuilder.build(curves: f.curves, saturation: 1.6, shadowTint: f.shadowTint, highlightTint: f.highlightTint)
         XCTAssertEqual(a, b)

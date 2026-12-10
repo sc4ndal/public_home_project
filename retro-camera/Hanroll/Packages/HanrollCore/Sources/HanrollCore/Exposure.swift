@@ -43,17 +43,35 @@ public enum ExposureMode: String, Codable, CaseIterable {
     case virtualAperturePriority
     case shutterPriority
     case manual
+    /// ISO 우선: 센서 ISO를 고정하고 셔터가 측광을 따라간다.
+    case isoPriority
 
     public var label: String {
         switch self {
         case .auto: return "자동"
         case .virtualAperturePriority: return "Av(가상)"
-        case .shutterPriority: return "Tv"
-        case .manual: return "M"
+        case .shutterPriority: return "셔터 우선"
+        case .manual: return "수동"
+        case .isoPriority: return "ISO 우선"
         }
     }
 
     public var requiresCustom: Bool { self != .auto }
+
+    /// 셔터를 카메라가 정하는지(사용자가 고정하지 않음)
+    public var shutterIsAuto: Bool { self == .auto || self == .isoPriority || self == .virtualAperturePriority }
+    /// 센서 ISO를 카메라가 정하는지
+    public var isoIsAuto: Bool { self == .auto || self == .shutterPriority || self == .virtualAperturePriority }
+
+    /// ISO·셔터를 각각 자동/고정으로 둔 조합에 맞는 모드
+    public static func from(shutterAuto: Bool, isoAuto: Bool) -> ExposureMode {
+        switch (shutterAuto, isoAuto) {
+        case (true, true): return .auto
+        case (false, true): return .shutterPriority
+        case (true, false): return .isoPriority
+        case (false, false): return .manual
+        }
+    }
 }
 
 /// 현재 측광 상태: 기기가 지금 쓰는 노출 시간·ISO와, 측광 목표 대비 오프셋(EV).
@@ -289,6 +307,28 @@ public enum ExposureMath {
                                 handheldWarning: isBelowHandheldLimit(shutter: t, focalLength35: focalLength35),
                                 biasEnabled: caps.supportsBias && caps.biasRangeValid, fallbackReason: fallback)
 
+        case .isoPriority:
+            // ISO 고정, 셔터가 측광(+EV 보정)을 따라간다. 셔터 범위를 넘는 몫은 렌더링(디지털) 보정.
+            let bias = clampBias(settings.bias)
+            let iso = clampISO(settings.iso)
+            let t: Double
+            var renderEV = 0.0
+            if let e = metered {
+                let target = e * pow(2, bias)
+                t = clampDuration(target / iso)
+                renderEV = log2(target / (t * iso))
+            } else {
+                t = clampDuration(settings.shutter)
+            }
+            renderEV = finite(renderEV, or: 0)
+            if abs(renderEV) > 0.01 { limits.insert(.digitalCompensation) }
+            let r = clamp(renderEV, renderEVRange).value
+            return ExposurePlan(mode: mode, device: .custom(duration: t, iso: iso), renderEV: r, limits: limits,
+                                meterEV: metered.map { clampMeter(log2(t * iso / $0) + r) },
+                                simulatedMeterEV: r,
+                                handheldWarning: isBelowHandheldLimit(shutter: t, focalLength35: focalLength35),
+                                biasEnabled: caps.supportsBias && caps.biasRangeValid, fallbackReason: fallback)
+
         case .manual:
             // M: 센서 ISO·셔터를 고정하고 EV 조절은 비활성화. 가상 f 변화는 렌더링 밝기로만 반영.
             let t = clampDuration(settings.shutter)
@@ -340,9 +380,80 @@ public enum ExposureMath {
         return out
     }
 
+    /// 셔터 표시. 0.3초 미만은 1/N(정수 N), 그 이상은 0.1초 단위(정수 초는 소수점 없이).
     public static func shutterLabel(_ t: Double) -> String {
         guard t.isFinite, t > 0 else { return "–" }
-        if t >= 0.95 { return String(format: "%.0f\"", t.rounded()) }
-        return "1/\(Int((1 / t).rounded()))"
+        let q = ExposureDial.quantizedShutter(t)
+        if q >= ExposureDial.secondsThreshold - 1e-9 {
+            if q >= 1, abs(q - q.rounded()) < 1e-6 { return String(format: "%.0f\"", q) }
+            return String(format: "%.1f\"", q)
+        }
+        return "1/\(Int((1 / q).rounded()))"
+    }
+}
+
+/// 가로 드래그 다이얼에 쓰는 연속값 변환. 다이얼은 로그(스톱) 단위로 움직이고,
+/// 화면에 보이는 가장 작은 단위(ISO 1, 셔터 1/N의 N 1, 0.1초)까지 고를 수 있게 한다.
+public enum ExposureDial {
+    /// 이 시간(초)부터는 1/N 대신 0.1초 단위로 표시한다.
+    public static let secondsThreshold: Double = 0.3
+
+    /// 기기 ISO 범위(스톱 = log2 ISO). 범위가 잘못되면 nil.
+    public static func isoStopRange(_ caps: ExposureCapabilities) -> ClosedRange<Double>? {
+        guard caps.isoRangeValid else { return nil }
+        return log2(caps.minISO)...log2(caps.maxISO)
+    }
+
+    /// 기기 셔터 범위(스톱 = log2 초). 범위가 잘못되면 nil.
+    public static func shutterStopRange(_ caps: ExposureCapabilities) -> ClosedRange<Double>? {
+        guard caps.durationRangeValid else { return nil }
+        return log2(caps.minDuration)...log2(caps.maxDuration)
+    }
+
+    /// 화면 표시 단위로 맞춘 셔터 시간. 1/4초와 0.3초 사이는 가까운 쪽으로 맞춘다.
+    public static func quantizedShutter(_ t: Double) -> Double {
+        guard t.isFinite, t > 0 else { return t }
+        let lastFraction = 1 / (1 / secondsThreshold).rounded(.up)   // 1/4
+        if t >= (lastFraction + secondsThreshold) / 2 {
+            return max(secondsThreshold, (t * 10).rounded() / 10)
+        }
+        return 1 / max(1 / lastFraction, (1 / t).rounded())
+    }
+
+    /// 다이얼 위치(스톱)에서 ISO. 정수로 맞추고 기기 범위 안으로 제한한다.
+    public static func iso(fromStops x: Double, caps: ExposureCapabilities) -> Double {
+        guard let r = isoStopRange(caps) else { return .nan }
+        let v = pow(2, min(max(x.isFinite ? x : r.lowerBound, r.lowerBound), r.upperBound)).rounded()
+        return min(max(v, caps.minISO), caps.maxISO)
+    }
+
+    /// 다이얼 위치(스톱)에서 셔터 시간. 표시 단위로 맞추고 기기 범위 안으로 제한한다.
+    public static func shutter(fromStops x: Double, caps: ExposureCapabilities) -> Double {
+        guard let r = shutterStopRange(caps) else { return .nan }
+        let t = pow(2, min(max(x.isFinite ? x : r.lowerBound, r.lowerBound), r.upperBound))
+        return min(max(quantizedShutter(t), caps.minDuration), caps.maxDuration)
+    }
+
+    /// ISO를 표시 단위(1)만큼 올리거나 내린다.
+    public static func nudgeISO(_ iso: Double, up: Bool, caps: ExposureCapabilities) -> Double {
+        guard caps.isoRangeValid else { return iso }
+        let base = iso.isFinite ? iso.rounded() : caps.minISO
+        return min(max(base + (up ? 1 : -1), caps.minISO.rounded(.up)), caps.maxISO.rounded(.down))
+    }
+
+    /// 셔터를 표시 단위만큼 빠르게(faster) 또는 느리게 한다. 1/N 구간은 N±1, 0.3초 이상은 0.1초.
+    public static func nudgeShutter(_ t: Double, faster: Bool, caps: ExposureCapabilities) -> Double {
+        guard caps.durationRangeValid else { return t }
+        let q = quantizedShutter(t.isFinite && t > 0 ? t : caps.minDuration)
+        var next: Double
+        if q >= secondsThreshold - 1e-9 {
+            next = (q * 10 + (faster ? -1 : 1)).rounded() / 10
+            if next < secondsThreshold - 1e-9 { next = 1 / ((1 / secondsThreshold).rounded(.up)) }
+        } else {
+            let n = (1 / q).rounded()
+            let m = faster ? n + 1 : n - 1
+            next = m >= 1 / secondsThreshold ? 1 / m : secondsThreshold
+        }
+        return min(max(next, caps.minDuration), caps.maxDuration)
     }
 }
