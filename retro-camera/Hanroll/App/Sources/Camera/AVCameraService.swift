@@ -94,21 +94,36 @@ final class AVCameraService: NSObject, CameraService {
         }
     }
 
-    private static func findDevice(_ position: CameraPosition) -> AVCaptureDevice? {
-        if position == .front {
-            return AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
+    /// 후면은 물리 카메라(초광각·광각·망원)를 직접 쓴다.
+    /// 여러 렌즈를 묶은 가상 카메라(builtInTripleCamera·DualWide·Dual)는 custom 노출(셔터·ISO 직접 조절)과
+    /// 수동 초점(렌즈 위치 고정)을 지원하지 않는다(Apple AVCaptureDevice.DeviceType 문서).
+    /// 그래서 렌즈 mm에 맞는 물리 카메라를 골라 그 위에서 크롭한다. 대신 가까이 찍을 때 초광각으로 자동 전환(매크로)은 없다.
+    private static func backCameras() -> [AVCaptureDevice] {
+        let types: [AVCaptureDevice.DeviceType] = [.builtInUltraWideCamera, .builtInWideAngleCamera, .builtInTelephotoCamera]
+        return types.compactMap { AVCaptureDevice.default($0, for: .video, position: .back) }
+    }
+
+    private static func frontCamera() -> AVCaptureDevice? {
+        AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front)
+    }
+
+    /// 카메라 하나의 35mm 환산 초점거리(현재 포맷의 수평 화각에서 계산)
+    private static func equivalentFocal(_ d: AVCaptureDevice) -> Double {
+        LensMapping.equivalentFocalLength(horizontalFOVDegrees: Double(d.activeFormat.videoFieldOfView)) ?? .nan
+    }
+
+    private static func findDevice(_ position: CameraPosition, lensFocal: Double) -> AVCaptureDevice? {
+        if position == .front { return frontCamera() }
+        let cameras = backCameras()
+        guard let i = LensMapping.choosePhysicalCamera(lensFocal: lensFocal, cameraFocals: cameras.map(equivalentFocal)) else {
+            return cameras.first { $0.deviceType == .builtInWideAngleCamera } ?? cameras.first
         }
-        // 광학 렌즈 전환을 쓰기 위해 가상(멀티) 카메라를 우선한다.
-        let priority: [AVCaptureDevice.DeviceType] = [.builtInTripleCamera, .builtInDualWideCamera, .builtInDualCamera, .builtInWideAngleCamera]
-        for type in priority {
-            if let d = AVCaptureDevice.default(type, for: .video, position: .back) { return d }
-        }
-        return nil
+        return cameras[i]
     }
 
     /// sessionQueue에서만 호출
     private func configure(position: CameraPosition) throws {
-        guard let newDevice = AVCameraService.findDevice(position) else { throw CameraError.noDevice }
+        guard let newDevice = AVCameraService.findDevice(position, lensFocal: lensFocal) else { throw CameraError.noDevice }
         let newInput: AVCaptureDeviceInput
         do {
             newInput = try AVCaptureDeviceInput(device: newDevice)
@@ -226,8 +241,8 @@ final class AVCameraService: NSObject, CameraService {
             ?? CameraConstants.fallbackBaseFocalLength
         return DeviceCapabilities(
             position: position, exposure: exposure, focus: focus, flashModes: flash,
-            hasFrontCamera: AVCameraService.findDevice(.front) != nil,
-            hasBackCamera: AVCameraService.findDevice(.back) != nil,
+            hasFrontCamera: AVCameraService.frontCamera() != nil,
+            hasBackCamera: !AVCameraService.backCameras().isEmpty,
             baseFocalLength: base,
             opticalZoomFactors: d.virtualDeviceSwitchOverVideoZoomFactors.map { $0.doubleValue },
             minZoom: Double(d.minAvailableVideoZoomFactor), maxZoom: Double(d.maxAvailableVideoZoomFactor),
@@ -426,6 +441,16 @@ final class AVCameraService: NSObject, CameraService {
         sessionQueue.async { [weak self] in
             guard let self else { return }
             self.lensFocal = focal35
+            // 후면에서 렌즈에 맞는 물리 카메라가 바뀌면(예: 망원이 있는 기기의 85mm) 입력을 바꾼다.
+            if self.position == .back, let current = self.device,
+               let best = AVCameraService.findDevice(.back, lensFocal: focal35), best.uniqueID != current.uniqueID {
+                do {
+                    try self.configure(position: .back)   // 줌·노출도 새 카메라에 다시 적용한다
+                } catch {
+                    self.emit(.state(.failed(error.localizedDescription)))
+                }
+                return
+            }
             self.applyLensFocalLocked()
         }
     }

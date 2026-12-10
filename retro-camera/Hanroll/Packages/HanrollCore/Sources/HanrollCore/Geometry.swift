@@ -195,6 +195,20 @@ public enum LensMapping {
         return ZoomPlan(zoomFactor: z, kind: isOptical ? .optical : .digitalCrop, clamped: clamped,
                         effectiveFocalLength: z * base)
     }
+
+    /// 렌즈 초점거리에 쓸 물리 카메라를 고른다(35mm 환산 초점거리 목록의 인덱스).
+    /// 렌즈보다 짧은(넓은) 카메라 중 가장 긴 것을 골라 그 위에서 크롭한다.
+    /// 렌즈보다 조금(기본 10%) 긴 카메라는 광학 화질을 위해 허용한다(그만큼 화각이 조금 좁아짐).
+    /// 모든 카메라가 렌즈보다 훨씬 길면 가장 짧은 카메라. 쓸 수 있는 값이 없으면 nil.
+    /// 여러 렌즈를 묶은 가상 카메라는 셔터·ISO 직접 조절(custom 노출)을 지원하지 않아서 물리 카메라를 직접 고른다.
+    public static func choosePhysicalCamera(lensFocal: Double, cameraFocals: [Double], tolerance: Double = 0.1) -> Int? {
+        let valid = cameraFocals.enumerated().filter { $0.element.isFinite && $0.element > 0 }
+        guard let shortest = valid.min(by: { $0.element < $1.element }) else { return nil }
+        guard lensFocal.isFinite, lensFocal > 0 else { return shortest.offset }
+        let limit = lensFocal * (1 + max(tolerance, 0))
+        let fitting = valid.filter { $0.element <= limit }
+        return (fitting.max(by: { $0.element < $1.element }) ?? shortest).offset
+    }
 }
 
 /// 메모리 예산에 맞는 최대 사진 크기를 고른다. 특정 해상도를 하드코딩하지 않는다.

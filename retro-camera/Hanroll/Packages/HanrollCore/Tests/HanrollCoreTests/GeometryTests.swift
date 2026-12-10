@@ -131,6 +131,28 @@ final class GeometryTests: XCTestCase {
         XCTAssertEqual(wide.effectiveFocalLength, 26, accuracy: 1e-9)
     }
 
+    func testPhysicalCameraChoice() {
+        // 아이폰 16 Pro처럼 13·24·120mm: 28~85mm 렌즈는 모두 24mm 광각 위에서 크롭, 20mm는 초광각
+        let pro16 = [13.0, 24, 120]
+        for lens in [28.0, 32, 35, 50, 85] {
+            XCTAssertEqual(LensMapping.choosePhysicalCamera(lensFocal: lens, cameraFocals: pro16), 1, "\(lens)mm")
+        }
+        XCTAssertEqual(LensMapping.choosePhysicalCamera(lensFocal: 20, cameraFocals: pro16), 0)
+        XCTAssertEqual(LensMapping.choosePhysicalCamera(lensFocal: 130, cameraFocals: pro16), 2)
+        // 77mm 망원(3배)이 있으면 85mm는 망원, 50mm는 광각
+        XCTAssertEqual(LensMapping.choosePhysicalCamera(lensFocal: 85, cameraFocals: [13, 26, 77]), 2)
+        XCTAssertEqual(LensMapping.choosePhysicalCamera(lensFocal: 50, cameraFocals: [13, 26, 77]), 1)
+        // 52mm 망원(2배)은 50mm 렌즈에 10% 안이라 망원을 쓴다
+        XCTAssertEqual(LensMapping.choosePhysicalCamera(lensFocal: 50, cameraFocals: [26, 52]), 1)
+        XCTAssertEqual(LensMapping.choosePhysicalCamera(lensFocal: 50, cameraFocals: [26, 52], tolerance: 0), 0)
+        // 모든 카메라가 렌즈보다 길면 가장 짧은 것, 값이 이상하면 건너뜀
+        XCTAssertEqual(LensMapping.choosePhysicalCamera(lensFocal: 28, cameraFocals: [52, 77]), 0)
+        XCTAssertEqual(LensMapping.choosePhysicalCamera(lensFocal: 28, cameraFocals: [.nan, 26, -1]), 1)
+        XCTAssertEqual(LensMapping.choosePhysicalCamera(lensFocal: .nan, cameraFocals: [77, 26]), 1)
+        XCTAssertNil(LensMapping.choosePhysicalCamera(lensFocal: 28, cameraFocals: []))
+        XCTAssertNil(LensMapping.choosePhysicalCamera(lensFocal: 28, cameraFocals: [.nan, 0]))
+    }
+
     // MARK: 사진 크기 정책
 
     func testPhotoDimensionPolicyUsesSupportedListAndBudget() {

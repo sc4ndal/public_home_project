@@ -6,7 +6,7 @@
 
 | 계층 | 위치 | 역할 | 검증 |
 |---|---|---|---|
-| 순수 로직 | `Packages/HanrollCore` | 프리셋, 노출 계산, 좌표 변환, 방향, 메타데이터 정리, 필터 레시피, 저장 트랜잭션, 상태 머신 | Linux에서 단위 테스트 79개 통과(관찰된 사실) |
+| 순수 로직 | `Packages/HanrollCore` | 프리셋, 노출 계산, 좌표 변환, 방향, 메타데이터 정리, 필터 레시피, 저장 트랜잭션, 상태 머신 | Linux에서 단위 테스트 80개 통과(관찰된 사실) |
 | 카메라 | `App/Sources/Camera` | `CameraService` 프로토콜, `AVCameraService`(실기기), `SimulatedCameraService`(시뮬레이터·테스트) | 시뮬레이터 빌드 통과, 실기기 미검증 |
 | 이미지 처리 | `App/Sources/Processing` | Core Image 필터, MTKView 프리뷰, 결과 인코딩 | 시뮬레이터 빌드 통과, 실기기 미검증 |
 | UI | `App/Sources/UI`, `App/Sources/App` | SwiftUI 화면, `AppModel` | 시뮬레이터 빌드 통과, 실기기 미검증 |
@@ -48,6 +48,7 @@ UI는 `CameraService` 프로토콜에만 의존하므로 시뮬레이터에서�
 - M: 셔터·ISO를 그대로 적용, 가상 조리개 밝기만 렌더링 EV `2·log2(기준f/f)`로 반영. EV 보정 비활성.
 - 노출계는 실측(센서) 몫과 시뮬레이션(렌더링) 몫을 나눠 표시.
 - 기기가 custom 노출을 지원하지 않으면 Auto만 노출하고 이유를 표시.
+- 후면은 가상(멀티) 카메라가 아니라 물리 카메라를 쓴다. 가상 카메라는 custom 노출과 수동 초점을 지원하지 않기 때문이다. 렌즈 mm마다 그보다 짧은 물리 카메라 중 가장 긴 것(10% 긴 것까지 허용)을 고르고(`LensMapping.choosePhysicalCamera`), 고른 카메라가 바뀔 때만 입력을 바꾼다.
 
 ## 5. 방향 정책
 
@@ -84,6 +85,7 @@ UI는 `CameraService` 프로토콜에만 의존하므로 시뮬레이터에서�
 4. 세로 고정 + iOS 17 `RotationCoordinator`가 기기 방향을 올바르게 주는지, iOS 16.4에서는 CoreMotion 대체 경로가 맞는지.
 5. custom 노출에서 `photoQualityPrioritization = .speed`가 셔터·ISO를 유지하는지.
 6. 초점 성공 판단(조정 종료 + 2.5초 타임아웃) 휴리스틱이 적절한지.
+7. 후면 물리 카메라(광각·망원)가 모든 대상 기기에서 custom 노출과 렌즈 위치 고정을 지원하는지. 가상 카메라(builtInTripleCamera·DualWide·Dual)가 둘 다 지원하지 않는 것은 Apple 문서로 확인한 사실이고, 아이폰 16 Pro에서 0.2.1이 '지원하지 않음'을 보인 것과 맞는다(사용자 보고).
 7. 프리뷰 FPS 저하 감지가 카메라 프레임 기준이라 렌더 지연을 과소평가할 수 있음.
 8. `CIColorThreshold`(iOS 14+) 기반 할레이션 하이라이트 추출의 결과가 자연스러운지.
 9. 시뮬레이터에서 HEIC 인코딩 가능 여부(불가하면 JPEG로 저장).
