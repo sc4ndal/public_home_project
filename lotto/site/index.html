@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>로또 6/45 번호 연구소</title>
+  <meta name="description" content="동행복권 로또 6/45 역대 당첨번호 통계로 다음 회차 번호 6개와 보너스 번호를 골라 보는 사이트">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%23fbc400'/%3E%3Ctext x='16' y='21.5' font-size='15' font-family='sans-serif' font-weight='700' text-anchor='middle' fill='%2322243a'%3E7%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&amp;family=IBM+Plex+Sans+KR:wght@400;600;700&amp;display=swap">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="container masthead-row">
+      <a class="wordmark" href="./">로또 6/45 번호 연구소</a>
+      <p class="data-state" id="dataState" role="status">당첨번호를 불러오는 중이에요</p>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero container" aria-labelledby="heroTitle">
+      <div class="intro">
+        <h1 id="heroTitle" class="display">다음 회차 추천 번호</h1>
+        <p class="lede" id="lede">역대 당첨번호 통계로 고른 번호예요. 추첨은 매번 독립이라 어떤 방법도 당첨 확률을 올리지는 못해요.</p>
+
+        <div class="pick" role="group" aria-label="추천 번호 6개와 보너스 번호" aria-live="polite" aria-atomic="true">
+          <ol class="balls" id="mainBalls" aria-label="추천 번호 6개"></ol>
+          <span class="bonus-wrap"><span class="plus" aria-hidden="true">+</span><span class="ball" id="bonusBall" aria-label="보너스 번호"></span><span class="bonus-label">보너스</span></span>
+        </div>
+
+        <fieldset class="methods" id="methods">
+          <legend>고르는 방법</legend>
+        </fieldset>
+
+        <div class="actions">
+          <button type="button" class="btn btn-primary" id="reroll">다른 번호 뽑기</button>
+          <button type="button" class="btn btn-quiet" id="backToWeekly" disabled>이번 주 번호로 돌아가기</button>
+        </div>
+        <p class="method-summary" id="methodSummary"></p>
+      </div>
+
+      <figure class="slip" aria-labelledby="slipCaption">
+        <div class="slip-head">
+          <span class="slip-title">Lotto 6/45</span>
+          <span class="slip-game" id="slipGame">A</span>
+        </div>
+        <div class="slip-grid" id="slipGrid" aria-hidden="true"></div>
+        <figcaption id="slipCaption">용지에 칠한 칸이 추천 번호 6개예요. 보너스 번호는 추첨에서 따로 뽑아요.</figcaption>
+      </figure>
+    </section>
+
+    <section class="ticket-section container" aria-labelledby="ticketTitle">
+      <div class="section-head">
+        <h2 id="ticketTitle">방법마다 한 게임씩</h2>
+        <p>한 장에 5게임까지 살 수 있어요. 무작위를 뺀 다섯 가지 방법으로 한 게임씩 골랐어요.</p>
+      </div>
+      <div class="ticket">
+        <ol class="ticket-rows" id="ticketRows"></ol>
+        <div class="ticket-foot">
+          <button type="button" class="btn btn-quiet" id="copyTicket">5게임 복사하기</button>
+          <p class="copy-state" id="copyState" role="status"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="why container" aria-labelledby="whyTitle">
+      <div class="section-head">
+        <h2 id="whyTitle">이 번호를 고른 근거</h2>
+        <p id="whyLede">위 추천 번호 6개가 지난 회차에서 어떤 기록을 가졌는지 보여 줘요.</p>
+      </div>
+      <div class="why-grid">
+        <div class="table-wrap">
+          <table class="data-table" id="whyTable">
+            <caption class="sr-only">추천 번호별 통계</caption>
+            <thead>
+              <tr><th scope="col">번호</th><th scope="col">누적 출현</th><th scope="col">최근 10회</th><th scope="col">안 나온 지</th><th scope="col">같이 많이 나온 번호</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="checks">
+          <h3>조합 모양 검사</h3>
+          <p class="checks-lede">지난 당첨 조합에 드물었던 모양은 걸러요 (Gail Howard 방식).</p>
+          <ul class="check-list" id="checkList"></ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="freq container" aria-labelledby="freqTitle">
+      <div class="section-head">
+        <h2 id="freqTitle">번호별로 몇 번 나왔나</h2>
+        <p id="freqLede"></p>
+      </div>
+      <div class="controls" role="group" aria-label="통계 범위">
+        <div class="segmented" id="periodControl">
+          <button type="button" data-period="0" aria-pressed="true">전체</button>
+          <button type="button" data-period="100" aria-pressed="false">최근 100회</button>
+          <button type="button" data-period="30" aria-pressed="false">최근 30회</button>
+        </div>
+        <label class="toggle"><input type="checkbox" id="withBonus"> 보너스 번호 포함</label>
+      </div>
+      <ol class="freq-grid" id="freqGrid" aria-label="번호별 출현 횟수"></ol>
+      <div class="freq-extremes">
+        <div>
+          <h3>가장 많이 나온 번호</h3>
+          <ol class="mini-balls" id="mostList"></ol>
+        </div>
+        <div>
+          <h3>가장 적게 나온 번호</h3>
+          <ol class="mini-balls" id="leastList"></ol>
+        </div>
+      </div>
+      <p class="fairness" id="fairness"></p>
+    </section>
+
+
+    <section class="shapes container" aria-labelledby="shapesTitle">
+      <div class="section-head">
+        <h2 id="shapesTitle">당첨 조합의 모양</h2>
+        <p>역대 1등 조합을 홀짝, 높낮이, 합계, 연속번호, AC값으로 나눠 셌어요. 표시한 줄이 추천 번호의 자리예요.</p>
+      </div>
+      <div class="shape-grid" id="shapeGrid"></div>
+    </section>
+
+    <section class="records container" aria-labelledby="recordsTitle">
+      <div class="section-head">
+        <h2 id="recordsTitle">쉬는 번호, 짝을 이룬 번호</h2>
+        <p>추천에 쓰는 두 가지 기록이에요. 왼쪽 표는 "오래 안 나온 번호" 방법이, 오른쪽 표는 "같이 나온 번호" 방법이 써요.</p>
+      </div>
+      <div class="records-grid">
+        <div class="record">
+          <h3 id="gapsTitle">오래 안 나온 번호</h3>
+          <p class="record-lede">마지막으로 당첨번호에 들어간 뒤 지난 회차 수예요. 한 번호는 평균 7.5회에 한 번 나와요.</p>
+          <div class="table-wrap">
+            <table class="data-table" id="gapsTable">
+              <caption class="sr-only">미출현 기간이 긴 번호 10개</caption>
+              <thead><tr><th scope="col">번호</th><th scope="col">안 나온 지</th><th scope="col">마지막 출현</th><th scope="col">역대 최장</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="record">
+          <h3 id="pairsTitle">같이 자주 나온 번호</h3>
+          <p class="record-lede" id="pairsLede"></p>
+          <div class="table-wrap">
+            <table class="data-table" id="pairsTable">
+              <caption class="sr-only">같은 회차에 함께 나온 횟수가 많은 번호 쌍</caption>
+              <thead><tr><th scope="col">번호 쌍</th><th scope="col">함께 나온 횟수</th><th scope="col">최근 회차</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="report container" aria-labelledby="reportTitle">
+      <div class="section-head">
+        <h2 id="reportTitle">알고리즘 성적표</h2>
+        <p>최근 100회를 한 회씩 예측해 봤어요. 각 회차는 그 전 회차까지의 기록만 보고 골랐어요.</p>
+      </div>
+      <div class="report-body">
+        <div class="table-wrap">
+          <table class="data-table report-table" id="reportTable">
+            <caption class="sr-only">방법별 백테스트 결과</caption>
+            <thead><tr><th scope="col">방법</th><th scope="col">평균 적중</th><th scope="col">3개 이상</th><th scope="col">보너스</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="report-side">
+          <p class="report-progress" id="reportProgress" role="status">아래로 내려오면 계산을 시작해요.</p>
+          <progress id="reportBar" max="1" value="0" hidden></progress>
+          <figure class="dot-chart" aria-labelledby="dotChartTitle">
+            <h3 id="dotChartTitle">방법별 평균 적중 개수 (100회)</h3>
+            <ol class="dot-rows" id="dotRows"></ol>
+            <div class="dot-axis" id="dotAxis" aria-hidden="true"></div>
+            <figcaption id="dotCaption">색칠한 띠는 아무렇게나 골라도 평균이 흔들리는 범위, 점선은 이론값 0.80개예요.</figcaption>
+          </figure>
+          <p class="report-verdict" id="reportVerdict"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="history container" aria-labelledby="historyTitle">
+      <div class="section-head">
+        <h2 id="historyTitle">지난 당첨 번호</h2>
+        <p>최근 10회예요. 회차를 넣으면 그 회차를 찾아 줘요.</p>
+      </div>
+      <form class="search" id="searchForm" novalidate>
+        <label for="searchNo">회차</label>
+        <input id="searchNo" name="no" type="number" inputmode="numeric" min="1" placeholder="예: 1000">
+        <button type="submit" class="btn btn-quiet">찾기</button>
+        <button type="button" class="btn btn-quiet" id="searchReset" hidden>최근 10회 보기</button>
+      </form>
+      <p class="search-state" id="searchState" role="status"></p>
+      <div class="table-wrap">
+        <table class="data-table history-table" id="historyTable">
+          <caption class="sr-only">회차별 당첨번호</caption>
+          <thead><tr><th scope="col">회차</th><th scope="col">추첨일</th><th scope="col">당첨번호</th><th scope="col">보너스</th><th scope="col">1등</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-grid">
+      <div>
+        <h2 class="footer-title">데이터</h2>
+        <p>당첨번호는 <a href="https://www.dhlottery.co.kr/lt645/result">동행복권 당첨결과</a>에서 받아요. 번호별 출현 횟수는 <a href="https://www.dhlottery.co.kr/lt645/stats">동행복권 통계</a>와 맞춰 확인해요. 매주 토요일 추첨 뒤 자동으로 새 회차를 더해요.</p>
+        <p class="footer-updated" id="footerUpdated"></p>
+      </div>
+      <div>
+        <h2 class="footer-title">참고한 공개 프로젝트</h2>
+        <ul class="footer-links">
+          <li><a href="https://github.com/zhaoyangpp/LottoProphet">LottoProphet</a>: 번호별 확률과 최근 가중치, 온도 추출</li>
+          <li><a href="https://github.com/oahzxd/lottoery">lottoery</a>: Gail Howard의 홀짝, 고저, 합계, 미출현 분석</li>
+          <li><a href="https://github.com/anthropics/skills">anthropics/skills</a>: frontend-design, webapp-testing</li>
+          <li><a href="https://github.com/Nutlope/hallmark">Hallmark</a>: 접근성과 디자인 점검</li>
+        </ul>
+      </div>
+      <div>
+        <h2 class="footer-title">알아 두세요</h2>
+        <p>로또는 매 회차 45개 중 6개를 무작위로 뽑아요. 1등 확률은 어떤 번호든 8,145,060분의 1이에요. 이 사이트의 번호는 재미로 보는 참고용이에요.</p>
+        <p>도박 때문에 힘들다면 국번 없이 1336(한국도박문제예방치유원)에서 상담받을 수 있어요.</p>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

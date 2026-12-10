@@ -1,0 +1,94 @@
+name: lotto
+
+# 로또 6/45 번호 연구소 (lotto/): 새 회차 받기, 테스트, GitHub Pages 배포
+on:
+  schedule:
+    # 추첨은 토요일 20:35 KST. 결과가 올라온 뒤 토 22:10 KST 에 받고, 일 09:10 KST 에 한 번 더 확인한다.
+    - cron: "10 13 * * 6"
+    - cron: "10 0 * * 0"
+  workflow_dispatch:
+  push:
+    branches: ["claude/**", "main"]
+    paths:
+      - "lotto/**"
+      - ".github/workflows/lotto.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lotto-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 새 회차 받기
+        id: fetch
+        if: github.event_name != 'push'
+        # 동행복권이 응답하지 않아도 지금 데이터로 배포는 이어 간다.
+        continue-on-error: true
+        working-directory: lotto
+        run: python3 scripts/fetch_draws.py
+
+      - name: 받기 실패 시 데이터 되돌리기
+        if: steps.fetch.outcome == 'failure'
+        run: |
+          git checkout -- lotto/site/data
+          echo "::warning::새 회차를 받지 못해 기존 데이터로 배포합니다"
+
+      - name: 테스트
+        working-directory: lotto
+        run: |
+          node --test tests/*.test.mjs
+          python3 -m unittest discover -s tests -v
+
+      - name: 새 회차 커밋
+        if: steps.fetch.outcome == 'success'
+        run: |
+          if git diff --quiet -- lotto/site/data; then
+            echo "새 회차 없음"
+            exit 0
+          fi
+          latest=$(python3 -c "import json; print(json.load(open('lotto/site/data/draws.json'))['latest'])")
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add lotto/site/data
+          git commit -m "lotto: ${latest}회 당첨번호 추가"
+          git push
+          echo "::notice::${latest}회 당첨번호를 추가했습니다"
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: lotto/site
+
+  deploy:
+    needs: build
+    # Pages 는 저장소 기본 브랜치에서만 배포한다.
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
