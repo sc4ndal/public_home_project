@@ -3,12 +3,19 @@
 #  2) 시뮬레이터 빌드 + 앱 테스트(AppTests)
 #  3) 서명 안 된 기기용 .ipa(Sideloadly 등으로 무료 Apple ID 서명·설치용)
 #  4) 시뮬레이터용 .app zip(Appetize.io 등 브라우저 시뮬레이터 업로드용)
+#  5) hanroll-v* 태그일 때만: GitHub Release를 만들고 Hanroll.ipa 를 첨부
+#     → https://github.com/sc4ndal/public_home_project/releases/latest/download/Hanroll.ipa
 # 컴파일 오류는 xcbeautify가 GitHub 주석(annotation)으로 남긴다.
+#
+# 새 버전 내기: App/Info.plist 의 CFBundleShortVersionString 을 올려 커밋한 뒤
+#   git tag hanroll-v<같은 버전> && git push origin hanroll-v<같은 버전>
 name: Hanroll iOS
 
 on:
   push:
     branches: ['claude/**', main]
+    # 태그 푸시에는 아래 paths 조건이 적용되지 않는다.
+    tags: ['hanroll-v*']
     paths:
       - 'retro-camera/Hanroll/**'
       - '!retro-camera/Hanroll/**/*.md'
@@ -23,11 +30,31 @@ jobs:
   build:
     runs-on: macos-latest
     timeout-minutes: 45
+    permissions:
+      contents: write   # Release 만들기
+    env:
+      IS_RELEASE: ${{ startsWith(github.ref, 'refs/tags/hanroll-v') }}
     defaults:
       run:
         working-directory: retro-camera/Hanroll
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # 릴리스 노트에 이전 태그 이후 커밋을 적기 위해
+
+      - name: 릴리스 버전 확인
+        if: env.IS_RELEASE == 'true'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          app=$(plutil -extract CFBundleShortVersionString raw App/Info.plist)
+          if [ "${TAG#hanroll-v}" != "$app" ]; then
+            echo "::error title=버전 불일치::태그 ${TAG} 와 Info.plist 버전 ${app} 이 달라요. Info.plist 를 먼저 올려 커밋하세요."
+            exit 1
+          fi
+          # 릴리스마다 빌드 번호가 달라지게 실행 번호를 넣는다(저장소에는 커밋하지 않음).
+          plutil -replace CFBundleVersion -string "${GITHUB_RUN_NUMBER}" App/Info.plist
+          echo "::notice title=릴리스::한롤 ${app} (빌드 ${GITHUB_RUN_NUMBER})"
 
       - name: 도구 확인
         run: |
@@ -108,3 +135,29 @@ jobs:
             Hanroll-unsigned.ipa
             Hanroll-simulator.zip
           retention-days: 14
+
+      - name: Release 만들기
+        if: env.IS_RELEASE == 'true'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#hanroll-v}"
+          cp Hanroll-unsigned.ipa Hanroll.ipa
+          shasum -a 256 Hanroll.ipa > Hanroll.ipa.sha256
+          prev=$(git tag --list 'hanroll-v*' --sort=-v:refname | awk -v t="$TAG" '$0 != t' | head -1)
+          {
+            echo "서명되지 않은 테스트 빌드예요. Sideloadly 같은 도구로 내 Apple ID로 서명해서 설치해요."
+            echo "설치 안내: https://sc4ndal.github.io/public_home_project/hanroll/#install"
+            echo
+            if [ -n "$prev" ]; then
+              echo "## ${prev#hanroll-v} 이후 바뀐 점"
+              git log --no-merges --pretty='- %s' "$prev..HEAD" -- retro-camera/Hanroll
+            else
+              echo "첫 공개 테스트 빌드예요."
+            fi
+          } > notes.md
+          cat notes.md
+          gh release create "$TAG" Hanroll.ipa Hanroll.ipa.sha256 Hanroll-simulator.zip \
+            --title "한롤 ${version} (테스트 빌드)" --notes-file notes.md --verify-tag --latest
