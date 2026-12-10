@@ -411,12 +411,12 @@
               <li><b>iDevice</b>에서 내 아이폰을 골라요.</li>
               <li><b>Apple account</b>에 Apple ID 이메일을 넣어요.</li>
               <li><code>Hanroll.ipa</code>를 왼쪽 IPA 칸에 끌어다 놓아요.</li>
-              <li><b>Advanced options</b>를 펼쳐 <b>자동 갱신</b>(automatic refresh)이 켜져 있는지 봐요. 기본으로 켜져 있어요.</li>
+              <li><b>Start</b> 바로 왼쪽의 <b>둥근 화살표 버튼</b>이 자동 갱신이에요. 파란색이면 켜진 거예요(기본값). Advanced options 안에는 없어요.</li>
               <li><b>Start</b>를 누르고 Apple ID 비밀번호와 2단계 인증 코드를 넣어요. “Done”이 뜨면 끝이에요.</li>
             </ol>
             <p class="where">그림은 설명용이에요. 버전에 따라 배치가 조금 다를 수 있어요.</p>
           </div>
-          <div class="pic"><svg viewBox="0 0 360 240" role="img" aria-label="Sideloadly 창에서 기기와 Apple ID를 입력하고 ipa를 끌어다 놓은 뒤 Start를 누르는 그림">
+          <div class="pic"><svg viewBox="0 0 360 240" role="img" aria-label="Sideloadly 창에서 기기와 Apple ID를 입력하고 ipa를 끌어다 놓은 뒤, Start 왼쪽의 파란 둥근 화살표 버튼으로 자동 갱신이 켜진 것을 보고 Start를 누르는 그림">
             <rect x="0" y="0" width="360" height="240" rx="8" fill="#eeebe4" stroke="#c9c4b8"/>
             <rect x="0" y="0" width="360" height="26" rx="8" fill="#d8d3c8"/><text x="12" y="18" font-size="13" fill="#222">Sideloadly</text>
             <rect x="16" y="42" width="84" height="104" rx="8" fill="#fff" stroke="#f29e33" stroke-width="2" stroke-dasharray="5 4"/>
@@ -426,12 +426,11 @@
             <rect x="116" y="62" width="228" height="26" rx="5" fill="#fff" stroke="#bbb"/><text x="124" y="80" font-size="12" fill="#222">내 iPhone</text><path d="M330 72l5 5 5-5" stroke="#666" stroke-width="2" fill="none"/>
             <text x="116" y="108" font-size="12" fill="#555">Apple account</text>
             <rect x="116" y="114" width="228" height="26" rx="5" fill="#fff" stroke="#bbb"/><text x="124" y="132" font-size="12" fill="#222">me.sub@example.com</text>
-            <rect x="16" y="160" width="14" height="14" rx="3" fill="#f29e33"/><path d="M19 167l3 3 6-6" stroke="#1a1206" stroke-width="2" fill="none"/>
-            <text x="36" y="172" font-size="12" fill="#222">Advanced options</text>
-            <rect x="16" y="184" width="200" height="40" rx="6" fill="#fff" stroke="#ccc"/>
-            <rect x="26" y="196" width="14" height="14" rx="3" fill="#2e9b57"/><path d="M29 203l3 3 6-6" stroke="#fff" stroke-width="2" fill="none"/>
-            <text x="46" y="208" font-size="12" fill="#222">자동 갱신 (기본 켜짐)</text>
-            <rect x="246" y="184" width="98" height="40" rx="8" fill="#f29e33"/><text x="295" y="210" text-anchor="middle" font-size="15" fill="#1a1206" font-weight="700">Start</text>
+            <text x="16" y="170" font-size="12" fill="#222" font-weight="700">자동 갱신 버튼 · 파란색이면 켜짐 (기본)</text>
+            <rect x="11" y="179" width="50" height="50" rx="11" fill="none" stroke="#f29e33" stroke-width="2"/>
+            <rect x="16" y="184" width="40" height="40" rx="8" fill="#2f7bf6"/>
+            <path d="M27 201a9 9 0 0 1 16-4M45 207a9 9 0 0 1-16 4M44 192v6h-6M28 216v-6h6" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+            <rect x="66" y="184" width="98" height="40" rx="8" fill="#f29e33"/><text x="115" y="210" text-anchor="middle" font-size="15" fill="#1a1206" font-weight="700">Start</text>
           </svg></div>
         </div>
 
@@ -518,6 +517,7 @@
             <ul>
               <li>작업 표시줄 트레이에 <b>Sideloadly 데몬</b> 아이콘이 있어야 해요. Sideloadly 본 창은 닫아도 돼요.</li>
               <li>데몬이 <b>PC 시작 시 자동 실행</b>되게 둬요. 데몬이 꺼져 있으면 자동 갱신도 멈춰요.</li>
+              <li>잘 등록됐는지는 트레이의 데몬 아이콘을 오른쪽 클릭해 <b>Current Installs</b>에 한롤이 있는지로 확인해요. 없으면 자동 갱신 버튼을 켜고 다시 설치해요.</li>
               <li>PC와 아이폰이 <b>같은 와이파이</b>에 있고, 그동안 아이폰 화면이 켜져 있는 때가 있어야 해요. 화면이 꺼지면 와이파이가 끊길 수 있어요.</li>
               <li>며칠 PC를 못 켜도 괜찮아요. 남은 날 안에 한 번만 조건이 맞으면 다시 7일이 생겨요.</li>
             </ul>

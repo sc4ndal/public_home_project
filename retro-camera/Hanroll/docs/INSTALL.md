@@ -78,11 +78,12 @@ LiveContainer는 서명된 앱 하나 안에서 다른 `.ipa`를 실행하는 �
 
 1. Windows PC에 **Apple 웹사이트판** iTunes·iCloud 설치(Microsoft Store판은 호환 안 됨), [Sideloadly](https://sideloadly.io/) 설치
 2. 아이폰을 USB로 연결 → 아이폰에서 "이 컴퓨터를 신뢰" 
-3. Sideloadly에 `Hanroll-unsigned.ipa`를 끌어다 놓고 Apple ID 입력 → Start
+3. Sideloadly에 `Hanroll.ipa`(Releases에서 받은 파일)를 끌어다 놓고 Apple ID 입력 → Start 왼쪽 둥근 화살표(자동 갱신)가 파란색인지 확인 → Start
 4. 아이폰: 설정 → 개인정보 보호 및 보안 → **개발자 모드** 켜기(재시동)
 5. 아이폰: 설정 → 일반 → VPN 및 기기 관리 → 내 Apple ID 개발자 → **신뢰**
 6. **7일 갱신 자동화(Sideloadly 데몬):**
-   - 설치할 때 Sideloadly의 자동 갱신(auto refresh) 옵션을 켠다. 이후 갱신은 작업 표시줄 트레이의 **Sideloadly Daemon**이 한다(본 창은 닫아도 됨).
+   - 자동 갱신은 Sideloadly 창 왼쪽 아래 **Start 바로 왼쪽의 둥근 화살표 버튼**이다(Advanced options 안에는 없다). 파란색이면 켜진 상태이고 기본값이다. 끈 채로 설치했다면 켜고 다시 설치한다.
+   - 이후 갱신은 작업 표시줄 트레이의 **Sideloadly Daemon**이 한다(본 창은 닫아도 됨). 데몬 아이콘 오른쪽 클릭 → **Current Installs**에 한롤이 있으면 등록된 것이다.
    - 데몬이 PC 시작 시 자동 실행되게 둔다. 데몬이 안 떠 있으면 자동 갱신이 멈춘다.
    - 와이파이로 갱신하려면 처음 한 번 USB로 연결한 상태에서 iTunes → 기기 → 요약 → 옵션 → **"Wi-Fi를 통해 이 iPhone과 동기화"** 켜기 → 적용.
    - PC는 켜져 있고 아이폰과 같은 와이파이에 있어야 한다. 아이폰 화면이 꺼져 있으면 와이파이 연결이 끊길 수 있으니, 만료 며칠 전 구간에 화면이 켜진 채로 같은 네트워크에 있는 때가 있어야 한다. 데몬은 만료 며칠 전부터 갱신을 시도한다.
