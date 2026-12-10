@@ -80,11 +80,18 @@ public struct MeterReading: Codable, Equatable {
     public var iso: Double
     /// 현재 노출이 측광 목표보다 몇 EV 밝은지(양수 = 밝음). AVCaptureDevice.exposureTargetOffset 과 같은 의미.
     public var targetOffset: Double
+    /// 지금 초점 렌즈 위치(0 = 가장 가까이, 1 = 가장 멀리). 심도 계산에 쓴다.
+    public var lensPosition: Double?
+    /// 자동 화이트밸런스가 추정한 장면 광원 색온도(K). 필름 색온도 재현에 쓴다.
+    public var whiteBalanceKelvin: Double?
 
-    public init(duration: Double, iso: Double, targetOffset: Double) {
+    public init(duration: Double, iso: Double, targetOffset: Double,
+                lensPosition: Double? = nil, whiteBalanceKelvin: Double? = nil) {
         self.duration = duration
         self.iso = iso
         self.targetOffset = targetOffset
+        self.lensPosition = lensPosition
+        self.whiteBalanceKelvin = whiteBalanceKelvin
     }
 
     /// 측광 목표 노출량(초×ISO). 유효하지 않으면 nil.
@@ -392,23 +399,10 @@ public enum ExposureMath {
     }
 }
 
-/// 가로 드래그 다이얼에 쓰는 연속값 변환. 다이얼은 로그(스톱) 단위로 움직이고,
-/// 화면에 보이는 가장 작은 단위(ISO 1, 셔터 1/N의 N 1, 0.1초)까지 고를 수 있게 한다.
+/// 가로 드래그 다이얼의 값 변환. 셔터·ISO·가상 f·EV 모두 1/3스톱 표준값(`StopScale`)에 맞춰 멈춘다.
 public enum ExposureDial {
     /// 이 시간(초)부터는 1/N 대신 0.1초 단위로 표시한다.
     public static let secondsThreshold: Double = 0.3
-
-    /// 기기 ISO 범위(스톱 = log2 ISO). 범위가 잘못되면 nil.
-    public static func isoStopRange(_ caps: ExposureCapabilities) -> ClosedRange<Double>? {
-        guard caps.isoRangeValid else { return nil }
-        return log2(caps.minISO)...log2(caps.maxISO)
-    }
-
-    /// 기기 셔터 범위(스톱 = log2 초). 범위가 잘못되면 nil.
-    public static func shutterStopRange(_ caps: ExposureCapabilities) -> ClosedRange<Double>? {
-        guard caps.durationRangeValid else { return nil }
-        return log2(caps.minDuration)...log2(caps.maxDuration)
-    }
 
     /// 화면 표시 단위로 맞춘 셔터 시간. 1/4초와 0.3초 사이는 가까운 쪽으로 맞춘다.
     public static func quantizedShutter(_ t: Double) -> Double {
@@ -420,40 +414,56 @@ public enum ExposureDial {
         return 1 / max(1 / lastFraction, (1 / t).rounded())
     }
 
-    /// 다이얼 위치(스톱)에서 ISO. 정수로 맞추고 기기 범위 안으로 제한한다.
-    public static func iso(fromStops x: Double, caps: ExposureCapabilities) -> Double {
-        guard let r = isoStopRange(caps) else { return .nan }
-        let v = pow(2, min(max(x.isFinite ? x : r.lowerBound, r.lowerBound), r.upperBound)).rounded()
-        return min(max(v, caps.minISO), caps.maxISO)
+    /// 기기 셔터 범위 안의 1/3스톱 셔터 칸. 범위가 잘못되면 nil.
+    public static func shutterStops(_ caps: ExposureCapabilities) -> DialStops? {
+        guard caps.durationRangeValid else { return nil }
+        return DialStops(scale: .shutter, lo: caps.minDuration, hi: caps.maxDuration, exactEnds: false)
     }
 
-    /// 다이얼 위치(스톱)에서 셔터 시간. 표시 단위로 맞추고 기기 범위 안으로 제한한다.
-    public static func shutter(fromStops x: Double, caps: ExposureCapabilities) -> Double {
-        guard let r = shutterStopRange(caps) else { return .nan }
-        let t = pow(2, min(max(x.isFinite ? x : r.lowerBound, r.lowerBound), r.upperBound))
-        return min(max(quantizedShutter(t), caps.minDuration), caps.maxDuration)
+    /// 기기 ISO 범위 안의 1/3스톱 ISO 칸. 범위가 잘못되면 nil.
+    public static func isoStops(_ caps: ExposureCapabilities) -> DialStops? {
+        guard caps.isoRangeValid else { return nil }
+        return DialStops(scale: .iso, lo: caps.minISO, hi: caps.maxISO, exactEnds: false)
     }
 
-    /// ISO를 표시 단위(1)만큼 올리거나 내린다.
-    public static func nudgeISO(_ iso: Double, up: Bool, caps: ExposureCapabilities) -> Double {
-        guard caps.isoRangeValid else { return iso }
-        let base = iso.isFinite ? iso.rounded() : caps.minISO
-        return min(max(base + (up ? 1 : -1), caps.minISO.rounded(.up)), caps.maxISO.rounded(.down))
+    /// 렌즈의 최대 개방(maxF)부터 최소 조리개(minF)까지의 가상 f 칸. 최대 개방이 표준값이 아니면(f/1.7) 그 값도 칸으로 넣는다.
+    public static func apertureStops(maxF: Double, minF: Double) -> DialStops? {
+        guard maxF.isFinite, minF.isFinite, maxF > 0 else { return nil }
+        return DialStops(scale: .aperture, lo: maxF, hi: max(minF, maxF), exactEnds: true)
     }
 
-    /// 셔터를 표시 단위만큼 빠르게(faster) 또는 느리게 한다. 1/N 구간은 N±1, 0.3초 이상은 0.1초.
-    public static func nudgeShutter(_ t: Double, faster: Bool, caps: ExposureCapabilities) -> Double {
-        guard caps.durationRangeValid else { return t }
-        let q = quantizedShutter(t.isFinite && t > 0 ? t : caps.minDuration)
-        var next: Double
-        if q >= secondsThreshold - 1e-9 {
-            next = (q * 10 + (faster ? -1 : 1)).rounded() / 10
-            if next < secondsThreshold - 1e-9 { next = 1 / ((1 / secondsThreshold).rounded(.up)) }
-        } else {
-            let n = (1 / q).rounded()
-            let m = faster ? n + 1 : n - 1
-            next = m >= 1 / secondsThreshold ? 1 / m : secondsThreshold
-        }
-        return min(max(next, caps.minDuration), caps.maxDuration)
+    /// 노출 보정 칸: lo…hi 안의 1/3 EV. 위치 = EV.
+    public static func evStops(lo: Double, hi: Double) -> DialStops? {
+        guard lo.isFinite, hi.isFinite, lo <= hi else { return nil }
+        let first = Int((lo * 3).rounded(.up)), last = Int((hi * 3).rounded(.down))
+        guard first <= last else { return nil }
+        return DialStops(stops: (first...last).map { k in
+            let v = Double(k) / 3
+            return DialStops.Stop(value: v, position: v, isExtra: false)
+        })
+    }
+
+    /// 표준 셔터 값을 기기 범위 안으로(관례 숫자와 실제 값의 작은 차이를 흡수)
+    public static func deviceShutter(_ nominal: Double, caps: ExposureCapabilities) -> Double {
+        guard caps.durationRangeValid, nominal.isFinite, nominal > 0 else { return nominal }
+        return min(max(nominal, caps.minDuration), caps.maxDuration)
+    }
+
+    /// 표준 ISO 값을 기기 범위 안으로
+    public static func deviceISO(_ nominal: Double, caps: ExposureCapabilities) -> Double {
+        guard caps.isoRangeValid, nominal.isFinite, nominal > 0 else { return nominal }
+        return min(max(nominal, caps.minISO), caps.maxISO)
+    }
+
+    /// 지금 셔터(자동 노출이 고른 값 등)에 가장 가까운 셔터 칸. 고를 수 있는 칸이 없으면 입력 그대로.
+    public static func nearestShutter(_ t: Double, caps: ExposureCapabilities) -> Double {
+        guard let stops = shutterStops(caps), let i = stops.index(nearestTo: t, scale: .shutter) else { return t }
+        return stops.stops[i].value
+    }
+
+    /// 지금 ISO에 가장 가까운 ISO 칸
+    public static func nearestISO(_ iso: Double, caps: ExposureCapabilities) -> Double {
+        guard let stops = isoStops(caps), let i = stops.index(nearestTo: iso, scale: .iso) else { return iso }
+        return stops.stops[i].value
     }
 }

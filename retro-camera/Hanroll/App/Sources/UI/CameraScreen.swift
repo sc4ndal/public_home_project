@@ -255,11 +255,20 @@ struct QuickPicker: View {
         VStack(spacing: 6) {
             HStack(spacing: 6) {
                 header("LENS", panel: .lens)
-                HStack(spacing: 6) {
-                    ForEach(model.availableLenses, id: \.id) { lens in
-                        chip(lens.name, selected: lens.id == model.lens.id,
-                             favorite: model.favorites.contains(lens.id)) { model.selectLens(lens.id) }
-                            .frame(maxWidth: .infinity)
+                // 후면은 렌즈가 7종이라 필름처럼 가로로 넘겨 고른다.
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(model.availableLenses, id: \.id) { lens in
+                                chip(lens.name, selected: lens.id == model.lens.id,
+                                     favorite: model.favorites.contains(lens.id)) { model.selectLens(lens.id) }
+                                    .id(lens.id)
+                            }
+                        }
+                    }
+                    .onAppear { proxy.scrollTo(model.lens.id, anchor: .center) }
+                    .onChange(of: model.lens.id) { id in
+                        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) }
                     }
                 }
             }
@@ -337,7 +346,8 @@ struct QuickPicker: View {
 
 // MARK: 셔터 줄
 
-/// [플래시][비율][±]  (셔터)  [전환][앨범]. 패널이 열려 있어도 늘 같은 자리에 있다.
+/// [플래시][비율][렌즈 필터]  (셔터)  [구도선][전환][앨범]. 패널이 열려 있어도 늘 같은 자리에 있다.
+/// 노출 보정(EV)은 위쪽 EV 칸을 눌러 연다.
 struct ShutterRow: View {
     @EnvironmentObject var model: AppModel
 
@@ -363,27 +373,21 @@ struct ShutterRow: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("화면 비율 \(model.aspect.rawValue)")
                 .uprightIcon(model.orientation)
-                Button { model.toggleExposurePanel(.ev) } label: {
-                    VStack(spacing: 0) {
-                        Image(systemName: "plusminus").font(.title3)
-                        if abs(model.exposure.bias) > 0.05 {
-                            Text(formatEV(model.exposure.bias))
-                                .font(.system(size: 9, weight: .bold).monospacedDigit())
-                                .foregroundStyle(Theme.readout)
-                        }
-                    }
-                    .frame(width: 44, height: 44)
-                    .background(evOpen ? Color.white.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius: 8))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("노출 보정 \(formatEV(model.exposure.bias))")
-                .accessibilityHint(evOpen ? "노출 보정 다이얼을 닫아요" : "노출 보정 다이얼을 열어요")
-                .uprightIcon(model.orientation)
+                LensFilterButton()
             }
             .frame(maxWidth: .infinity)
             ShutterButton()
-            HStack(spacing: 10) {
+            HStack(spacing: 2) {
+                Button { model.toggleGrid() } label: {
+                    Image(systemName: "squareshape.split.3x3")
+                        .font(.title3)
+                        .foregroundStyle(model.gridEnabled ? Theme.accent : Color.white)
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("구도선 3×3")
+                .accessibilityValue(model.gridEnabled ? "켬" : "끔")
+                .accessibilityHint("뷰파인더에 3등분 선을 보여요. 사진에는 들어가지 않아요")
+                .uprightIcon(model.orientation)
                 iconButton("arrow.triangle.2.circlepath.camera", label: "전면·후면 전환", disabled: false) { model.switchCamera() }
                 Button { model.showAlbum = true } label: {
                     ZStack {
@@ -401,8 +405,6 @@ struct ShutterRow: View {
         .foregroundStyle(.white)
     }
 
-    private var evOpen: Bool { model.openPanel == .exposure && model.exposureTab == .ev }
-
     private func iconButton(_ symbol: String, label: String, disabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
@@ -413,6 +415,58 @@ struct ShutterRow: View {
         .accessibilityLabel(label)
         .accessibilityHint(disabled ? "지원되지 않아요" : "")
         .uprightIcon(model.orientation)
+    }
+}
+
+/// 렌즈 앞 스타 필터: 누를 때마다 없음 → 4 → 6 → 8포인트. 켜져 있으면 포인트 수를 보여 준다.
+struct LensFilterButton: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        Button { model.cycleLensFilter() } label: {
+            ZStack(alignment: .bottomTrailing) {
+                StarGlyph(points: model.lensFilter.points == 0 ? 4 : model.lensFilter.points)
+                    .stroke(model.lensFilter == .none ? Color.white : Theme.accent, lineWidth: 1.6)
+                    .frame(width: 22, height: 22)
+                    .opacity(model.lensFilter == .none ? 0.75 : 1)
+                if model.lensFilter != .none {
+                    Text("\(model.lensFilter.points)")
+                        .font(.system(size: 9, weight: .heavy).monospacedDigit())
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 3)
+                        .background(Theme.accent, in: Capsule())
+                        .offset(x: 6, y: 4)
+                }
+            }
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("렌즈 필터")
+        .accessibilityValue(model.lensFilter.label)
+        .accessibilityHint("누를 때마다 스타 필터 4·6·8포인트, 없음으로 바뀌어요")
+        .uprightIcon(model.orientation)
+    }
+}
+
+/// 가운데에서 뻗는 빛줄기 모양 아이콘(포인트 수만큼)
+struct StarGlyph: Shape {
+    var points: Int
+
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let c = CGPoint(x: rect.midX, y: rect.midY)
+        let r = min(rect.width, rect.height) / 2
+        let lines = max(points / 2, 1)
+        let base: Double = points == 4 ? 45 : (points == 6 ? 90 : 0)
+        for i in 0..<lines {
+            let a = (base + Double(i) * 180 / Double(lines)) * .pi / 180
+            let dx = CGFloat(cos(a)) * r, dy = CGFloat(sin(a)) * r
+            p.move(to: CGPoint(x: c.x - dx, y: c.y + dy))
+            p.addLine(to: CGPoint(x: c.x + dx, y: c.y - dy))
+        }
+        p.addEllipse(in: CGRect(x: c.x - 2, y: c.y - 2, width: 4, height: 4))
+        return p
     }
 }
 

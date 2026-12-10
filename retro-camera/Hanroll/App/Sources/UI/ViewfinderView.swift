@@ -56,6 +56,12 @@ struct ViewfinderView: View {
                 MetalViewfinder(renderer: model.renderer,
                                 onTap: { p, size in model.tapFocus(at: p, viewSize: size, lock: false) },
                                 onLongPress: { p, size in model.tapFocus(at: p, viewSize: size, lock: true) })
+                if model.gridEnabled {
+                    ThirdsGrid()
+                        .stroke(Color.white.opacity(0.45), lineWidth: 0.7)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
                 if let marker = model.focusMarker {
                     FocusSquare(event: model.focusEvent, locked: model.focusLocked)
                         .position(marker)
@@ -120,6 +126,22 @@ struct ViewfinderView: View {
         default:
             EmptyView()
         }
+    }
+}
+
+/// 3×3 구도선(삼분할). 뷰파인더에만 그리고 사진에는 들어가지 않는다.
+struct ThirdsGrid: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        for i in 1...2 {
+            let x = rect.minX + rect.width * CGFloat(i) / 3
+            let y = rect.minY + rect.height * CGFloat(i) / 3
+            p.move(to: CGPoint(x: x, y: rect.minY))
+            p.addLine(to: CGPoint(x: x, y: rect.maxY))
+            p.move(to: CGPoint(x: rect.minX, y: y))
+            p.addLine(to: CGPoint(x: rect.maxX, y: y))
+        }
+        return p
     }
 }
 

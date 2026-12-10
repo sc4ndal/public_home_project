@@ -89,6 +89,148 @@ final class PhotoPipelineTests: XCTestCase {
     }
 }
 
+/// 렌즈 효과가 실제로 그림을 바꾸는지: 주변 감광 EV, 심도(피사체 분리 흐림), 스타 필터 방향
+final class LensEffectTests: XCTestCase {
+    private let size = 400
+
+    private var ext: CGRect { CGRect(x: 0, y: 0, width: size, height: size) }
+
+    /// 다른 렌즈 효과를 모두 끈 레시피
+    private func neutralRecipe() throws -> FilterRecipe {
+        let catalog = try Catalog.bundled()
+        var r = FilterRecipe.compose(body: catalog.looks[0].body, lens: catalog.lenses[0], film: catalog.looks[0].film,
+                                     virtualAperture: 2.8, renderEV: 0, shortSidePx: Double(size), seed: 1)
+        r.edgeBlurRadiusPx = 0
+        r.chromaticAberrationPx = 0
+        r.vignetteEV = 0
+        r.glowAmount = 0
+        r.starLineAngles = []
+        return r
+    }
+
+    /// 선형 sRGB float 픽셀(R 채널만)
+    private func red(_ image: CIImage) -> [Float] {
+        var out = [Float](repeating: 0, count: size * size * 4)
+        out.withUnsafeMutableBytes { ptr in
+            SharedCI.context.render(image.cropped(to: ext), toBitmap: ptr.baseAddress!, rowBytes: size * 16,
+                                    bounds: ext, format: .RGBAf, colorSpace: CGColorSpace(name: CGColorSpace.linearSRGB))
+        }
+        return stride(from: 0, to: out.count, by: 4).map { out[$0] }
+    }
+
+    private func at(_ px: [Float], _ x: Int, _ y: Int) -> Float { px[y * size + x] }
+
+    /// 사각 영역의 표준편차
+    private func spread(_ px: [Float], x: Range<Int>, y: Range<Int>) -> Float {
+        var values: [Float] = []
+        for j in y { for i in x { values.append(at(px, i, j)) } }
+        let mean = values.reduce(0, +) / Float(values.count)
+        let v = values.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Float(values.count)
+        return v.squareRoot()
+    }
+
+    private func checkerboard() -> CIImage {
+        CIFilter(name: "CICheckerboardGenerator", parameters: [
+            "inputCenter": CIVector(x: 0, y: 0), "inputColor0": CIColor.white, "inputColor1": CIColor.black,
+            "inputWidth": 4, "inputSharpness": 1,
+        ])!.outputImage!.cropped(to: ext)
+    }
+
+    /// 가운데 200×200이 피사체(1), 나머지는 배경(0)
+    private func centerMask() -> CIImage {
+        CIImage(color: .white).cropped(to: CGRect(x: 100, y: 100, width: 200, height: 200))
+            .composited(over: CIImage(color: .black).cropped(to: ext))
+    }
+
+    func testVignetteDarkensCornersByRequestedStops() throws {
+        var r = try neutralRecipe()
+        let flat = CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5)).cropped(to: ext)
+        let plain = red(FilterPipeline.applyLens(flat, r, depth: nil, extent: ext, reduced: false, preview: false))
+        r.vignetteEV = 1
+        let dark = red(FilterPipeline.applyLens(flat, r, depth: nil, extent: ext, reduced: false, preview: false))
+        // 가운데는 그대로, 모서리(t≈1)는 선형 광량이 2^-1
+        XCTAssertEqual(at(dark, 200, 200) / at(plain, 200, 200), 1, accuracy: 0.03)
+        XCTAssertEqual(at(dark, 1, 1) / at(plain, 1, 1), 0.5, accuracy: 0.06)
+        XCTAssertEqual(at(dark, 398, 398) / at(plain, 398, 398), 0.5, accuracy: 0.06)
+        // 가장자리 가운데(t≈0.71)는 2^-0.5 근처
+        XCTAssertEqual(at(dark, 1, 200) / at(plain, 1, 200), Float(pow(2, -0.5)), accuracy: 0.06)
+    }
+
+    func testDepthBlursBackgroundButKeepsSubjectSharp() {
+        let input = checkerboard()
+        let before = red(input)
+        XCTAssertGreaterThan(spread(before, x: 10..<60, y: 10..<390), 0.4)
+
+        let layer = DepthLayer(mask: centerMask(), subjectRadiusPx: 0, backgroundRadiusPx: 12)
+        let out = red(FilterPipeline.applyDepth(input, layer, extent: ext))
+        XCTAssertGreaterThan(spread(out, x: 130..<270, y: 130..<270), 0.4, "피사체는 선명해야 한다")
+        XCTAssertLessThan(spread(out, x: 10..<60, y: 10..<390), 0.08, "배경은 흐려져야 한다")
+    }
+
+    func testDepthCanBlurSubjectWhenFocusIsBehindIt() {
+        let input = checkerboard()
+        let layer = DepthLayer(mask: centerMask(), subjectRadiusPx: 8, backgroundRadiusPx: 0)
+        let out = red(FilterPipeline.applyDepth(input, layer, extent: ext))
+        XCTAssertLessThan(spread(out, x: 130..<270, y: 130..<270), 0.08, "피사체가 흐려져야 한다")
+        XCTAssertGreaterThan(spread(out, x: 10..<60, y: 10..<390), 0.4, "배경은 그대로")
+    }
+
+    func testDepthLayerFromAnalysisUsesThinLensRadii() {
+        let analysis = SubjectAnalysis(mask: centerMask(), faceWidthPx: nil, coverage: 0.25)
+        let diag = hypot(Double(size), Double(size))
+        let (layer, plan) = SubjectMasker.depthLayer(analysis, focal35: 85, fNumber: 2, lensPosition: nil,
+                                                     manualFocus: false, minimumFocusMM: nil, fullDiagonalPx: diag)
+        let radii = plan.radii(diagonalPx: diag)
+        XCTAssertEqual(layer.backgroundRadiusPx, radii.background, accuracy: 1e-9)
+        XCTAssertGreaterThan(layer.backgroundRadiusPx, 1)
+        XCTAssertEqual(layer.subjectRadiusPx, 0, accuracy: 1e-9)
+    }
+
+    private func pointLight() -> CIImage {
+        CIImage(color: .white).cropped(to: CGRect(x: 199, y: 199, width: 3, height: 3))
+            .composited(over: CIImage(color: .black).cropped(to: ext))
+    }
+
+    /// (x, y) 주변 3×3 최댓값
+    private func peak(_ px: [Float], _ x: Int, _ y: Int) -> Float {
+        var m: Float = 0
+        for j in (y - 1)...(y + 1) { for i in (x - 1)...(x + 1) { m = max(m, at(px, i, j)) } }
+        return m
+    }
+
+    func testStarFourPointsStreaksAlongDiagonals() throws {
+        var r = try neutralRecipe()
+        r.starLineAngles = LensFilter.star4.lineAnglesDegrees
+        r.starLengthPx = 40
+        let out = red(FilterPipeline.applyStar(pointLight(), r, extent: ext, workScale: 1, steps: 4))
+        let diagonal = min(peak(out, 220, 220), peak(out, 180, 220), peak(out, 220, 180), peak(out, 180, 180))
+        let axis = max(peak(out, 220, 200), peak(out, 180, 200), peak(out, 200, 220), peak(out, 200, 180))
+        XCTAssertGreaterThan(diagonal, 0.05)
+        XCTAssertGreaterThan(diagonal, axis * 3)
+    }
+
+    func testStarSixPointsHasVerticalButNoHorizontalStreak() throws {
+        var r = try neutralRecipe()
+        r.starLineAngles = LensFilter.star6.lineAnglesDegrees
+        r.starLengthPx = 40
+        let out = red(FilterPipeline.applyStar(pointLight(), r, extent: ext, workScale: 1, steps: 4))
+        let vertical = min(peak(out, 200, 220), peak(out, 200, 180))
+        let horizontal = max(peak(out, 220, 200), peak(out, 180, 200))
+        XCTAssertGreaterThan(vertical, 0.05)
+        XCTAssertGreaterThan(vertical, horizontal * 3)
+    }
+
+    func testStarLeavesSceneWithoutHighlightsAlone() throws {
+        var r = try neutralRecipe()
+        r.starLineAngles = LensFilter.star8.lineAnglesDegrees
+        r.starLengthPx = 40
+        let gray = CIImage(color: CIColor(red: 0.4, green: 0.4, blue: 0.4)).cropped(to: ext)
+        let a = red(gray), b = red(FilterPipeline.applyStar(gray, r, extent: ext, workScale: 1, steps: 4))
+        XCTAssertEqual(at(b, 200, 200), at(a, 200, 200), accuracy: 0.002)
+        XCTAssertEqual(at(b, 20, 20), at(a, 20, 20), accuracy: 0.002)
+    }
+}
+
 /// 시뮬레이터 카메라 → 처리 → 앱 앨범 저장 → 재실행 복구까지
 final class EndToEndTests: XCTestCase {
     func testSimulatedCaptureCommitsAndSurvivesRelaunch() throws {

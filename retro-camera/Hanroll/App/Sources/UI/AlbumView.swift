@@ -203,17 +203,32 @@ struct PhotoDetailView: View {
 
     private func metadata(_ rec: PhotoRecord) -> some View {
         let s = rec.snapshot
-        let rows: [(String, String)] = [
+        var rows: [(String, String)] = [
             ("촬영", rec.createdAt.formatted(date: .abbreviated, time: .shortened)),
             // 필름 룩으로 합친 뒤의 사진은 바디 단계가 필름과 같은 id를 쓴다. 예전 사진은 그대로 셋 다 보여 준다.
             s.body.id == s.film.id
                 ? ("렌즈 · 필름", "\(s.lens.name) · \(s.film.name)")
                 : ("카메라 · 렌즈 · 필름", "\(s.body.name) · \(s.lens.name) · \(s.film.name)"),
+        ]
+        if let ref = s.lens.reference { rows.append(("참고 렌즈", ref)) }
+        if let ref = s.film.reference { rows.append(("참고 필름", ref)) }
+        rows += [
             ("비율 · 크기", "\(s.aspect.rawValue) · \(rec.pixelWidth)×\(rec.pixelHeight)"),
             ("노출 모드", s.mode.label),
             ("센서 ISO · 셔터", "\(formatISO(s.sensorISO)) · \(ExposureMath.shutterLabel(s.shutter))"),
             ("노출 보정", formatEV(s.bias) + " EV"),
-            ("가상 조리개", formatF(s.virtualAperture) + " (렌더링 근사)"),
+            ("가상 조리개", formatF(s.virtualAperture) + " (실제 조리개 아님)"),
+        ]
+        if let d = s.depthOfField {
+            rows.append(("심도", DepthOfField.describe(d)))
+        }
+        if let filter = s.lensFilter, filter != .none {
+            rows.append(("렌즈 필터", filter.label))
+        }
+        if let k = s.sceneKelvin, let balance = s.film.balanceKelvin, (s.film.castStrength ?? 0) > 0 {
+            rows.append(("광원", "약 \(Int((k / 100).rounded()) * 100)K (필름 \(Int(balance))K)"))
+        }
+        rows += [
             ("렌더링 노출", formatEV(s.renderEV) + " EV"),
             ("화각", "\(Int(s.effectiveFocalLength.rounded()))mm · \(s.zoomKind)"),
             ("카메라", s.frontCamera ? "전면" : "후면"),

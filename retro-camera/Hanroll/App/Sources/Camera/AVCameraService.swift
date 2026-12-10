@@ -315,11 +315,26 @@ final class AVCameraService: NSObject, CameraService {
         timer.setEventHandler { [weak self] in
             guard let self, let d = self.device else { return }
             let reading = MeterReading(duration: d.exposureDuration.seconds, iso: Double(d.iso),
-                                       targetOffset: Double(d.exposureTargetOffset))
+                                       targetOffset: Double(d.exposureTargetOffset),
+                                       lensPosition: Double(d.lensPosition),
+                                       whiteBalanceKelvin: Self.sceneKelvin(d))
             self.emit(.meter(reading))
         }
         timer.resume()
         meterTimer = timer
+    }
+
+    /// 자동 화이트밸런스가 맞춘 이득값으로 장면 광원 색온도를 추정한다(필름 색온도 재현용).
+    private static func sceneKelvin(_ d: AVCaptureDevice) -> Double? {
+        let g = d.deviceWhiteBalanceGains
+        let maxGain = d.maxWhiteBalanceGain
+        guard maxGain >= 1, g.redGain.isFinite, g.greenGain.isFinite, g.blueGain.isFinite else { return nil }
+        // 범위 밖 이득값을 넘기면 예외가 나므로 1…최대로 맞춘다.
+        func clamp(_ v: Float) -> Float { min(max(v, 1), maxGain) }
+        let safe = AVCaptureDevice.WhiteBalanceGains(redGain: clamp(g.redGain), greenGain: clamp(g.greenGain),
+                                                     blueGain: clamp(g.blueGain))
+        let k = Double(d.temperatureAndTintValues(for: safe).temperature)
+        return k.isFinite && k > 1000 && k < 20000 ? k : nil
     }
 
     // MARK: 초점

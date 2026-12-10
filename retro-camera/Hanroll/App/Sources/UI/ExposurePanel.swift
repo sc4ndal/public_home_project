@@ -183,93 +183,97 @@ struct ExposurePanel: View {
         .accessibilityLabel(up ? "한 칸 올리기" : "한 칸 내리기")
     }
 
-    /// 화면에 보이는 가장 작은 단위만큼 바꾼다(ISO 1, 셔터 1/N의 N 1 또는 0.1초, EV 0.1, f 0.1).
+    /// 한 칸(1/3스톱)씩 바꾼다. 수동 초점은 1%씩.
     private func nudgeValue(up: Bool) {
-        let caps = model.capabilities.exposure
+        let d = up ? 1 : -1
         switch model.exposureTab {
         case .shutter:
+            guard let stops = shutterStops else { return }
             let t = model.currentShutter ?? 1.0 / 60
-            model.setShutter(ExposureDial.nudgeShutter(t, faster: !up, caps: caps))
+            if let v = stops.step(from: t, by: d, scale: .shutter) { model.setShutter(v) }
         case .iso:
+            guard let stops = isoStops else { return }
             let i = model.currentISO ?? 100
-            model.setISO(ExposureDial.nudgeISO(i, up: up, caps: caps))
+            if let v = stops.step(from: i, by: d, scale: .iso) { model.setISO(v) }
         case .ev:
-            guard let r = evRange else { return }
-            let next = ((model.exposure.bias * 10).rounded() + (up ? 1 : -1)) / 10
+            // EV 칸은 위치 = 값이라 1/3씩 더한다
+            guard let r = evStops?.range else { return }
+            let next = ((model.exposure.bias * 3).rounded() + Double(d)) / 3
             model.setBias(min(max(next, r.lowerBound), r.upperBound))
         case .aperture:
-            let f = model.exposure.virtualAperture
-            let step = f >= 10 ? 1.0 : 0.1
-            let next = ((f / step).rounded() + (up ? 1 : -1)) * step
-            model.setVirtualAperture(min(max(next, model.lens.maxAperture), Self.maxVirtualF))
+            guard let stops = apertureStops,
+                  let v = stops.step(from: model.exposure.virtualAperture, by: d, scale: .aperture) else { return }
+            model.setVirtualAperture(v)
         case .focus:
             let p = model.manualFocusPosition ?? 0.5
-            model.setManualFocus(min(max(((p * 100).rounded() + (up ? 1 : -1)) / 100, 0), 1))
+            model.setManualFocus(min(max(((p * 100).rounded() + Double(d)) / 100, 0), 1))
         }
     }
 
     // MARK: 다이얼
 
-    static let maxVirtualF = 16.0
-    private static let iso100 = log2(100.0)
+    private var shutterStops: DialStops? { ExposureDial.shutterStops(model.capabilities.exposure) }
+    private var isoStops: DialStops? { ExposureDial.isoStops(model.capabilities.exposure) }
+    private var apertureStops: DialStops? { ExposureDial.apertureStops(maxF: model.lens.maxAperture, minF: model.lens.minF) }
 
-    private var evRange: ClosedRange<Double>? {
+    private var evStops: DialStops? {
         let caps = model.capabilities.exposure
         guard model.plan.biasEnabled, caps.biasRangeValid else { return nil }
-        let lo = max(-3, caps.minBias), hi = min(3, caps.maxBias)
-        return hi > lo ? lo...hi : nil
+        return ExposureDial.evStops(lo: max(-3, caps.minBias), hi: min(3, caps.maxBias))
     }
 
     private var rulerEnabled: Bool {
         switch model.exposureTab {
-        case .shutter, .iso: return model.manualExposureSupported
-        case .ev: return evRange != nil
-        case .aperture: return true
+        case .shutter, .iso: return model.manualExposureSupported && (model.exposureTab == .shutter ? shutterStops : isoStops) != nil
+        case .ev: return evStops != nil
+        case .aperture: return (apertureStops?.stops.count ?? 0) > 1
         case .focus: return model.capabilities.focus.manualLensPosition
         }
     }
 
     @ViewBuilder private var ruler: some View {
-        let caps = model.capabilities.exposure
         switch model.exposureTab {
         case .shutter:
-            // 위치 = log2(초). 정수 위치가 1/1000·1/500… 같은 표준 셔터
+            // 위치 = 1/3스톱 칸 번호 ÷ 3. 큰 눈금은 1/1000·1/500·1/250·1/125·1/60·1/30…
+            let stops = shutterStops
             DialRuler(title: "셔터", valueText: tabValue(.shutter),
-                      position: log2(max(model.currentShutter ?? 1.0 / 60, 1e-6)),
-                      range: ExposureDial.shutterStopRange(caps),
-                      majorLabel: Self.shutterTickLabel,
+                      position: StopScale.shutter.position(of: model.currentShutter ?? 1.0 / 60),
+                      range: stops?.range,
+                      majorLabel: { Self.majorLabel(.shutter, $0, ExposureMath.shutterLabel) },
                       dimmed: model.shutterIsAuto, enabled: rulerEnabled) { x in
-                model.setShutter(ExposureDial.shutter(fromStops: x, caps: caps))
+                if let v = stops?.nearest(toPosition: x)?.value { model.setShutter(v) }
             }
             .id(ExposureTab.shutter)
         case .iso:
-            // 위치 = log2(ISO/100). 정수 위치가 50·100·200·400…
+            let stops = isoStops
             DialRuler(title: "ISO", valueText: tabValue(.iso),
-                      position: log2(max(model.currentISO ?? 100, 1)) - Self.iso100,
-                      range: ExposureDial.isoStopRange(caps).map { ($0.lowerBound - Self.iso100)...($0.upperBound - Self.iso100) },
-                      majorLabel: { "\(Int((100 * pow(2, $0)).rounded()))" },
+                      position: StopScale.iso.position(of: model.currentISO ?? 100),
+                      range: stops?.range,
+                      majorLabel: { Self.majorLabel(.iso, $0) { "\(Int($0))" } },
                       dimmed: model.isoIsAuto, enabled: rulerEnabled) { x in
-                model.setISO(ExposureDial.iso(fromStops: x + Self.iso100, caps: caps))
+                if let v = stops?.nearest(toPosition: x)?.value { model.setISO(v) }
             }
             .id(ExposureTab.iso)
         case .ev:
+            let stops = evStops
             DialRuler(title: "노출 보정", valueText: tabValue(.ev) + " EV",
-                      position: model.exposure.bias, range: evRange,
+                      position: model.exposure.bias, range: stops?.range,
                       majorLabel: { v in v == 0 ? "0" : (v > 0 ? "+\(Int(v))" : "\(Int(v))") },
                       enabled: rulerEnabled) { x in
-                model.setBias((x * 10).rounded() / 10)
+                if let v = stops?.nearest(toPosition: x)?.value { model.setBias(v) }
             }
             .id(ExposureTab.ev)
         case .aperture:
-            // 위치 = 2·log2(f). 정수 위치가 1.4·2·2.8·4…
-            let lo = 2 * log2(model.lens.maxAperture), hi = 2 * log2(Self.maxVirtualF)
+            // 위치 = 1/3스톱 칸 번호 ÷ 3. 큰 눈금은 1.4·2·2.8·4·5.6·8·11·16. 표준값이 아닌 최대 개방(f/1.7)은 따로 칸을 둔다.
+            let stops = apertureStops
             DialRuler(title: "가상 조리개", valueText: formatF(model.exposure.virtualAperture),
-                      position: 2 * log2(max(model.exposure.virtualAperture, 0.5)),
-                      range: lo < hi ? lo...hi : nil,
-                      majorLabel: Self.apertureTickLabel, tint: Theme.simulated) { x in
-                let f = pow(2, x / 2)
-                let step = f >= 10 ? 1.0 : 0.1
-                model.setVirtualAperture(min(max((f / step).rounded() * step, model.lens.maxAperture), Self.maxVirtualF))
+                      position: StopScale.aperture.position(of: max(model.exposure.virtualAperture, 0.5)),
+                      range: (stops?.stops.count ?? 0) > 1 ? stops?.range : nil,
+                      majorLabel: { Self.majorLabel(.aperture, $0) { formatF($0).replacingOccurrences(of: "f", with: "") } },
+                      tint: Theme.simulated,
+                      extraTicks: (stops?.stops ?? []).filter(\.isExtra).map { ($0.position, formatF($0.value).replacingOccurrences(of: "f", with: "")) },
+                      enabled: rulerEnabled) { x in
+                if let v = stops?.nearest(toPosition: x)?.value { model.setVirtualAperture(v) }
             }
             .id(ExposureTab.aperture)
         case .focus:
@@ -284,17 +288,11 @@ struct ExposurePanel: View {
         }
     }
 
-    private static func shutterTickLabel(_ k: Double) -> String? {
-        let i = Int(k.rounded())
-        if i >= 0 { return "\(1 << min(i, 5))\"" }
-        let nominal = [2, 4, 8, 15, 30, 60, 125, 250, 500, 1000, 2000, 4000, 8000, 16000, 32000]
-        let idx = -i - 1
-        return idx < nominal.count ? "1/\(nominal[idx])" : nil
-    }
-
-    private static func apertureTickLabel(_ k: Double) -> String? {
-        let nominal: [Int: String] = [1: "1.4", 2: "2", 3: "2.8", 4: "4", 5: "5.6", 6: "8", 7: "11", 8: "16"]
-        return nominal[Int(k.rounded())]
+    /// 큰 눈금(정수 위치 k = 칸 번호 3k)의 글자
+    private static func majorLabel(_ scale: StopScale, _ position: Double, _ text: (Double) -> String) -> String? {
+        let i = Int((position * Double(StopScale.stepsPerStop)).rounded())
+        guard i >= 0, i < scale.values.count else { return nil }
+        return text(scale.values[i])
     }
 
     // MARK: 설명 한 줄
@@ -311,12 +309,22 @@ struct ExposurePanel: View {
             return model.shutterIsAuto ? "ISO 고정 · 셔터가 밝기를 맞춰요" : "셔터·ISO 고정(수동) · 밝기는 위 노출계를 보세요"
         case .ev:
             if model.plan.mode == .manual { return "셔터·ISO를 모두 고정하면 노출 보정은 쓰지 않아요" }
-            if evRange == nil { return "이 카메라는 노출 보정을 지원하지 않아요" }
+            if evStops == nil { return "이 카메라는 노출 보정을 지원하지 않아요" }
             return "노출 보정 · 오른쪽이 밝게, 왼쪽이 어둡게"
         case .aperture:
-            return model.plan.mode == .manual
-                ? "가상 조리개 · 흐림·비네팅 근사, 수동에서는 밝기에도 반영(실제 조리개 아님)"
-                : "가상 조리개 · 흐림·비네팅 근사(실제 조리개는 그대로예요)"
+            if model.lens.fixedAperture {
+                return "\(model.lens.name)는 조리개가 \(formatF(model.lens.maxAperture))로 고정돼 있어요 · 거의 모든 곳이 선명해요"
+            }
+            let manualNote = model.plan.mode == .manual ? " · 수동에서는 밝기에도 반영" : ""
+            if let p = model.depthPlan {
+                let distance = p.subjectDistance < 10 ? String(format: "%.1fm", p.subjectDistance) : "멀리"
+                let blur = String(format: "%.1f%%", max(p.backgroundBlur, p.subjectBlur) * 100)
+                return "피사체 약 \(distance) · 흐림 지름 \(blur)(화면 대각선 대비)\(manualNote)"
+            }
+            if !model.depthEffectPossible {
+                return "이 조리개에서는 배경이 거의 흐려지지 않아요 · 감광·글로만 바뀌어요\(manualNote)"
+            }
+            return "사람·사물을 찾으면 배경을 흐려요 · 조이면 감광·글로가 줄어요\(manualNote)"
         case .focus:
             guard model.capabilities.focus.manualLensPosition else { return "이 카메라는 수동 초점을 지원하지 않아요" }
             if model.manualFocusPosition == nil { return "자동 초점 · 화면을 탭해 초점을 맞춰요. 다이얼을 끌면 수동 초점" }

@@ -49,8 +49,15 @@ struct PresetPanel: View {
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.75))
                         .multilineTextAlignment(.center)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.85)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    if let reference = currentReference {
+                        Text("참고: \(reference)")
+                            .font(.caption2)
+                            .foregroundStyle(Theme.chrome.opacity(0.7))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
@@ -102,6 +109,8 @@ struct PresetPanel: View {
     private var isFavorite: Bool { model.favorites.contains(currentID) }
     private var currentName: String { kind == .lens ? model.lens.name : model.look.name }
     private var currentSummary: String { kind == .lens ? model.lens.summary : model.look.summary }
+    /// 값을 가져온 실제 렌즈·필름
+    private var currentReference: String? { kind == .lens ? model.lens.reference : model.look.reference }
 
     private var positionText: String {
         guard let i = ids.firstIndex(of: currentID) else { return "" }
@@ -127,7 +136,11 @@ struct PresetPanel: View {
         switch kind {
         case .lens:
             let l = model.lens
-            var items = [("초점거리", "\(Int(l.focalLength))mm"), ("최대", formatF(l.maxAperture))]
+            let aperture = l.fixedAperture
+                ? formatF(l.maxAperture) + " 고정"
+                : formatF(l.maxAperture) + "–" + String(format: "%g", l.minF)
+            var items = [("초점거리", "\(Int(l.focalLength))mm"), ("조리개", aperture)]
+            if let v = l.vignetteEV { items.append(("감광", String(format: "%.1fEV", v))) }
             if let z = model.zoomPlan {
                 items.append(("구현", z.kind == .optical ? "광학" : "디지털 크롭"))
                 if z.clamped { items.append(("실제", "\(Int(z.effectiveFocalLength.rounded()))mm")) }
@@ -135,10 +148,12 @@ struct PresetPanel: View {
             return items
         default:
             let f = model.look
+            let grain = f.printGrainIndex.map { "PGI \(Int($0))" } ?? f.rmsGranularity.map { "RMS \(Int($0))" } ?? "추정"
+            let light = f.balanceKelvin.map { "\(Int($0))K" } ?? "–"
             return [("ISO", "\(Int(f.iso))"),
-                    ("대비", String(format: "%.2f", f.contrast)),
-                    ("색온도", String(format: "%+.0fK", f.temperatureShift)),
-                    ("입자", String(format: "%.0f%%", f.grainIntensity * 100))]
+                    ("입자", grain),
+                    ("광원", light),
+                    ("대비", String(format: "%.2f", f.contrast))]
         }
     }
 }

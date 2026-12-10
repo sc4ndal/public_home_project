@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// 가로로 끄는 눈금 다이얼. 가운데 바늘은 고정되고 눈금이 손가락을 따라 움직인다.
-/// 값은 스톱 같은 연속 단위(`position`)로 다루고, 끈 거리만큼 연속으로 바뀐다(단계에 걸리지 않음).
+/// 위치는 스톱 단위(`position`)이고, 끈 거리를 그대로 `onChange`에 넘긴다. 값을 눈금(1/3스톱)에 맞춰 멈추게 하는 것은
+/// 부르는 쪽이 한다(`DialStops.nearest`). 그래서 바늘은 항상 눈금 위에 선다.
 /// 오른쪽이 큰 값이다. 손가락을 왼쪽으로 끌면 값이 커진다.
 struct DialRuler: View {
     /// 손쉬운 사용 이름
@@ -15,6 +16,8 @@ struct DialRuler: View {
     var minorStep: Double = 1.0 / 3
     var majorStep: Double = 1
     var majorLabel: (Double) -> String? = { _ in nil }
+    /// 표준 눈금 사이에 따로 두는 칸(예: 렌즈 최대 개방 f/1.7)의 위치와 글자
+    var extraTicks: [(position: Double, label: String)] = []
     var tint: Color = Theme.readout
     /// 자동 상태처럼 흐리게 보여 주기(끌면 수동이 된다)
     var dimmed = false
@@ -122,6 +125,18 @@ struct DialRuler: View {
                          at: CGPoint(x: x, y: baseY - h - 8))
             }
             k += 1
+        }
+
+        for extra in extraTicks where extra.position >= lo - 1e-9 && extra.position <= hi + 1e-9 {
+            let x = mid + CGFloat(extra.position - position) * ppu
+            var p = Path()
+            p.move(to: CGPoint(x: x, y: baseY - 14))
+            p.addLine(to: CGPoint(x: x, y: baseY))
+            ctx.stroke(p, with: .color(tint.opacity(0.9 * alpha)), lineWidth: 1.2)
+            ctx.draw(Text(extra.label)
+                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                        .foregroundColor(tint.opacity(0.9 * alpha)),
+                     at: CGPoint(x: x, y: baseY - 14 - 8))
         }
     }
 }

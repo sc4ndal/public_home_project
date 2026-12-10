@@ -30,48 +30,60 @@ final class AppModelSelectionTests: XCTestCase {
                  catalog: try Catalog.bundled(), defaults: defaults)
     }
 
-    func testDefaultsPickWideBackLensAndSelfiePortraitFrontLens() throws {
+    func testDefaultsPickFirstLensForBothCameras() throws {
         let model = try makeModel()
-        XCTAssertEqual(model.backLensID, "lens_w28")
-        XCTAssertEqual(model.frontLensID, "lens_sp32")
-        XCTAssertEqual(model.lens.id, "lens_w28")
-        XCTAssertEqual(model.availableLenses.map(\.id), ["lens_w28", "lens_s35", "lens_n50", "lens_p85"])
+        XCTAssertEqual(model.backLensID, "lens_gr28")
+        XCTAssertEqual(model.frontLensID, "lens_gr28")
+        XCTAssertEqual(model.lens.id, "lens_gr28")
+        XCTAssertEqual(model.availableLenses.map(\.id),
+                       ["lens_gr28", "lens_xa35", "lens_ql40", "lens_fd50", "lens_h58", "lens_j85", "lens_fs30"])
         XCTAssertEqual(model.exposure.virtualAperture, model.lens.maxAperture, accuracy: 1e-9)
+        XCTAssertEqual(model.lensFilter, .none)
+        XCTAssertFalse(model.gridEnabled)
     }
 
-    func testOldFilmSelectionCarriesOverAsLook() throws {
+    func testOldFilmSelectionCarriesOverAsNewLook() throws {
         defaults.set("film_noeul", forKey: "sel.film")
         let model = try makeModel()
-        XCTAssertEqual(model.lookID, "film_noeul")
-        XCTAssertEqual(model.film.id, "film_noeul")
-        XCTAssertEqual(model.body.id, "film_noeul")
+        XCTAssertEqual(model.lookID, "film_gold200")
+        XCTAssertEqual(model.film.id, "film_gold200")
+        XCTAssertEqual(model.body.id, "film_gold200")
     }
 
-    func testFrontOnlyLensSavedForBackFallsBack() throws {
-        defaults.set("lens_sp32", forKey: "sel.lens")
-        defaults.set("lens_p85", forKey: "sel.lens.front")
+    func testOldLensAndFavoriteIDsMoveToNewPresets() throws {
+        defaults.set("lens_n50", forKey: "sel.lens")
+        defaults.set("lens_sp32", forKey: "sel.lens.front")
+        defaults.set(["lens_p85", "film_gyeoul", "film_bw400"], forKey: "favorites")
         let model = try makeModel()
-        XCTAssertEqual(model.backLensID, "lens_w28")
-        XCTAssertEqual(model.frontLensID, "lens_sp32")
+        XCTAssertEqual(model.backLensID, "lens_fd50")
+        XCTAssertEqual(model.frontLensID, "lens_xa35")
+        XCTAssertEqual(model.favorites, ["lens_j85", "film_slide50", "film_bw400"])
+    }
+
+    func testBackOnlyLensSavedForFrontFallsBack() throws {
+        defaults.set("lens_j85", forKey: "sel.lens.front")
+        let model = try makeModel()
+        XCTAssertEqual(model.frontLensID, "lens_gr28")
     }
 
     func testSelectLensOpensApertureAndIgnoresLensForOtherCamera() throws {
         let model = try makeModel()
-        model.selectLens("lens_n50")
-        XCTAssertEqual(model.lens.id, "lens_n50")
+        model.selectLens("lens_fd50")
+        XCTAssertEqual(model.lens.id, "lens_fd50")
         XCTAssertEqual(model.exposure.virtualAperture, 1.4, accuracy: 1e-9)
-        XCTAssertEqual(defaults.string(forKey: "sel.lens"), "lens_n50")
+        XCTAssertEqual(defaults.string(forKey: "sel.lens"), "lens_fd50")
 
-        model.selectLens("lens_sp32")   // 전면 전용이라 후면에서는 고를 수 없다
-        XCTAssertEqual(model.lens.id, "lens_n50")
+        model.selectLens("lens_nope")   // 목록에 없는 렌즈는 무시한다
+        XCTAssertEqual(model.lens.id, "lens_fd50")
     }
 
     func testCycleStaysWithinCameraLensesAndLooks() throws {
         let model = try makeModel()
         model.cycle(.lens, by: -1)
-        XCTAssertEqual(model.lens.id, "lens_p85")
+        XCTAssertEqual(model.lens.id, "lens_fs30")
+        XCTAssertEqual(model.exposure.virtualAperture, 10, accuracy: 1e-9)
         model.cycle(.lens, by: 1)
-        XCTAssertEqual(model.lens.id, "lens_w28")
+        XCTAssertEqual(model.lens.id, "lens_gr28")
 
         let looks = try Catalog.bundled().looks.map(\.id)
         model.cycle(.film, by: -1)
@@ -79,6 +91,17 @@ final class AppModelSelectionTests: XCTestCase {
         model.selectLook(looks[3])
         XCTAssertEqual(model.lookID, looks[3])
         XCTAssertEqual(defaults.string(forKey: "sel.look"), looks[3])
+    }
+
+    func testLensFilterAndGridArePersisted() throws {
+        let model = try makeModel()
+        model.cycleLensFilter()
+        XCTAssertEqual(model.lensFilter, .star4)
+        model.toggleGrid()
+        XCTAssertTrue(model.gridEnabled)
+        let again = try makeModel()
+        XCTAssertEqual(again.lensFilter, .star4)
+        XCTAssertTrue(again.gridEnabled)
     }
 
     func testManualExposureIsIgnoredWithoutDeviceSupport() throws {

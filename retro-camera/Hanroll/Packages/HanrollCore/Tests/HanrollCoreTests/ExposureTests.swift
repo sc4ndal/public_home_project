@@ -214,39 +214,6 @@ final class ExposureTests: XCTestCase {
             XCTAssertEqual(ExposureMode.from(shutterAuto: mode.shutterIsAuto, isoAuto: mode.isoIsAuto), mode)
         }
     }
-
-    // MARK: 다이얼
-
-    func testDialMapsStopsToFineDeviceValues() {
-        XCTAssertEqual(ExposureDial.iso(fromStops: log2(137.3), caps: caps), 137)
-        XCTAssertEqual(ExposureDial.iso(fromStops: 20, caps: caps), caps.maxISO)
-        XCTAssertEqual(ExposureDial.iso(fromStops: .nan, caps: caps), caps.minISO)
-        XCTAssertEqual(ExposureDial.shutter(fromStops: log2(1.0 / 250.4), caps: caps), 1.0 / 250, accuracy: 1e-12)
-        XCTAssertEqual(ExposureDial.shutter(fromStops: 5, caps: caps), caps.maxDuration)
-        XCTAssertEqual(ExposureDial.shutter(fromStops: -40, caps: caps), caps.minDuration)
-        var broken = caps; broken.minDuration = .nan
-        XCTAssertNil(ExposureDial.shutterStopRange(broken))
-        XCTAssertTrue(ExposureDial.shutter(fromStops: 0, caps: broken).isNaN)
-    }
-
-    func testNudgeStepsBySmallestDisplayedUnit() {
-        XCTAssertEqual(ExposureDial.nudgeISO(200, up: true, caps: caps), 201)
-        XCTAssertEqual(ExposureDial.nudgeISO(32, up: false, caps: caps), 32)
-        XCTAssertEqual(ExposureDial.nudgeISO(3072, up: true, caps: caps), 3072)
-        XCTAssertEqual(ExposureDial.nudgeShutter(1.0 / 125, faster: true, caps: caps), 1.0 / 126, accuracy: 1e-12)
-        XCTAssertEqual(ExposureDial.nudgeShutter(1.0 / 125, faster: false, caps: caps), 1.0 / 124, accuracy: 1e-12)
-        // 1/4초 ↔ 0.3초 경계에서 막히지 않는다
-        XCTAssertEqual(ExposureDial.nudgeShutter(0.25, faster: false, caps: caps), 0.3, accuracy: 1e-12)
-        XCTAssertEqual(ExposureDial.nudgeShutter(0.3, faster: true, caps: caps), 0.25, accuracy: 1e-12)
-        XCTAssertEqual(ExposureDial.nudgeShutter(0.3, faster: false, caps: caps), 0.4, accuracy: 1e-12)
-        XCTAssertEqual(ExposureDial.nudgeShutter(1.0, faster: false, caps: caps), 1.0) // 기기 최대
-        XCTAssertEqual(ExposureDial.nudgeShutter(1.0 / 16000, faster: true, caps: caps), 1.0 / 16000, accuracy: 1e-15)
-        // 왕복하면 제자리
-        var t = 1.0 / 60
-        for _ in 0..<5 { t = ExposureDial.nudgeShutter(t, faster: false, caps: caps) }
-        for _ in 0..<5 { t = ExposureDial.nudgeShutter(t, faster: true, caps: caps) }
-        XCTAssertEqual(t, 1.0 / 60, accuracy: 1e-12)
-    }
 }
 
 /// 가짜 기기 지원 매트릭스

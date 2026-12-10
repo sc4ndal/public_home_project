@@ -111,7 +111,8 @@ final class SimulatedCameraService: CameraService {
         let (d, i) = currentSensorValues()
         let offset: Double
         if case .auto = command { offset = 0 } else { offset = log2(d * i / SimulatedCameraService.sceneExposureProduct) }
-        emit(.meter(MeterReading(duration: d, iso: i, targetOffset: offset)))
+        // 시뮬레이터: 초점은 약 0.6m(최소 0.1m 기준 렌즈 위치 0.83), 광원은 맑은 날 5200K로 가정
+        emit(.meter(MeterReading(duration: d, iso: i, targetOffset: offset, lensPosition: 0.83, whiteBalanceKelvin: 5200)))
     }
 
     private func elapsed() -> Double { frozenTime ?? Date().timeIntervalSince(startTime) }

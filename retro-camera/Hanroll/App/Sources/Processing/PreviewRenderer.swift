@@ -13,10 +13,31 @@ struct PreviewState: Equatable {
     var renderEV: Double
     var previewSeed: UInt64
     var focusPeaking: Bool
+    var lensFilter: LensFilter = .none
+    /// 카메라가 잰 장면 광원 색온도(K)
+    var sceneKelvin: Double?
+    /// 가상 조리개 심도 입력. nil이면 피사체 분리를 하지 않는다.
+    var depth: PreviewDepthInputs?
+}
+
+/// 프리뷰 심도 계산에 쓰는 촬영 정보
+struct PreviewDepthInputs: Equatable {
+    var focal35: Double
+    var fNumber: Double
+    var lensPosition: Double?
+    var manualFocus: Bool
+    var minimumFocusMM: Double?
 }
 
 /// 프리뷰와 결과 사진이 같은 크롭 규칙을 쓰도록 크롭·축소를 한 곳에 모은다.
 enum PreviewComposer {
+    /// compose가 크롭한 영역을 목표 크기로 맞출 때 쓰는 배율
+    static func scale(frame: CGSize, aspect: AspectRatio, target: CGSize) -> CGFloat {
+        let crop = aspect.centeredCrop(in: Size2(Double(frame.width), Double(frame.height)))
+        guard crop.width > 0, crop.height > 0 else { return 1 }
+        return max(target.width / CGFloat(crop.width), target.height / CGFloat(crop.height))
+    }
+
     /// 프레임을 화면 비율로 중앙 크롭하고, 목표 크기를 채우도록(AspectFill) 축소한다. 결과 원점은 (0,0).
     static func compose(frame: CIImage, aspect: AspectRatio, target: CGSize) -> CIImage {
         let ext = frame.extent
@@ -42,7 +63,8 @@ enum PreviewComposer {
     /// 프리뷰 레시피: 결과와 같은 합성 규칙, 짧은 변만 프리뷰 픽셀 기준.
     static func recipe(_ s: PreviewState, shortSide: Double) -> FilterRecipe {
         FilterRecipe.compose(body: s.body, lens: s.lens, film: s.film, virtualAperture: s.virtualAperture,
-                             renderEV: s.renderEV, shortSidePx: shortSide, seed: s.previewSeed)
+                             renderEV: s.renderEV, shortSidePx: shortSide, seed: s.previewSeed,
+                             lensFilter: s.lensFilter, sceneKelvin: s.sceneKelvin)
     }
 }
 
@@ -59,6 +81,16 @@ final class PreviewRenderer: NSObject, MTKViewDelegate {
     private(set) var lastFrameSize: CGSize = .zero
     var onFrameSizeChange: ((CGSize) -> Void)?
     var onFPS: ((Double) -> Void)?
+    /// 프리뷰 심도 계획이 바뀔 때(메인 스레드)
+    var onDepthPlan: ((DepthOfField.Plan?) -> Void)?
+
+    // 피사체 분리: 0.3초마다 작은 화면으로 다시 찾는다. 아래 값은 메인 스레드(draw)에서만 다룬다.
+    private let analysisQueue = DispatchQueue(label: "hanroll.subject", qos: .utility)
+    private var analysisInFlight = false
+    private var lastAnalysis = Date.distantPast
+    private var subject: SubjectAnalysis?
+    private var subjectSize: CGSize = .zero
+    private var lastPlan: DepthOfField.Plan?
 
     private var frameCount = 0
     private var fpsWindowStart = Date()
@@ -122,7 +154,10 @@ final class PreviewRenderer: NSObject, MTKViewDelegate {
         let target = view.drawableSize
         var image = PreviewComposer.compose(frame: frame, aspect: s.aspect, target: target)
         let recipe = PreviewComposer.recipe(s, shortSide: Double(min(target.width, target.height)))
-        image = FilterPipeline.apply(image, recipe: recipe, quality: .preview(reduced: reducedQuality))
+        let fullDiagonal = Double(hypot(frame.extent.width, frame.extent.height)
+                                  * PreviewComposer.scale(frame: frame.extent.size, aspect: s.aspect, target: target))
+        let depth = depthLayer(for: image, state: s, fullDiagonalPx: fullDiagonal)
+        image = FilterPipeline.apply(image, recipe: recipe, depth: depth, quality: .preview(reduced: reducedQuality))
         if s.focusPeaking { image = FilterPipeline.focusPeaking(image) }
 
         let destination = CIRenderDestination(width: Int(target.width), height: Int(target.height),
@@ -139,6 +174,52 @@ final class PreviewRenderer: NSObject, MTKViewDelegate {
         countFrame()
     }
 
+    /// 최근 피사체 분리 결과로 심도 입력을 만든다. 필요하면 다음 분리를 예약한다(메인 스레드).
+    private func depthLayer(for image: CIImage, state s: PreviewState, fullDiagonalPx: Double) -> DepthLayer? {
+        guard let inputs = s.depth, !reducedQuality else {
+            subject = nil
+            publish(nil)
+            return nil
+        }
+        if !analysisInFlight, Date().timeIntervalSince(lastAnalysis) >= 0.3 {
+            analysisInFlight = true
+            lastAnalysis = Date()
+            let source = image
+            analysisQueue.async { [weak self] in
+                let result = SubjectMasker.analyze(source, maxSide: 320)
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.subject = result
+                    self.subjectSize = source.extent.size
+                    self.analysisInFlight = false
+                }
+            }
+        }
+        guard var analysis = subject, subjectSize.width > 0, subjectSize.height > 0 else {
+            publish(nil)
+            return nil
+        }
+        let size = image.extent.size
+        if size != subjectSize {
+            // 화면 크기가 바뀌었으면(회전·비율 변경 직후) 마스크를 맞춰 늘린다.
+            let sx = size.width / subjectSize.width, sy = size.height / subjectSize.height
+            analysis.mask = analysis.mask.transformed(by: CGAffineTransform(scaleX: sx, y: sy))
+                .cropped(to: CGRect(origin: .zero, size: size))
+            analysis.faceWidthPx = analysis.faceWidthPx.map { $0 * Double(sx) }
+        }
+        let (layer, plan) = SubjectMasker.depthLayer(analysis, focal35: inputs.focal35, fNumber: inputs.fNumber,
+                                                     lensPosition: inputs.lensPosition, manualFocus: inputs.manualFocus,
+                                                     minimumFocusMM: inputs.minimumFocusMM, fullDiagonalPx: fullDiagonalPx)
+        publish(layer.isVisible ? plan : nil)
+        return layer.isVisible ? layer : nil
+    }
+
+    private func publish(_ plan: DepthOfField.Plan?) {
+        guard plan != lastPlan else { return }
+        lastPlan = plan
+        onDepthPlan?(plan)
+    }
+
     private func countFrame() {
         frameCount += 1
         let elapsed = Date().timeIntervalSince(fpsWindowStart)
@@ -147,7 +228,7 @@ final class PreviewRenderer: NSObject, MTKViewDelegate {
         frameCount = 0
         fpsWindowStart = Date()
         onFPS?(fps)
-        // 2초 연속 24fps 미만이면 무거운 효과(주변부 블러·할레이션)를 끈다. 프레임이 없어서 낮은 경우는 제외.
+        // 2초 연속 24fps 미만이면 무거운 효과(주변부 블러·할레이션·글로·심도)를 끈다. 프레임이 없어서 낮은 경우는 제외.
         if fps < 24, fps > 1 { slowSeconds += 1 } else { slowSeconds = 0 }
         if slowSeconds >= 2 { reducedQuality = true }
     }

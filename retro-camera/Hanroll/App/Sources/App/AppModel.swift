@@ -68,6 +68,12 @@ final class AppModel: ObservableObject {
     @Published var favorites: Set<String> { didSet { defaults.set(Array(favorites), forKey: Keys.favorites) } }
     @Published var savePhotosEnabled: Bool { didSet { defaults.set(savePhotosEnabled, forKey: Keys.savePhotos) } }
     @Published var manualFocusPosition: Double?
+    /// 렌즈 앞 필터(스타 4·6·8). 앱을 다시 켜도 유지한다.
+    @Published var lensFilter: LensFilter { didSet { defaults.set(lensFilter.rawValue, forKey: Keys.lensFilter); refreshPreview() } }
+    /// 뷰파인더 3×3 구도선(사진에는 들어가지 않음)
+    @Published var gridEnabled: Bool { didSet { defaults.set(gridEnabled, forKey: Keys.grid) } }
+    /// 프리뷰에서 지금 적용 중인 심도 계획(피사체를 못 찾았거나 흐림이 없으면 nil)
+    @Published private(set) var depthPlan: DepthOfField.Plan?
     @Published var openPanel: SelectorPanel?
     @Published var exposureTab: ExposureTab = .shutter
 
@@ -95,6 +101,7 @@ final class AppModel: ObservableObject {
         /// 바디와 필름을 따로 고르던 때의 필름 선택(룩 id와 같다)
         static let legacyFilm = "sel.film"
         static let favorites = "favorites", savePhotos = "savePhotos"
+        static let lensFilter = "sel.lensFilter", grid = "view.grid"
     }
 
     init(camera: CameraService, photos: PhotosSaving, store: AlbumStore?, catalog: Catalog, defaults: UserDefaults = .standard) {
@@ -103,16 +110,21 @@ final class AppModel: ObservableObject {
         self.store = store
         self.catalog = catalog
         self.defaults = defaults
+        // 0.2.x의 렌즈·룩 id는 실제 자료로 바꾼 새 id로 옮긴다.
         let savedLook = defaults.string(forKey: Keys.look) ?? defaults.string(forKey: Keys.legacyFilm)
-        lookID = savedLook.flatMap { catalog.look($0)?.id } ?? catalog.looks[0].id
+        lookID = savedLook.flatMap { catalog.resolveLook($0)?.id } ?? catalog.looks[0].id
         func savedLens(_ key: String, front: Bool) -> String {
-            if let id = defaults.string(forKey: key), let lens = catalog.lens(id), lens.fits(front: front) { return id }
+            if let id = defaults.string(forKey: key), let lens = catalog.resolveLens(id), lens.fits(front: front) { return lens.id }
             return (catalog.defaultLens(front: front) ?? catalog.lenses[0]).id
         }
         backLensID = savedLens(Keys.backLens, front: false)
         frontLensID = savedLens(Keys.frontLens, front: true)
         aspect = defaults.string(forKey: Keys.aspect).flatMap(AspectRatio.init(rawValue:)) ?? .threeTwo
-        favorites = Set(defaults.stringArray(forKey: Keys.favorites) ?? [])
+        favorites = Set((defaults.stringArray(forKey: Keys.favorites) ?? []).map { id in
+            catalog.resolveLens(id)?.id ?? catalog.resolveLook(id)?.id ?? id
+        })
+        lensFilter = defaults.string(forKey: Keys.lensFilter).flatMap(LensFilter.init(rawValue:)) ?? .none
+        gridEnabled = defaults.bool(forKey: Keys.grid)
         // 사진 앱 저장은 기본 켜짐(사용자 결정). 사용자가 끈 적이 있으면 그 값을 따른다.
         photosChoiceUnset = defaults.object(forKey: Keys.savePhotos) == nil
         savePhotosEnabled = (defaults.object(forKey: Keys.savePhotos) as? Bool) ?? true
@@ -125,6 +137,10 @@ final class AppModel: ObservableObject {
         camera.onFrame = { frame in renderer.enqueue(frame) }
         renderer.onFrameSizeChange = { [weak self] size in self?.frameSize = size }
         renderer.onFPS = { [weak self] fps in DispatchQueue.main.async { self?.observedFPS = fps } }
+        renderer.onDepthPlan = { [weak self] plan in
+            guard let self, self.depthPlan != plan else { return }
+            self.depthPlan = plan
+        }
         motion.onChange = { [weak self] o in self?.orientation = o }
         if store == nil {
             post(.error, "앱 앨범 저장소를 열지 못했어요. 촬영한 사진을 저장할 수 없어요.")
@@ -247,7 +263,11 @@ final class AppModel: ObservableObject {
     }
 
     private func recomputePlan(forceApply: Bool) {
-        let newPlan = ExposureMath.plan(settings: exposure, caps: capabilities.exposure, meter: meter,
+        // 다이얼 값은 관례 숫자(ISO 3200, 1/30초)이므로 기기 범위와의 작은 차이는 여기서 흡수한다(한계 경고를 띄우지 않음).
+        var settings = exposure
+        settings.shutter = ExposureDial.deviceShutter(settings.shutter, caps: capabilities.exposure)
+        settings.iso = ExposureDial.deviceISO(settings.iso, caps: capabilities.exposure)
+        let newPlan = ExposureMath.plan(settings: settings, caps: capabilities.exposure, meter: meter,
                                         focalLength35: effectiveFocalLength)
         if newPlan != plan { plan = newPlan }
         refreshPreview()
@@ -287,14 +307,16 @@ final class AppModel: ObservableObject {
     /// 기기가 센서 ISO·셔터 직접 조절(custom)을 지원하는지
     var manualExposureSupported: Bool { capabilities.exposure.customUsable }
 
-    /// 지금 실제로 쓰는 셔터(고정값 또는 자동 노출이 고른 값)
+    /// 지금 셔터. 고정이면 다이얼에서 고른 표준값(1/30 등), 자동이면 카메라가 고른 값.
     var currentShutter: Double? {
+        if !plan.mode.shutterIsAuto { return exposure.shutter }
         if case .custom(let d, _) = plan.device { return d }
         return meter?.duration
     }
 
-    /// 지금 실제로 쓰는 센서 ISO
+    /// 지금 센서 ISO. 고정이면 다이얼에서 고른 표준값, 자동이면 카메라가 고른 값.
     var currentISO: Double? {
+        if !plan.mode.isoIsAuto { return exposure.iso }
         if case .custom(_, let i) = plan.device { return i }
         return meter?.iso
     }
@@ -306,7 +328,7 @@ final class AppModel: ObservableObject {
     func setShutterAuto(_ auto: Bool) {
         guard auto || ensureManualSupported() else { return }
         var e = exposure
-        if !auto, let t = currentShutter, t.isFinite, t > 0 { e.shutter = ExposureDial.quantizedShutter(t) }
+        if !auto, let t = currentShutter, t.isFinite, t > 0 { e.shutter = ExposureDial.nearestShutter(t, caps: capabilities.exposure) }
         keepISOIfFixed(&e)
         e.mode = ExposureMode.from(shutterAuto: auto, isoAuto: plan.mode.isoIsAuto)
         exposure = e
@@ -317,7 +339,7 @@ final class AppModel: ObservableObject {
     func setISOAuto(_ auto: Bool) {
         guard auto || ensureManualSupported() else { return }
         var e = exposure
-        if !auto, let i = currentISO, i.isFinite, i > 0 { e.iso = i.rounded() }
+        if !auto, let i = currentISO, i.isFinite, i > 0 { e.iso = ExposureDial.nearestISO(i, caps: capabilities.exposure) }
         keepShutterIfFixed(&e)
         e.mode = ExposureMode.from(shutterAuto: plan.mode.shutterIsAuto, isoAuto: auto)
         exposure = e
@@ -356,11 +378,11 @@ final class AppModel: ObservableObject {
 
     /// 다른 쪽 값이 이미 고정돼 있으면 그 값을 그대로 둔다(예전 모드에서 남은 값이 섞이지 않게).
     private func keepISOIfFixed(_ e: inout ExposureSettings) {
-        if !plan.mode.isoIsAuto, case .custom(_, let i) = plan.device { e.iso = i }
+        if !plan.mode.isoIsAuto { e.iso = exposure.iso }
     }
 
     private func keepShutterIfFixed(_ e: inout ExposureSettings) {
-        if !plan.mode.shutterIsAuto, case .custom(let d, _) = plan.device { e.shutter = d }
+        if !plan.mode.shutterIsAuto { e.shutter = exposure.shutter }
     }
 
     private func ensureManualSupported() -> Bool {
@@ -443,7 +465,35 @@ final class AppModel: ObservableObject {
         renderer.update(PreviewState(body: body, lens: lens, film: film, aspect: aspect,
                                      virtualAperture: exposure.virtualAperture,
                                      renderEV: plan.renderEV, previewSeed: previewSeed,
-                                     focusPeaking: manualFocusPosition != nil))
+                                     focusPeaking: manualFocusPosition != nil,
+                                     lensFilter: lensFilter, sceneKelvin: meter?.whiteBalanceKelvin,
+                                     depth: depthInputs))
+    }
+
+    /// 가상 조리개 흐림이 보일 만한지(가까운 인물 0.5m 기준 배경 흐림이 대각선의 0.2% 이상). 아니면 피사체 분리를 하지 않는다.
+    var depthEffectPossible: Bool {
+        DepthOfField.plan(focal35: effectiveFocalLength, fNumber: exposure.virtualAperture, subjectDistance: 0.5,
+                          focusDistance: nil, subjectFromFace: true).backgroundBlur >= 0.002
+    }
+
+    private var depthInputs: PreviewDepthInputs? {
+        guard depthEffectPossible else { return nil }
+        return PreviewDepthInputs(focal35: effectiveFocalLength, fNumber: exposure.virtualAperture,
+                                  lensPosition: manualFocusPosition ?? meter?.lensPosition,
+                                  manualFocus: manualFocusPosition != nil,
+                                  minimumFocusMM: capabilities.focus.minimumFocusDistanceMM.map(Double.init))
+    }
+
+    /// 셔터 줄 버튼: 필터 없음 → 스타 4 → 6 → 8 → 없음
+    func cycleLensFilter() {
+        lensFilter = lensFilter.next
+        Haptics.tick()
+        SoundEffects.shared.play(.dial)
+    }
+
+    func toggleGrid() {
+        gridEnabled.toggle()
+        Haptics.tick()
     }
 
     // MARK: 초점
@@ -535,7 +585,12 @@ final class AppModel: ObservableObject {
             grainSeed: UInt64.random(in: 0...(UInt64(1) << 53)),
             approximateBlur: true,
             zoomKind: zoomPlan?.kind == .optical ? "광학" : "디지털 크롭",
-            effectiveFocalLength: effectiveFocalLength)
+            effectiveFocalLength: effectiveFocalLength,
+            lensFilter: lensFilter,
+            sceneKelvin: meter?.whiteBalanceKelvin,
+            lensPosition: manualFocusPosition ?? meter?.lensPosition,
+            manualFocus: manualFocusPosition != nil,
+            minimumFocusMM: capabilities.focus.minimumFocusDistanceMM.map(Double.init))
         let wantsPhotos = savePhotosEnabled
         var custom = false
         if case .custom = currentPlan.device { custom = true }
@@ -562,6 +617,8 @@ final class AppModel: ObservableObject {
             if let d = photo.actualDuration, d.isFinite, d > 0 { snap.shutter = d }
             do {
                 let processed = try PhotoProcessor.process(photo, snapshot: snap)
+                // 피사체를 분리해 실제로 흐렸으면 그 계획을 사진 정보에 남긴다(깊이 센서 없이 추정한 거리).
+                snap.depthOfField = processed.depthOfField
                 let record = try store.commit(imageData: processed.data, fileExtension: processed.fileExtension,
                                               createdAt: Date(), pixelWidth: processed.width, pixelHeight: processed.height,
                                               snapshot: snap, requestPhotosSave: wantsPhotos)

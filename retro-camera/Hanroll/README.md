@@ -2,7 +2,7 @@
 
 36컷 롤 감성의 오리지널 레트로 필름 카메라 iOS 앱. 사양은 [`../ios카메라개발.md`](../ios카메라개발.md), 진행 상황은 [`PROGRESS.md`](PROGRESS.md)에 있습니다.
 
-> **현재 상태**: GitHub Actions(macOS 러너)에서 시뮬레이터 빌드와 앱 테스트가 통과했습니다. 실기기에서는 아직 실행해 보지 않았습니다.
+> **현재 상태**: GitHub Actions(macOS 러너)에서 시뮬레이터 빌드와 앱 테스트가 통과했고, 사용자가 아이폰(16 Pro)에 설치해 쓰며 보고한 문제를 고치고 있습니다(`PROGRESS.md`).
 >
 > **Mac이 없다면**: [`docs/INSTALL.md`](docs/INSTALL.md) — GitHub Actions로 빌드하고 무료 Apple ID로 아이폰에 설치하는 방법.
 
@@ -44,13 +44,14 @@ Hanroll/
 │   └── Sources/
 │       ├── App/         앱 진입점, AppModel(상태·흐름)
 │       ├── Camera/      CameraService 프로토콜, AVFoundation 구현, 시뮬레이터 가짜 카메라, 방향 추정
-│       ├── Processing/  Core Image 필터(톤→렌즈→필름), MTKView 프리뷰, 사진 처리·인코딩
+│       ├── Processing/  Core Image 필터(톤→렌즈→필름), Vision 피사체 분리(심도), MTKView 프리뷰, 사진 처리·인코딩
 │       ├── Photos/      사진 앱 add-only 저장
 │       ├── Support/     햅틱·효과음
 │       └── UI/          SwiftUI 화면
 ├── AppTests/            앱 통합 테스트(XCTest)
 ├── Packages/HanrollCore 플랫폼 독립 로직 + 단위 테스트, 프리셋 카탈로그 JSON
-├── Presets.md           프리셋 범위·카탈로그·합성 규칙
+├── Presets.md           프리셋 범위·카탈로그·참고 자료·합성 규칙
+├── tools/make_catalog.py 카탈로그 JSON과 Presets.md 표를 함께 만드는 스크립트
 ├── docs/DESIGN.md       설계 결정, 관찰된 사실 vs 구현 가정
 └── project.yml          XcodeGen 정의
 ```
