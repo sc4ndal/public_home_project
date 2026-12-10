@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>public_home_project</title>
+  <meta name="description" content="sc4ndal/public_home_project 저장소에서 공개하는 작업 모음: 로또 6/45 번호 연구소, 한롤 필름 카메라 앱">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231b1a18'/%3E%3Ccircle cx='16' cy='16' r='8' fill='none' stroke='%23c7c7c2' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='3.5' fill='%23f29e33'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&amp;display=swap">
+  <style>
+    /* Hallmark · custom · genre: quiet index · job: choose (pick a project) · signature: each card carries a small piece of its project (the balls, the camera readout) · hero: title and two cards on one screen · nav: none · footer: source link · v1 */
+    :root {
+      color-scheme: light dark;
+      --paper: oklch(98.4% 0.005 85);
+      --card: oklch(99.6% 0.005 85);
+      --ink: oklch(22% 0.01 70);
+      --muted: oklch(46% 0.012 70);
+      --rule: oklch(88% 0.012 80);
+      --rule-strong: oklch(74% 0.02 80);
+      --focus: oklch(46% 0.18 262);
+      --link: oklch(45% 0.13 55);
+      --body: oklch(18% 0.004 285);
+      --chrome: oklch(82% 0.006 110);
+      --film: oklch(76% 0.15 65);
+      --readout: oklch(89% 0.1 90);
+      --ball-0: oklch(84% 0.17 86);
+      --ball-1: oklch(78% 0.11 225);
+      --ball-2: oklch(72% 0.15 22);
+      --ball-3: oklch(74% 0.008 275);
+      --ball-4: oklch(83% 0.17 125);
+      --ball-ink: oklch(23% 0.03 275);
+      --ball-shade: oklch(25% 0.03 275 / 0.16);
+      --lotto-tint: oklch(96% 0.02 355);
+      --lotto-plus: oklch(47% 0.025 275);
+      --band-ink: oklch(95% 0.005 85);
+      --radius: 14px;
+      --font: "IBM Plex Sans KR", system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --paper: oklch(17% 0.006 70);
+        --card: oklch(21% 0.006 70);
+        --ink: oklch(94% 0.008 80);
+        --muted: oklch(74% 0.012 80);
+        --rule: oklch(32% 0.01 70);
+        --rule-strong: oklch(48% 0.014 70);
+        --focus: oklch(78% 0.12 262);
+        --link: oklch(80% 0.12 65);
+      }
+    }
+    :root[data-theme="dark"] {
+      --paper: oklch(17% 0.006 70);
+      --card: oklch(21% 0.006 70);
+      --ink: oklch(94% 0.008 80);
+      --muted: oklch(74% 0.012 80);
+      --rule: oklch(32% 0.01 70);
+      --rule-strong: oklch(48% 0.014 70);
+      --focus: oklch(78% 0.12 262);
+      --link: oklch(80% 0.12 65);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { overflow-x: clip; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 400 1rem/1.65 var(--font);
+      word-break: keep-all;
+      overflow-wrap: anywhere;
+      -webkit-text-size-adjust: 100%;
+    }
+    a { color: var(--link); text-underline-offset: 0.2em; }
+    a:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
+
+    .wrap { max-width: 64rem; margin-inline: auto; padding-inline: max(1rem, 5vw); }
+
+    .hub {
+      min-height: calc(100svh - 8rem);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding-block: clamp(3rem, 8vh, 5rem);
+    }
+    .head { margin-bottom: clamp(2rem, 5vh, 3rem); }
+    h1 {
+      margin: 0;
+      font-size: clamp(2.25rem, 1.4rem + 3.6vw, 3.75rem);
+      line-height: 1.08;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      text-wrap: balance;
+    }
+    .lede { margin: 1rem 0 0; max-width: 40ch; color: var(--muted); font-size: 1.125rem; }
+
+    .projects {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 1.25rem;
+    }
+    @media (min-width: 48rem) { .projects { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+    .project {
+      position: relative;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      background: var(--card);
+      border: 1px solid var(--rule);
+      border-radius: var(--radius);
+      overflow: hidden;
+      transition: border-color 140ms ease-out, transform 140ms ease-out;
+    }
+    .project:hover { border-color: var(--rule-strong); transform: translateY(-2px); }
+    .project:active { transform: none; border-color: var(--ink); }
+    a:active { opacity: 0.8; }
+    .project:has(a.stretch:focus-visible) { outline: 2px solid var(--focus); outline-offset: 3px; }
+
+    .art { height: 9.5rem; display: grid; place-items: center; border-bottom: 1px solid var(--rule); }
+
+    .art-lotto { background: var(--lotto-tint); }
+    .balls { display: flex; gap: 0.5rem; align-items: center; }
+    .ball {
+      display: inline-grid;
+      place-items: center;
+      width: 2.75rem;
+      height: 2.75rem;
+      border-radius: 50%;
+      color: var(--ball-ink);
+      font-weight: 700;
+      font-size: 1.0625rem;
+      font-variant-numeric: tabular-nums;
+      box-shadow: inset 0 -0.2rem 0 var(--ball-shade);
+    }
+    .b0 { background: var(--ball-0); }
+    .b1 { background: var(--ball-1); }
+    .b2 { background: var(--ball-2); }
+    .b3 { background: var(--ball-3); }
+    .b4 { background: var(--ball-4); }
+    .plus { color: var(--lotto-plus); font-size: 1.25rem; }
+
+    .art-hanroll { background: var(--body); color: var(--band-ink); }
+    .camera { display: flex; align-items: center; gap: 1.25rem; }
+    .lens {
+      width: 4.25rem;
+      height: 4.25rem;
+      border-radius: 50%;
+      border: 4px solid var(--chrome);
+      display: grid;
+      place-items: center;
+    }
+    .lens::after { content: ""; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--film); }
+    .readout { display: grid; gap: 0.125rem; font-variant-numeric: tabular-nums; }
+    .readout b { color: var(--readout); font-size: 1.5rem; letter-spacing: 0.02em; }
+    .readout span { color: var(--chrome); font-size: 0.875rem; }
+
+    .body { padding: 1.5rem 1.5rem 0.5rem; }
+    .project h2 { margin: 0; font-size: 1.375rem; line-height: 1.3; font-weight: 700; }
+    .project h2 a { color: inherit; text-decoration: none; }
+    .stretch::after { content: ""; position: absolute; inset: 0; }
+    .project p { margin: 0.5rem 0 0; color: var(--muted); }
+    .meta {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 0.5rem 1rem;
+      padding: 1rem 1.5rem 1.5rem;
+      font-size: 0.875rem;
+      color: var(--muted);
+    }
+    .meta .go { color: var(--ink); font-weight: 600; }
+    .meta .source { position: relative; z-index: 1; }
+
+    .foot-inner {
+      border-top: 1px solid var(--rule);
+      padding-block: 2rem 3rem;
+      color: var(--muted);
+      font-size: 0.875rem;
+    }
+    .foot-inner p { margin: 0; }
+    .foot-inner p + p { margin-top: 0.5rem; }
+
+    @media (prefers-reduced-motion: reduce) {
+      .project { transition: none; }
+      .project:hover { transform: none; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <section class="hub wrap" aria-labelledby="hubTitle">
+      <div class="head">
+        <h1 id="hubTitle">만들어 본 것들</h1>
+        <p class="lede">공개 저장소 하나에 모아 둔 작업이에요. 들어가 보고 싶은 쪽을 고르세요.</p>
+      </div>
+
+    <ul class="projects">
+      <li class="project">
+        <div class="art art-lotto" aria-hidden="true">
+          <div class="balls"><span class="ball b0">3</span><span class="ball b1">14</span><span class="ball b2">25</span><span class="ball b3">33</span><span class="plus">+</span><span class="ball b4">42</span></div>
+        </div>
+        <div class="body">
+          <h2><a class="stretch" href="lotto/">로또 6/45 번호 연구소</a></h2>
+          <p>동행복권 역대 당첨번호 통계로 다음 회차 번호 6개와 보너스 번호를 골라 봐요. 방법 6가지를 지난 100회에 직접 시험한 성적표도 있어요.</p>
+        </div>
+        <div class="meta">
+          <span>웹사이트 · 매주 토요일 밤 새 회차 반영</span>
+          <span class="go" aria-hidden="true">열기 →</span>
+        </div>
+      </li>
+
+      <li class="project">
+        <div class="art art-hanroll" aria-hidden="true">
+          <div class="camera"><span class="lens"></span><span class="readout"><b>01/36</b><span>봄날 100 · 스냅 35</span></span></div>
+        </div>
+        <div class="body">
+          <h2><a class="stretch" href="hanroll/">한롤</a></h2>
+          <p>한 롤에 36컷. 바디, 렌즈, 필름을 골라 찍는 레트로 필름 카메라 아이폰 앱이에요. 앱 소개와 아이폰에 직접 설치하는 방법을 정리했어요.</p>
+        </div>
+        <div class="meta">
+          <span>아이폰 앱 · 테스트 버전</span>
+          <span class="go" aria-hidden="true">소개와 설치 →</span>
+        </div>
+      </li>
+    </ul>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <div class="foot-inner">
+      <p>소스 코드: <a href="https://github.com/sc4ndal/public_home_project">sc4ndal/public_home_project</a></p>
+      <p>각 사이트는 저장소의 폴더 하나씩이고, GitHub Actions가 한 번에 모아 GitHub Pages로 배포해요.</p>
+    </div>
+  </footer>
+</body>
+</html>

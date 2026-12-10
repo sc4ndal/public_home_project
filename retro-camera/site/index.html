@@ -1,0 +1,566 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>한롤 · 레트로 필름 카메라</title>
+  <meta name="description" content="한 롤에 36컷. 바디, 렌즈, 필름을 골라 찍는 레트로 필름 카메라 아이폰 앱 한롤의 소개와 설치 안내">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23121213'/%3E%3Ccircle cx='16' cy='16' r='8' fill='none' stroke='%23c7c7c2' stroke-width='3'/%3E%3Ccircle cx='16' cy='16' r='3.5' fill='%23f29e33'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&amp;display=swap">
+  <style>
+    /* Hallmark · custom · genre: everyday how-to · job: learn then install · signature: the instruction leaflet in a film camera box, numbered panels each with a line drawing · hero: app intro on the camera-body band with the phone drawing · nav: back to the project list · footer: source and notes · v1 */
+    :root {
+      color-scheme: light dark;
+      --bg: #fbfaf7;
+      --ink: #1b1a18;
+      --mute: #5d5a54;
+      --line: #d9d5cc;
+      --card: #ffffff;
+      --acc: #f29e33;
+      --acc2: #a85808;
+      --body: #121213;
+      --panel: #1f1f20;
+      --chrome: #c7c7c2;
+      --read: #fadb8c;
+      --band-ink: #f3f1ec;
+      --band-mute: #c9c4ba;
+      --band-faint: #b9b4aa;
+      --band-rule: #5a5a5e;
+      --acc-ink: #1a1206;
+      --acc-hover: #f6b25a;
+      --ok: #2e9b57;
+      --warn: #b3261e;
+      --focus: #2a5bd7;
+      --font: "IBM Plex Sans KR", system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #141413; --ink: #efece6; --mute: #a9a59c; --line: #3a3835; --card: #1e1d1b;
+        --acc2: #f6b25a; --warn: #ff7a6e; --focus: #8fb0ff;
+      }
+    }
+    :root[data-theme="dark"] {
+      --bg: #141413; --ink: #efece6; --mute: #a9a59c; --line: #3a3835; --card: #1e1d1b;
+      --acc2: #f6b25a; --warn: #ff7a6e; --focus: #8fb0ff;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body { overflow-x: clip; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 400 1rem/1.65 var(--font);
+      word-break: keep-all;
+      overflow-wrap: anywhere;
+      -webkit-text-size-adjust: 100%;
+    }
+    a { color: var(--acc2); text-underline-offset: 0.2em; }
+    a:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
+    .top a { color: var(--read); }
+    .top a:focus-visible { outline-color: var(--read); }
+
+    .band {
+      padding-block: clamp(2.5rem, 6vw, 5rem);
+      padding-left: max(5vw, 1rem, env(safe-area-inset-left, 0px));
+      padding-right: max(5vw, 1rem, env(safe-area-inset-right, 0px));
+    }
+    .wrap { max-width: 68rem; margin: 0 auto; }
+
+    /* ---------- 첫 화면: 카메라 몸체 색 띠 ---------- */
+    .top { background: var(--body); color: var(--band-ink); padding-top: calc(env(safe-area-inset-top, 0px) + 1.5rem); padding-bottom: clamp(2.5rem, 5vw, 3.5rem); }
+    .crumbs { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.5rem 1.5rem; font-size: 0.9375rem; margin-bottom: clamp(1.5rem, 4vw, 2.5rem); }
+    .intro { display: grid; gap: clamp(2rem, 5vw, 4rem); align-items: center; }
+    @media (min-width: 56rem) { .intro { grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr); } }
+    h1 { font-size: clamp(2.75rem, 1.6rem + 5vw, 4.5rem); line-height: 1.02; letter-spacing: -0.03em; margin: 0 0 1rem; font-weight: 700; }
+    .lede { color: var(--band-mute); max-width: 36ch; margin: 0; font-size: 1.1875rem; }
+    .status { margin: 1.5rem 0 0; max-width: 46ch; color: var(--band-faint); font-size: 0.9375rem; }
+    .cta { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 1.75rem; }
+    .btn {
+      display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0.625rem 1.375rem;
+      border-radius: 999px; font-weight: 700; text-decoration: none;
+    }
+    .top .btn-primary { background: var(--acc); color: var(--acc-ink); }
+    .top .btn-primary:hover { background: var(--acc-hover); }
+    .top .btn-primary:active { background: var(--read); }
+    .top .btn-quiet { border: 1px solid var(--band-rule); color: var(--band-ink); }
+    .top .btn-quiet:hover { border-color: var(--chrome); }
+    .top .btn-quiet:active { background: var(--panel); }
+    a:active { opacity: 0.8; }
+    .phone-pic { display: block; width: 100%; max-width: 17rem; height: auto; margin-inline: auto; }
+    .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 0.625rem; margin-top: clamp(2rem, 4vw, 2.5rem); }
+    .facts div { background: var(--panel); border-radius: 10px; padding: 0.75rem 0.875rem; }
+    .facts b { display: block; color: var(--read); font-size: 1.25rem; }
+    .facts span { color: var(--band-faint); font-size: 0.875rem; }
+
+    /* ---------- 공통 ---------- */
+    h2 { font-size: clamp(1.75rem, 1rem + 2.8vw, 3.25rem); line-height: 1.15; letter-spacing: -0.01em; margin: 0 0 0.375rem; font-weight: 700; text-wrap: balance; }
+    h3 { font-size: 1.125rem; margin: 0 0 0.5rem; font-weight: 700; }
+    .sec-sub { color: var(--mute); margin: 0 0 1.75rem; max-width: 60ch; }
+    code { background: color-mix(in srgb, var(--acc) 16%, transparent); padding: 0 0.25rem; border-radius: 4px; font-size: 0.92em; }
+
+    /* ---------- 고르는 세 가지 ---------- */
+    .kit { display: grid; gap: 2rem; }
+    @media (min-width: 56rem) { .kit { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr); gap: 2.5rem; } }
+    .kit-col h3 { display: flex; align-items: baseline; gap: 0.5rem; padding-bottom: 0.5rem; border-bottom: 2px solid var(--ink); }
+    .kit-col h3 small { color: var(--mute); font-weight: 400; font-size: 0.875rem; }
+    .kit-list { list-style: none; margin: 0; padding: 0; }
+    .kit-list li { padding-block: 0.625rem; border-bottom: 1px solid var(--line); }
+    .kit-list b { display: block; }
+    .kit-list span { color: var(--mute); font-size: 0.9375rem; }
+    .films { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 0.625rem; }
+    .films li { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 0.75rem 0.875rem; }
+    .films .iso { display: inline-block; min-width: 3.25rem; padding: 0 0.375rem; border-radius: 4px; background: var(--body); color: var(--read); font-size: 0.8125rem; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+    .films b { display: block; margin-top: 0.375rem; }
+    .films span { color: var(--mute); font-size: 0.875rem; }
+    .order { margin: 1.75rem 0 0; color: var(--mute); font-size: 0.9375rem; max-width: 60ch; }
+
+    /* ---------- 찍을 때 ---------- */
+    .shoot { background: color-mix(in srgb, var(--acc) 7%, var(--bg)); }
+    .features { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem 2.5rem; }
+    @media (min-width: 48rem) { .features { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    @media (min-width: 72rem) { .features { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    .features li { padding: 1rem 0; border-top: 1px solid var(--line); }
+    .features b { display: block; margin-bottom: 0.25rem; }
+    .features span { color: var(--mute); font-size: 0.9375rem; }
+
+    /* ---------- 설치 ---------- */
+    .flow { display: block; width: 100%; height: auto; max-height: 21rem; margin-bottom: 1.5rem; }
+    .flow-wrap { background: var(--body); border-radius: 14px; padding: 1rem; margin-bottom: 1rem; }
+    .step { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 23.75rem); gap: clamp(1rem, 3vw, 2.5rem); align-items: center; padding-block: 1.375rem; border-top: 1px solid var(--line); }
+    .num { display: inline-flex; align-items: center; justify-content: center; width: 2.125rem; height: 2.125rem; border-radius: 50%; background: var(--acc); color: var(--acc-ink); font-weight: 700; margin-right: 0.625rem; flex: none; }
+    .step-head { display: flex; align-items: center; margin-bottom: 0.5rem; }
+    .step-head h3 { margin: 0; font-size: 1.25rem; }
+    .step p, .step li { margin: 0 0 0.375rem; }
+    .step ol, .step ul { padding-left: 1.2em; margin: 0.375rem 0; }
+    .where { font-size: 0.875rem; color: var(--mute); }
+    .pic { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 0.625rem; }
+    .pic svg { display: block; width: 100%; height: auto; }
+    svg text { font-family: var(--font); }
+    .note { border: 1px solid var(--line); border-radius: 10px; padding: 0.75rem 1rem; color: var(--mute); font-size: 0.9375rem; }
+    .refresh { background: color-mix(in srgb, var(--acc) 9%, var(--bg)); }
+    .refresh .step { border-top: 0; }
+    .trouble { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0.75rem; }
+    .trouble div { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 0.875rem; }
+    .trouble b { display: block; margin-bottom: 0.25rem; }
+
+    .foot { color: var(--mute); font-size: 0.875rem; border-top: 1px solid var(--line); }
+    .foot p { margin: 0; max-width: 70ch; }
+    .foot p + p { margin-top: 0.5rem; }
+
+    @media (max-width: 44rem) { .step { grid-template-columns: minmax(0, 1fr); } .pic { max-width: 26rem; } }
+    @media (prefers-reduced-motion: no-preference) { .pulse { animation: pulse 2.4s ease-in-out infinite; } @keyframes pulse { 50% { opacity: 0.35; } } }
+  </style>
+</head>
+<body>
+  <header class="band top">
+    <div class="wrap">
+      <nav class="crumbs" aria-label="사이트">
+        <a href="../">← 만들어 본 것들</a>
+        <a href="https://github.com/sc4ndal/public_home_project/tree/HEAD/retro-camera">소스 코드</a>
+      </nav>
+      <div class="intro">
+        <div>
+          <h1>한롤</h1>
+          <p class="lede">한 롤에 36컷. 바디, 렌즈, 필름을 골라 찍는 레트로 필름 카메라 아이폰 앱이에요.</p>
+          <div class="cta">
+            <a class="btn btn-primary" href="#install">설치 방법 보기</a>
+            <a class="btn btn-quiet" href="#kit">필름과 렌즈 보기</a>
+          </div>
+          <p class="status">App Store에는 없어요. GitHub에서 빌드한 테스트 버전을 내 Apple ID로 직접 설치해요. 시뮬레이터 테스트는 통과했고, 실제 아이폰에서의 검증은 아직이에요.</p>
+        </div>
+        <svg class="phone-pic" viewBox="0 0 260 470" role="img" aria-label="한롤 카메라 화면 그림: 위에 남은 컷 수, 가운데 뷰파인더, 아래에 바디·렌즈·필름 선택 줄과 셔터">
+          <rect x="4" y="4" width="252" height="462" rx="44" fill="#0d0d0e" stroke="#5a5a5e" stroke-width="2"/>
+          <rect x="16" y="16" width="228" height="438" rx="34" fill="#18181a"/>
+          <rect x="94" y="26" width="72" height="20" rx="10" fill="#0d0d0e"/>
+          <text x="34" y="78" font-size="16" fill="#fadb8c" font-weight="700">01/36</text>
+          <text x="226" y="78" font-size="13" fill="#c7c7c2" text-anchor="end">자동 · ISO 100</text>
+          <rect x="30" y="92" width="200" height="232" rx="6" fill="#2a2620"/>
+          <path d="M30 278 l46 -40 l38 28 l34 -22 l82 50 v30 h-200z" fill="#4a3f30"/>
+          <circle cx="188" cy="136" r="16" fill="#f29e33" opacity="0.9"/>
+          <rect x="30" y="92" width="200" height="232" rx="6" fill="none" stroke="#c7c7c2" stroke-opacity="0.25"/>
+          <g stroke="#fadb8c" stroke-width="2" fill="none"><path d="M112 192 h-10 v10 M148 192 h10 v10 M112 228 h-10 v-10 M148 228 h10 v-10"/></g>
+          <g font-size="11" text-anchor="middle">
+            <rect x="30" y="340" width="62" height="30" rx="6" fill="#1f1f20"/><text x="61" y="359" fill="#f3f1ec">온도 R1</text>
+            <rect x="99" y="340" width="62" height="30" rx="6" fill="#1f1f20"/><text x="130" y="359" fill="#f3f1ec">스냅 35</text>
+            <rect x="168" y="340" width="62" height="30" rx="6" fill="#1f1f20" stroke="#f29e33"/><text x="199" y="359" fill="#fadb8c">봄날 100</text>
+          </g>
+          <circle cx="130" cy="410" r="26" fill="#c7c7c2"/><circle cx="130" cy="410" r="20" fill="#f3f1ec"/>
+          <rect x="42" y="396" width="28" height="28" rx="6" fill="#3a3a3e"/>
+          <text x="206" y="415" font-size="16" fill="#c7c7c2" text-anchor="middle">±</text>
+        </svg>
+      </div>
+      <div class="facts">
+        <div><b>36컷 롤</b><span>남은 컷을 세며 찍고, 앨범에 롤 단위로 모여요</span></div>
+        <div><b>96가지 조합</b><span>바디 3, 렌즈 4, 필름 8을 골라 섞어요</span></div>
+        <div><b>위치 정보 삭제</b><span>저장 전에 사진의 GPS 정보를 지워요</span></div>
+        <div><b>iOS 16.4 이상</b><span>무료 Apple ID로 설치해요</span></div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="band" id="kit" aria-labelledby="kitTitle">
+      <div class="wrap">
+        <h2 id="kitTitle">바디, 렌즈, 필름을 골라요</h2>
+        <p class="sec-sub">필름 카메라처럼 세 가지를 따로 고르고, 바디 → 렌즈 → 필름 순서로 겹쳐서 사진 색과 질감을 만들어요. 이름은 모두 이 앱을 위해 새로 지었어요.</p>
+        <div class="kit">
+          <div class="kit-col">
+            <h3>바디 <small>색온도와 대비</small></h3>
+            <ul class="kit-list">
+              <li><b>온도 R1</b><span>살짝 따뜻하고 부드러운 기본 바디</span></li>
+              <li><b>서래 S2</b><span>차갑고 또렷한 도시형 바디</span></li>
+              <li><b>하늘 C3</b><span>밝고 바랜 듯한 소프트 바디</span></li>
+            </ul>
+          </div>
+          <div class="kit-col">
+            <h3>렌즈 <small>화각과 주변부</small></h3>
+            <ul class="kit-list">
+              <li><b>광각 28</b><span>넓게 담는 거리 사진용</span></li>
+              <li><b>스냅 35</b><span>가볍게 들고 다니는 일상 렌즈</span></li>
+              <li><b>표준 50</b><span>눈으로 보는 것과 비슷한 화각</span></li>
+              <li><b>인물 85</b><span>배경을 부드럽게 흐리는 인물 렌즈</span></li>
+            </ul>
+          </div>
+          <div class="kit-col">
+            <h3>필름 <small>톤과 입자</small></h3>
+            <ul class="films">
+              <li><span class="iso">ISO 100</span><b>봄날 100</b><span>파스텔 톤의 따뜻한 데이라이트 필름</span></li>
+              <li><span class="iso">ISO 800</span><b>푸른밤 800</b><span>차가운 텅스텐 느낌의 밤 필름</span></li>
+              <li><span class="iso">ISO 400</span><b>은빛 400</b><span>진한 대비의 흑백 필름</span></li>
+              <li><span class="iso">ISO 200</span><b>노을 200</b><span>금빛 하이라이트의 저녁 필름</span></li>
+              <li><span class="iso">ISO 160</span><b>숲 160</b><span>초록이 깊은 차분한 필름</span></li>
+              <li><span class="iso">ISO 50</span><b>겨울 50</b><span>고운 입자의 맑고 차가운 필름</span></li>
+              <li><span class="iso">ISO 400</span><b>바다 400</b><span>청록 암부의 시원한 필름</span></li>
+              <li><span class="iso">ISO 1600</span><b>야경 1600</b><span>거친 입자와 번짐이 강한 고감도 필름</span></li>
+            </ul>
+          </div>
+        </div>
+        <p class="order">필름 ISO는 사진의 느낌(입자 크기와 세기)을 정하는 값이고, 카메라 센서 감도와는 따로예요. 렌즈의 배경 흐림은 깊이 정보를 쓰지 않고 주변부를 흐리게 해서 흉내 낸 근사치예요.</p>
+      </div>
+    </section>
+
+    <section class="band shoot" aria-labelledby="shootTitle">
+      <div class="wrap">
+        <h2 id="shootTitle">찍을 때</h2>
+        <p class="sec-sub">필름 카메라처럼 노출을 직접 만질 수도 있고, 자동으로 두고 셔터만 눌러도 돼요.</p>
+        <ul class="features">
+          <li><b>노출 모드 네 가지</b><span>자동, 조리개 우선, 셔터 우선, 수동. 아이폰에는 조리개가 없어서 조리개 값은 밝기와 주변 흐림으로 흉내 내요.</span></li>
+          <li><b>노출계와 손떨림 경고</b><span>지금 설정이 밝은지 어두운지 눈금으로 보여 주고, 셔터가 너무 느리면 알려 줘요.</span></li>
+          <li><b>터치 초점과 수동 초점</b><span>화면을 눌러 초점과 노출 기준을 잡거나, 고급 설정에서 직접 맞춰요.</span></li>
+          <li><b>롤 단위 앨범</b><span>찍은 사진은 앱 안 앨범에 36컷 롤별로 모여요. 사진마다 쓴 바디, 렌즈, 필름이 남아요.</span></li>
+          <li><b>사진 앱에도 저장</b><span>기본으로 켜져 있어요. 노출 패널 맨 아래에서 끌 수 있고, 권한은 첫 저장 때만 물어봐요.</span></li>
+          <li><b>위치 정보는 남기지 않아요</b><span>저장하기 전에 사진의 GPS 정보를 지우고, 저장 직전에 한 번 더 확인해요.</span></li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="band" id="install" aria-labelledby="installTitle">
+      <div class="wrap">
+        <h2 id="installTitle">아이폰에 설치하기</h2>
+        <p class="sec-sub">Windows PC의 Sideloadly로 처음 한 번 설치하고, 그다음부터는 PC에 떠 있는 데몬이 와이파이로 7일마다 알아서 다시 서명해요. 무료 Apple ID만 있으면 돼요. 처음 설정은 20분쯤 걸려요.</p>
+
+        <div class="flow-wrap">
+          <svg class="flow" viewBox="0 0 900 330" role="img" aria-label="PC와 아이폰을 처음 한 번 USB로 연결해 설치하고, 이후에는 같은 와이파이에서 데몬이 자동으로 갱신하는 흐름">
+            <defs><linearGradient id="scr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2a2c"/><stop offset="1" stop-color="#18181a"/></linearGradient></defs>
+            <g transform="translate(40,40)">
+              <rect x="0" y="0" width="300" height="190" rx="12" fill="#2b2b2e" stroke="#4a4a4e"/>
+              <rect x="14" y="14" width="272" height="150" rx="6" fill="url(#scr)"/>
+              <rect x="30" y="30" width="150" height="104" rx="6" fill="#ece9e2"/>
+              <rect x="30" y="30" width="150" height="18" rx="6" fill="#d6d2c8"/>
+              <text x="40" y="44" font-size="12" fill="#333">Sideloadly</text>
+              <rect x="44" y="60" width="40" height="52" rx="6" fill="#fff" stroke="#999" stroke-dasharray="4 3"/>
+              <text x="51" y="91" font-size="11" fill="#666">.ipa</text>
+              <rect x="100" y="104" width="64" height="20" rx="4" fill="#f29e33"/>
+              <text x="113" y="118" font-size="12" fill="#1a1206" font-weight="700">Start</text>
+              <rect x="210" y="142" width="62" height="16" rx="3" fill="#3a3a3e"/>
+              <circle cx="224" cy="150" r="5" fill="#f29e33" class="pulse"/>
+              <text x="234" y="154" font-size="10" fill="#ddd">데몬</text>
+              <rect x="110" y="190" width="80" height="14" fill="#2b2b2e"/>
+              <rect x="80" y="204" width="140" height="8" rx="4" fill="#3a3a3e"/>
+              <text x="150" y="246" text-anchor="middle" font-size="16" fill="#f3f1ec" font-weight="700">Windows PC</text>
+              <text x="150" y="268" text-anchor="middle" font-size="14" fill="#b9b4aa">iTunes, Sideloadly, 데몬</text>
+            </g>
+            <g transform="translate(680,20)">
+              <rect x="0" y="0" width="140" height="270" rx="26" fill="#0d0d0e" stroke="#5a5a5e" stroke-width="2"/>
+              <rect x="10" y="12" width="120" height="246" rx="18" fill="#1c1c1e"/>
+              <rect x="50" y="20" width="40" height="10" rx="5" fill="#0d0d0e"/>
+              <rect x="44" y="96" width="52" height="52" rx="12" fill="#121213" stroke="#c7c7c2"/>
+              <circle cx="70" cy="122" r="15" fill="none" stroke="#c7c7c2" stroke-width="3"/>
+              <circle cx="70" cy="122" r="7" fill="#f29e33"/>
+              <text x="70" y="168" text-anchor="middle" font-size="13" fill="#f3f1ec">한롤</text>
+              <text x="70" y="300" text-anchor="middle" font-size="16" fill="#f3f1ec" font-weight="700">아이폰</text>
+            </g>
+            <path d="M340 150 C 470 150, 560 200, 690 200" fill="none" stroke="#c7c7c2" stroke-width="5" stroke-linecap="round"/>
+            <rect x="470" y="160" width="160" height="30" rx="15" fill="#121213" stroke="#c7c7c2"/>
+            <text x="550" y="181" text-anchor="middle" font-size="14" fill="#f3f1ec">① 처음 한 번 USB</text>
+            <path d="M350 90 C 470 20, 580 20, 690 80" fill="none" stroke="#f29e33" stroke-width="4" stroke-dasharray="2 12" stroke-linecap="round"/>
+            <g fill="none" stroke="#f29e33" stroke-width="4" stroke-linecap="round"><path d="M505 60 a28 28 0 0 1 40 0"/><path d="M495 48 a42 42 0 0 1 60 0"/></g>
+            <circle cx="525" cy="74" r="5" fill="#f29e33"/>
+            <text x="525" y="104" text-anchor="middle" font-size="14" fill="#fadb8c">② 이후 같은 와이파이에서 자동 갱신</text>
+          </svg>
+        </div>
+        <p class="note">준비물: Windows 10 이상 PC, 데이터 전송이 되는 USB 케이블, Apple ID(비밀번호를 외부 프로그램에 넣으니 보조 계정을 권해요), 아이폰. 무료 Apple ID로 직접 설치하는 앱은 기기당 3개까지라 한롤이 1칸을 써요.</p>
+
+        <div class="step">
+          <div>
+            <div class="step-head"><span class="num" aria-hidden="true">1</span><h3>한롤 설치 파일 받기 (PC)</h3></div>
+            <ol>
+              <li><a href="https://github.com/sc4ndal/public_home_project/actions/workflows/hanroll-ios.yml">GitHub의 Hanroll iOS 빌드 목록</a>에서 초록 체크가 붙은 가장 위 실행을 열어요.</li>
+              <li>맨 아래 <b>Artifacts</b>의 <code>Hanroll-builds</code>를 받아요. GitHub 로그인이 필요해요.</li>
+              <li>압축을 풀면 나오는 <code>Hanroll-unsigned.ipa</code>를 바탕화면에 둬요.</li>
+            </ol>
+            <p class="where">빌드 결과는 14일 동안 보관돼요.</p>
+          </div>
+          <div class="pic"><svg viewBox="0 0 360 220" role="img" aria-label="GitHub 실행 화면 아래 Artifacts에서 Hanroll-builds를 받는 그림">
+            <rect x="0" y="0" width="360" height="220" rx="8" fill="var(--bg)"/>
+            <rect x="0" y="0" width="360" height="26" rx="8" fill="var(--line)"/>
+            <circle cx="14" cy="13" r="4" fill="#e66"/><circle cx="28" cy="13" r="4" fill="#eb4"/><circle cx="42" cy="13" r="4" fill="#5b5"/>
+            <circle cx="26" cy="50" r="9" fill="var(--ok)"/><path d="M21 50l4 4 7-8" stroke="#fff" stroke-width="2.5" fill="none"/>
+            <text x="44" y="55" font-size="14" fill="var(--ink)" font-weight="600">Hanroll iOS · build</text>
+            <rect x="16" y="72" width="328" height="8" rx="4" fill="var(--line)"/><rect x="16" y="88" width="240" height="8" rx="4" fill="var(--line)"/>
+            <text x="16" y="124" font-size="14" fill="var(--ink)" font-weight="700">Artifacts</text>
+            <rect x="16" y="134" width="328" height="44" rx="8" fill="var(--card)" stroke="var(--acc)" stroke-width="2"/>
+            <path d="M36 146v14m-6-6l6 6 6-6M28 166h16" stroke="var(--acc2)" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+            <text x="56" y="161" font-size="14" fill="var(--ink)">Hanroll-builds</text>
+            <text x="180" y="206" text-anchor="middle" font-size="13" fill="var(--mute)">압축 풀기 → Hanroll-unsigned.ipa</text>
+          </svg></div>
+        </div>
+
+        <div class="step">
+          <div>
+            <div class="step-head"><span class="num" aria-hidden="true">2</span><h3>iTunes·iCloud 설치 (PC)</h3></div>
+            <p><b>Apple 웹사이트판</b>을 설치해요. Microsoft Store에서 받은 iTunes·iCloud가 있으면 먼저 지워요. Store판으로는 Sideloadly가 아이폰을 못 찾아요.</p>
+            <p class="where">다운로드 링크는 <a href="https://sideloadly.io/">sideloadly.io</a> 첫 화면의 Windows 안내에 모여 있어요.</p>
+          </div>
+          <div class="pic"><svg viewBox="0 0 360 170" role="img" aria-label="Microsoft Store판은 지우고 Apple 웹사이트판을 설치">
+            <g transform="translate(20,24)"><rect width="140" height="110" rx="10" fill="var(--card)" stroke="var(--line)"/>
+              <text x="70" y="34" text-anchor="middle" font-size="14" fill="var(--mute)">Microsoft Store판</text>
+              <rect x="40" y="48" width="60" height="40" rx="6" fill="var(--line)"/>
+              <path d="M30 40l80 60M110 40l-80 60" stroke="var(--warn)" stroke-width="4" stroke-linecap="round"/></g>
+            <path d="M172 80h22m-8-8l8 8-8 8" stroke="var(--mute)" stroke-width="3" fill="none"/>
+            <g transform="translate(200,24)"><rect width="140" height="110" rx="10" fill="var(--card)" stroke="var(--ok)" stroke-width="2"/>
+              <text x="70" y="34" text-anchor="middle" font-size="14" fill="var(--ink)" font-weight="600">Apple 웹사이트판</text>
+              <rect x="30" y="48" width="80" height="18" rx="4" fill="var(--line)"/><text x="70" y="61" text-anchor="middle" font-size="12" fill="var(--ink)">iTunes</text>
+              <rect x="30" y="72" width="80" height="18" rx="4" fill="var(--line)"/><text x="70" y="85" text-anchor="middle" font-size="12" fill="var(--ink)">iCloud</text>
+              <circle cx="122" cy="96" r="10" fill="var(--ok)"/><path d="M117 96l4 4 7-8" stroke="#fff" stroke-width="2.5" fill="none"/></g>
+            <text x="180" y="160" text-anchor="middle" font-size="13" fill="var(--mute)">설치 후 PC 재시동 권장</text>
+          </svg></div>
+        </div>
+
+        <div class="step">
+          <div>
+            <div class="step-head"><span class="num" aria-hidden="true">3</span><h3>아이폰 연결하고 신뢰하기</h3></div>
+            <ol>
+              <li><a href="https://sideloadly.io/">Sideloadly</a>를 설치해요.</li>
+              <li>USB로 아이폰을 연결하면 아이폰에 <b>“이 컴퓨터를 신뢰하겠습니까?”</b>가 떠요. <b>신뢰</b>를 누르고 암호를 넣어요.</li>
+              <li>iTunes를 한 번 열어 아이폰이 보이는지 확인해요.</li>
+            </ol>
+          </div>
+          <div class="pic"><svg viewBox="0 0 360 230" role="img" aria-label="아이폰에 이 컴퓨터를 신뢰하겠습니까 창이 뜨고 신뢰를 누르는 그림">
+            <rect x="105" y="6" width="150" height="218" rx="24" fill="#0d0d0e"/>
+            <rect x="113" y="16" width="134" height="198" rx="17" fill="#3a3a3c"/>
+            <rect x="125" y="70" width="110" height="98" rx="12" fill="#f2f2f4"/>
+            <text x="180" y="94" text-anchor="middle" font-size="12" fill="#111" font-weight="700">이 컴퓨터를</text>
+            <text x="180" y="110" text-anchor="middle" font-size="12" fill="#111" font-weight="700">신뢰하겠습니까?</text>
+            <line x1="125" y1="128" x2="235" y2="128" stroke="#ccc"/><line x1="180" y1="128" x2="180" y2="168" stroke="#ccc"/>
+            <text x="152" y="153" text-anchor="middle" font-size="12" fill="#2a6fdb">신뢰</text>
+            <text x="208" y="153" text-anchor="middle" font-size="12" fill="#2a6fdb">신뢰 안 함</text>
+            <circle cx="152" cy="148" r="17" fill="none" stroke="var(--acc)" stroke-width="3"/>
+            <path d="M20 196h70" stroke="var(--mute)" stroke-width="5" stroke-linecap="round"/><rect x="86" y="188" width="22" height="16" rx="3" fill="var(--mute)"/>
+            <text x="40" y="184" font-size="12" fill="var(--mute)">USB</text>
+          </svg></div>
+        </div>
+
+        <div class="step">
+          <div>
+            <div class="step-head"><span class="num" aria-hidden="true">4</span><h3>와이파이 동기화 켜기 (자동 갱신용)</h3></div>
+            <ol>
+              <li>iTunes 왼쪽 위의 <b>아이폰 아이콘</b>을 눌러요.</li>
+              <li><b>요약</b> → <b>옵션</b>에서 <b>“Wi-Fi를 통해 이 iPhone과 동기화”</b>를 체크해요.</li>
+              <li>오른쪽 아래 <b>적용</b>을 눌러요.</li>
+            </ol>
+            <p class="where">이걸 켜야 USB를 빼도 데몬이 와이파이로 아이폰을 찾아요.</p>
+          </div>
+          <div class="pic"><svg viewBox="0 0 360 210" role="img" aria-label="iTunes 요약 화면의 옵션에서 Wi-Fi 동기화 체크박스를 켜는 그림">
+            <rect x="0" y="0" width="360" height="210" rx="8" fill="var(--card)" stroke="var(--line)"/>
+            <rect x="0" y="0" width="360" height="30" rx="8" fill="var(--line)"/>
+            <rect x="14" y="7" width="16" height="16" rx="3" fill="none" stroke="var(--ink)" stroke-width="1.6"/><rect x="19" y="10" width="6" height="10" rx="1" fill="var(--ink)"/>
+            <circle cx="22" cy="15" r="14" fill="none" stroke="var(--acc)" stroke-width="2.5"/>
+            <rect x="0" y="30" width="90" height="180" fill="color-mix(in srgb,var(--line) 45%,transparent)"/>
+            <rect x="8" y="44" width="74" height="22" rx="4" fill="var(--acc)"/><text x="45" y="60" text-anchor="middle" font-size="12" fill="#1a1206" font-weight="700">요약</text>
+            <text x="106" y="56" font-size="14" fill="var(--ink)" font-weight="700">옵션</text>
+            <rect x="106" y="70" width="14" height="14" rx="3" fill="var(--card)" stroke="var(--mute)"/>
+            <text x="128" y="82" font-size="12" fill="var(--mute)">이 iPhone이 연결되면 자동 동기화</text>
+            <rect x="106" y="96" width="14" height="14" rx="3" fill="var(--acc)"/><path d="M109 103l3 3 6-6" stroke="#1a1206" stroke-width="2" fill="none"/>
+            <text x="128" y="108" font-size="12" fill="var(--ink)" font-weight="700">Wi-Fi를 통해 이 iPhone과 동기화</text>
+            <rect x="100" y="90" width="252" height="26" rx="6" fill="none" stroke="var(--acc)" stroke-width="2"/>
+            <rect x="270" y="172" width="74" height="26" rx="6" fill="var(--acc)"/><text x="307" y="190" text-anchor="middle" font-size="13" fill="#1a1206" font-weight="700">적용</text>
+          </svg></div>
+        </div>
+
+        <div class="step">
+          <div>
+            <div class="step-head"><span class="num" aria-hidden="true">5</span><h3>Sideloadly로 설치하기</h3></div>
+            <ol>
+              <li><b>iDevice</b>에서 내 아이폰을 골라요.</li>
+              <li><b>Apple account</b>에 Apple ID 이메일을 넣어요.</li>
+              <li><code>Hanroll-unsigned.ipa</code>를 왼쪽 IPA 칸에 끌어다 놓아요.</li>
+              <li><b>Advanced options</b>를 펼쳐 <b>자동 갱신</b>(automatic refresh)이 켜져 있는지 봐요. 기본으로 켜져 있어요.</li>
+              <li><b>Start</b>를 누르고 Apple ID 비밀번호와 2단계 인증 코드를 넣어요. “Done”이 뜨면 끝이에요.</li>
+            </ol>
+            <p class="where">그림은 설명용이에요. 버전에 따라 배치가 조금 다를 수 있어요.</p>
+          </div>
+          <div class="pic"><svg viewBox="0 0 360 240" role="img" aria-label="Sideloadly 창에서 기기와 Apple ID를 입력하고 ipa를 끌어다 놓은 뒤 Start를 누르는 그림">
+            <rect x="0" y="0" width="360" height="240" rx="8" fill="#eeebe4" stroke="#c9c4b8"/>
+            <rect x="0" y="0" width="360" height="26" rx="8" fill="#d8d3c8"/><text x="12" y="18" font-size="13" fill="#222">Sideloadly</text>
+            <rect x="16" y="42" width="84" height="104" rx="8" fill="#fff" stroke="#f29e33" stroke-width="2" stroke-dasharray="5 4"/>
+            <rect x="38" y="62" width="40" height="40" rx="10" fill="#121213"/><circle cx="58" cy="82" r="11" fill="none" stroke="#c7c7c2" stroke-width="2.5"/><circle cx="58" cy="82" r="5" fill="#f29e33"/>
+            <text x="58" y="124" text-anchor="middle" font-size="11" fill="#333">Hanroll-</text><text x="58" y="138" text-anchor="middle" font-size="11" fill="#333">unsigned.ipa</text>
+            <text x="116" y="56" font-size="12" fill="#555">iDevice</text>
+            <rect x="116" y="62" width="228" height="26" rx="5" fill="#fff" stroke="#bbb"/><text x="124" y="80" font-size="12" fill="#222">내 iPhone</text><path d="M330 72l5 5 5-5" stroke="#666" stroke-width="2" fill="none"/>
+            <text x="116" y="108" font-size="12" fill="#555">Apple account</text>
+            <rect x="116" y="114" width="228" height="26" rx="5" fill="#fff" stroke="#bbb"/><text x="124" y="132" font-size="12" fill="#222">me.sub@example.com</text>
+            <rect x="16" y="160" width="14" height="14" rx="3" fill="#f29e33"/><path d="M19 167l3 3 6-6" stroke="#1a1206" stroke-width="2" fill="none"/>
+            <text x="36" y="172" font-size="12" fill="#222">Advanced options</text>
+            <rect x="16" y="184" width="200" height="40" rx="6" fill="#fff" stroke="#ccc"/>
+            <rect x="26" y="196" width="14" height="14" rx="3" fill="#2e9b57"/><path d="M29 203l3 3 6-6" stroke="#fff" stroke-width="2" fill="none"/>
+            <text x="46" y="208" font-size="12" fill="#222">자동 갱신 (기본 켜짐)</text>
+            <rect x="246" y="184" width="98" height="40" rx="8" fill="#f29e33"/><text x="295" y="210" text-anchor="middle" font-size="15" fill="#1a1206" font-weight="700">Start</text>
+          </svg></div>
+        </div>
+
+        <div class="step">
+          <div>
+            <div class="step-head"><span class="num" aria-hidden="true">6</span><h3>개발자 모드 켜기 (아이폰, 한 번만)</h3></div>
+            <ol>
+              <li><b>설정 → 개인정보 보호 및 보안</b> 맨 아래 <b>개발자 모드</b>를 켜요. 이 항목은 5단계로 앱을 설치한 뒤에 보여요.</li>
+              <li><b>재시동</b>을 눌러요. 다시 켜지면 <b>켜기</b>를 누르고 암호를 넣어요.</li>
+            </ol>
+            <p class="where">처음 한 번만 하면 돼요. 이후 갱신 때는 다시 할 필요 없어요.</p>
+          </div>
+          <div class="pic"><svg viewBox="0 0 360 230" role="img" aria-label="설정의 개인정보 보호 및 보안 맨 아래 개발자 모드 스위치를 켜는 그림">
+            <rect x="90" y="4" width="180" height="222" rx="26" fill="#0d0d0e"/>
+            <rect x="98" y="14" width="164" height="202" rx="19" fill="#f2f2f7"/>
+            <text x="180" y="44" text-anchor="middle" font-size="12" fill="#111" font-weight="700">개인정보 보호 및 보안</text>
+            <rect x="108" y="58" width="144" height="26" rx="6" fill="#fff"/><rect x="118" y="68" width="70" height="6" rx="3" fill="#ccc"/>
+            <rect x="108" y="90" width="144" height="26" rx="6" fill="#fff"/><rect x="118" y="100" width="90" height="6" rx="3" fill="#ccc"/>
+            <text x="112" y="136" font-size="10" fill="#888">보안</text>
+            <rect x="108" y="142" width="144" height="32" rx="6" fill="#fff" stroke="var(--acc)" stroke-width="2"/>
+            <text x="118" y="163" font-size="12" fill="#111">개발자 모드</text>
+            <rect x="210" y="149" width="34" height="18" rx="9" fill="#34c759"/><circle cx="235" cy="158" r="7.5" fill="#fff"/>
+            <text x="180" y="200" text-anchor="middle" font-size="11" fill="#555">→ 재시동 → 켜기</text>
+          </svg></div>
+        </div>
+
+        <div class="step">
+          <div>
+            <div class="step-head"><span class="num" aria-hidden="true">7</span><h3>내 Apple ID 신뢰하기 (아이폰)</h3></div>
+            <ol>
+              <li><b>설정 → 일반 → VPN 및 기기 관리</b>로 가요.</li>
+              <li><b>개발자 앱</b> 아래 내 Apple ID를 눌러요.</li>
+              <li><b>“…신뢰”</b> → <b>신뢰</b>를 눌러요.</li>
+            </ol>
+          </div>
+          <div class="pic"><svg viewBox="0 0 360 230" role="img" aria-label="VPN 및 기기 관리에서 개발자 앱 아래 내 Apple ID를 신뢰하는 그림">
+            <rect x="90" y="4" width="180" height="222" rx="26" fill="#0d0d0e"/>
+            <rect x="98" y="14" width="164" height="202" rx="19" fill="#f2f2f7"/>
+            <text x="180" y="44" text-anchor="middle" font-size="12" fill="#111" font-weight="700">VPN 및 기기 관리</text>
+            <text x="112" y="72" font-size="10" fill="#888">개발자 앱</text>
+            <rect x="108" y="78" width="144" height="30" rx="6" fill="#fff" stroke="var(--acc)" stroke-width="2"/>
+            <text x="118" y="97" font-size="11" fill="#111">Apple Development: me.sub…</text>
+            <rect x="114" y="124" width="132" height="66" rx="10" fill="#fff"/>
+            <text x="180" y="146" text-anchor="middle" font-size="11" fill="#111">이 개발자를 신뢰하시겠습니까?</text>
+            <line x1="114" y1="158" x2="246" y2="158" stroke="#ddd"/>
+            <text x="148" y="178" text-anchor="middle" font-size="12" fill="#2a6fdb">취소</text>
+            <text x="212" y="178" text-anchor="middle" font-size="12" fill="#2a6fdb" font-weight="700">신뢰</text>
+            <circle cx="212" cy="174" r="16" fill="none" stroke="var(--acc)" stroke-width="3"/>
+          </svg></div>
+        </div>
+
+        <div class="step">
+          <div>
+            <div class="step-head"><span class="num" aria-hidden="true">8</span><h3>한롤 처음 실행</h3></div>
+            <ol>
+              <li>홈 화면의 한롤을 열고 <b>카메라 접근</b>을 허용해요.</li>
+              <li>“사진 앱에도 저장” 안내가 한 번 떠요. 확인을 누르면 찍을 때마다 사진 앱에도 저장돼요.</li>
+              <li>첫 촬영 때 <b>사진 추가</b> 권한을 물어보면 허용해요.</li>
+            </ol>
+          </div>
+          <div class="pic"><svg viewBox="0 0 360 230" role="img" aria-label="한롤 카메라 화면과 사진 앱 저장 안내">
+            <rect x="90" y="4" width="180" height="222" rx="26" fill="#0d0d0e"/>
+            <rect x="98" y="14" width="164" height="202" rx="19" fill="#121213"/>
+            <text x="112" y="38" font-size="11" fill="#fadb8c" font-weight="700">01/36</text><text x="236" y="38" font-size="10" fill="#c7c7c2">자동</text>
+            <rect x="110" y="46" width="140" height="94" rx="6" fill="#2a2620"/>
+            <path d="M110 120 l30 -24 l26 18 l22 -14 l62 34 v6 h-140z" fill="#4a3f30"/><circle cx="222" cy="66" r="9" fill="#f29e33"/>
+            <rect x="104" y="72" width="152" height="60" rx="8" fill="#2b2b2e" stroke="#4a4a4e"/>
+            <text x="180" y="94" text-anchor="middle" font-size="11" fill="#f3f1ec" font-weight="700">사진 앱에도 저장</text>
+            <text x="180" y="110" text-anchor="middle" font-size="9" fill="#c9c4b8">찍은 사진을 사진 앱에도 저장해요</text>
+            <text x="180" y="125" text-anchor="middle" font-size="11" fill="#f29e33" font-weight="700">확인</text>
+            <rect x="110" y="150" width="42" height="22" rx="4" fill="#1f1f20"/><rect x="159" y="150" width="42" height="22" rx="4" fill="#1f1f20"/><rect x="208" y="150" width="42" height="22" rx="4" fill="#1f1f20"/>
+            <circle cx="180" cy="194" r="15" fill="#c7c7c2"/><circle cx="180" cy="194" r="11" fill="#fff"/>
+          </svg></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="band refresh" aria-labelledby="refreshTitle">
+      <div class="wrap">
+        <h2 id="refreshTitle">7일마다 자동 갱신</h2>
+        <p class="sec-sub">무료 서명은 7일만 유효해요. PC의 Sideloadly 데몬이 만료 며칠 전부터 와이파이로 다시 서명해요.</p>
+        <div class="step">
+          <div>
+            <ul>
+              <li>작업 표시줄 트레이에 <b>Sideloadly 데몬</b> 아이콘이 있어야 해요. Sideloadly 본 창은 닫아도 돼요.</li>
+              <li>데몬이 <b>PC 시작 시 자동 실행</b>되게 둬요. 데몬이 꺼져 있으면 자동 갱신도 멈춰요.</li>
+              <li>PC와 아이폰이 <b>같은 와이파이</b>에 있고, 그동안 아이폰 화면이 켜져 있는 때가 있어야 해요. 화면이 꺼지면 와이파이가 끊길 수 있어요.</li>
+              <li>며칠 PC를 못 켜도 괜찮아요. 남은 날 안에 한 번만 조건이 맞으면 다시 7일이 생겨요.</li>
+            </ul>
+            <p class="note">오래 집을 비우기 전에는 USB로 연결해 Sideloadly에서 한 번 Start를 눌러 두면 그날부터 7일을 다 쓸 수 있어요.</p>
+          </div>
+          <div class="pic"><svg viewBox="0 0 360 200" role="img" aria-label="7일 중 앞 4일은 여유, 뒤 3일은 데몬이 갱신을 시도하는 구간, 갱신되면 다시 7일">
+            <text x="16" y="28" font-size="13" fill="var(--ink)" font-weight="700">서명 7일</text>
+            <g transform="translate(16,40)">
+              <rect x="0" y="0" width="186" height="36" rx="6" fill="color-mix(in srgb,var(--ok) 22%,var(--card))"/>
+              <rect x="190" y="0" width="138" height="36" rx="6" fill="color-mix(in srgb,var(--acc) 40%,var(--card))"/>
+              <g fill="var(--mute)" font-size="11"><text x="0" y="54">설치</text><text x="300" y="54">만료</text></g>
+              <text x="93" y="23" text-anchor="middle" font-size="12" fill="var(--ink)">그냥 사용</text>
+              <text x="259" y="23" text-anchor="middle" font-size="12" fill="var(--ink)" font-weight="700">데몬이 갱신</text>
+              <path d="M259 66 v26 h-259 v18" fill="none" stroke="var(--acc2)" stroke-width="2.5" stroke-dasharray="5 4"/>
+              <path d="M-5 104l5 8 5-8" fill="var(--acc2)"/>
+              <rect x="0" y="118" width="328" height="28" rx="6" fill="color-mix(in srgb,var(--ok) 22%,var(--card))"/>
+              <text x="164" y="137" text-anchor="middle" font-size="12" fill="var(--ink)">갱신 성공 → 다시 7일</text>
+            </g>
+          </svg></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="band" aria-labelledby="troubleTitle">
+      <div class="wrap">
+        <h2 id="troubleTitle">막히면</h2>
+        <p class="sec-sub">자주 걸리는 곳을 모았어요.</p>
+        <div class="trouble">
+          <div><b>Sideloadly에 아이폰이 안 보여요</b>iTunes·iCloud를 Apple 웹사이트판으로 다시 설치하고 PC를 재시동해요. 다른 케이블이나 USB 포트도 써 봐요.</div>
+          <div><b>앱이 안 열려요 (만료)</b>앱을 <b>지우지 마세요</b>. 지우면 앱 안 사진도 지워져요. USB로 연결해 <b>같은 Apple ID</b>로 Start를 다시 누르면 덮어쓰기로 살아나요.</div>
+          <div><b>“App ID 한도” 오류</b>무료 계정은 일주일에 새 App ID를 10개까지 만들 수 있어요. 며칠 기다리거나 Advanced options에서 번들 ID를 바꿔 설치해요.</div>
+          <div><b>새 버전 설치</b>새 <code>.ipa</code>를 같은 Apple ID로 다시 Start하면 업데이트돼요. 찍은 사진은 그대로 남아요.</div>
+          <div><b>사진이 사진 앱에 없어요</b>한롤 ± 버튼 → 노출 패널 맨 아래 “사진 앱에도 저장”이 켜져 있는지, 설정 → 한롤 → 사진이 “사진 추가만”인지 확인해요.</div>
+          <div><b>앱 슬롯이 모자라요</b>무료 Apple ID로 직접 설치하는 앱은 기기당 3개까지예요. 안 쓰는 사이드로드 앱을 지우면 자리가 생겨요.</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="band foot">
+    <div class="wrap">
+      <p>그림은 이해를 돕기 위해 그린 것이고 실제 화면과 조금 다를 수 있어요. 메일 주소는 예시예요.</p>
+      <p>글로 된 설치 안내는 저장소의 <a href="https://github.com/sc4ndal/public_home_project/blob/HEAD/retro-camera/Hanroll/docs/INSTALL.md">retro-camera/Hanroll/docs/INSTALL.md</a>, 앱 구조와 진행 상황은 <a href="https://github.com/sc4ndal/public_home_project/blob/HEAD/retro-camera/Hanroll/PROGRESS.md">PROGRESS.md</a>에 있어요.</p>
+      <p><a href="../">← 만들어 본 것들</a></p>
+    </div>
+  </footer>
+</body>
+</html>

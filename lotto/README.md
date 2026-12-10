@@ -9,7 +9,7 @@
 ```
 lotto/
   scripts/fetch_draws.py   동행복권에서 당첨번호를 받아 site/data/draws.json 에 저장 (표준 라이브러리만 사용)
-  site/                    GitHub Pages 로 그대로 배포되는 정적 사이트 (빌드 단계 없음)
+  site/                    GitHub Pages 의 /lotto/ 로 그대로 배포되는 정적 사이트 (빌드 단계 없음)
     index.html, styles.css
     js/stats.js            통계 계산 (출현 횟수, 미출현, 동반 출현, 조합 모양, 카이제곱 검정)
     js/predict.js          번호 고르기 알고리즘 6가지
@@ -24,7 +24,8 @@ lotto/
   - `selectLt645History.do`: 최신 회차
   - `selectPstLt645InfoNew.do?srchDir=center&srchLtEpsd=N`: N 주변 10개 회차
 - 검증: 받은 번호로 센 번호별 출현 횟수를 [동행복권 통계](https://www.dhlottery.co.kr/lt645/stats)의 `selectLt645NoStats.do` 결과와 45개 모두 대조합니다. 다르면 저장하지 않습니다.
-- 갱신: `.github/workflows/lotto.yml` 이 토요일 22:10, 일요일 09:10(KST)에 새 회차를 받아 커밋하고 다시 배포합니다.
+- 갱신: `.github/workflows/pages.yml` 이 토요일 22:10, 일요일 09:10(KST)에 새 회차를 받아 커밋하고 다시 배포합니다.
+- 주소: https://sc4ndal.github.io/public_home_project/lotto/ (저장소의 다른 사이트와 함께 한 번에 배포)
 
 ```bash
 python3 scripts/fetch_draws.py          # 빠진 회차만 받는다
