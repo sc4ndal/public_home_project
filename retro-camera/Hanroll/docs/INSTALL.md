@@ -15,6 +15,7 @@
 - 아래 설치 단계의 `Hanroll-unsigned.ipa`는 Releases에서 받은 `Hanroll.ipa`와 같은 파일이다.
 
 **새 버전 올리기:** `App/Info.plist`의 `CFBundleShortVersionString`을 올려 커밋한 뒤, GitHub → Actions → `Hanroll iOS` → **Run workflow** → "릴리스 버전"에 같은 버전(예: `0.2.0`)을 넣고 실행. 빌드·테스트가 통과하면 `hanroll-v0.2.0` 태그와 Release가 만들어지고 `Hanroll.ipa`가 첨부된다. PC에서 `git tag hanroll-v0.2.0 && git push origin hanroll-v0.2.0`으로 태그를 올려도 같다. 버전이 Info.plist와 다르면 빌드가 멈춘다.
+실행이 15분쯤 뒤 "The job was not acquired by Runner"로 실패하면 코드 문제가 아니라 GitHub의 맥(arm64) 대기열이 막힌 것이다. 같은 화면에서 "빌드할 맥"을 `macos-26-intel`로 골라 다시 실행한다(인텔이라 조금 느리다).
 
 **개발 중 빌드:** 릴리스 전 최신 빌드는 Actions → `Hanroll iOS` → 최근 실행 → 맨 아래 Artifacts의 `Hanroll-builds`(14일 보관, GitHub 로그인 필요) → 압축 풀기.
 

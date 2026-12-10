@@ -10,6 +10,8 @@
 # 새 버전 내기: App/Info.plist 의 CFBundleShortVersionString 을 올려 커밋한 뒤 둘 중 하나
 #   - GitHub Actions 탭 → Hanroll iOS → Run workflow → "릴리스 버전"에 같은 버전 입력
 #   - git tag hanroll-v<같은 버전> && git push origin hanroll-v<같은 버전>
+# "The job was not acquired by Runner" 로 15분 만에 취소되면 GitHub 쪽 맥(arm64) 대기열이 막힌 것.
+#   Run workflow 의 "빌드할 맥"을 macos-26-intel 로 골라 다시 실행한다.
 name: Hanroll iOS
 
 on:
@@ -27,6 +29,11 @@ on:
         description: "릴리스 버전 (예: 0.1.0). 비우면 빌드만 해요. App/Info.plist 버전과 같아야 해요."
         required: false
         default: ""
+      runner:
+        description: "빌드할 맥. arm64 대기열이 막혀 실패하면 인텔(macos-26-intel)로 다시 실행해요."
+        type: choice
+        options: [macos-latest, macos-26-intel]
+        default: macos-latest
 
 concurrency:
   group: hanroll-ios-${{ github.ref }}
@@ -34,8 +41,10 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-latest
-    timeout-minutes: 45
+    # push 빌드는 inputs 가 비어 있어 macos-latest 를 쓴다.
+    # 인텔 러너는 느리므로 제한 시간을 넉넉히 둔다.
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    timeout-minutes: 60
     permissions:
       contents: write   # Release 와 태그 만들기
     defaults:
