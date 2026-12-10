@@ -67,9 +67,7 @@ final class LongExposureTests: XCTestCase {
 
     /// 손떨림처럼 장면 전체가 조금씩 밀린 프레임은 맞춰서 더하므로 정지한 장면이 또렷하게 남는다.
     func testHandShakeIsAligned() throws {
-        // 8px 크기의 부드러운 무늬(정합하기 좋은 질감)
-        let pattern = CIFilter(name: "CIRandomGenerator")!.outputImage!
-            .transformed(by: CGAffineTransform(scaleX: 8, y: 8))
+        let pattern = Self.texture()
         func frame(_ dx: CGFloat, _ dy: CGFloat) -> CIImage {
             pattern.transformed(by: CGAffineTransform(translationX: dx, y: dy)).cropped(to: ext)
         }
@@ -97,6 +95,33 @@ final class LongExposureTests: XCTestCase {
         let aligned = error(try stack(align: true))
         XCTAssertGreaterThan(plain, 0.05, "맞추지 않으면 흐려져야 한다")
         XCTAssertLessThan(aligned, plain * 0.4, "맞추면 훨씬 또렷해야 한다")
+    }
+
+    /// 8px 크기의 부드러운 불투명 무늬(정합하기 좋은 질감). CIRandomGenerator는 알파도 무작위라 불투명하게 만든다.
+    static func texture() -> CIImage {
+        CIFilter(name: "CIRandomGenerator")!.outputImage!
+            .settingAlphaOne(in: CGRect(x: -2000, y: -2000, width: 4000, height: 4000))
+            .transformed(by: CGAffineTransform(scaleX: 8, y: 8))
+    }
+
+    /// Vision 이동 정합이 돌려주는 값의 방향·크기를 기록한다(후보 중 하나가 실제 보정값과 맞아야 한다).
+    func testVisionRegistrationGivesShiftUpToSign() throws {
+        let pattern = Self.texture()
+        let reference = LongExposureStacker.small(pattern.cropped(to: ext)).image
+        let moved = LongExposureStacker.small(pattern.transformed(by: CGAffineTransform(translationX: 6, y: -4)).cropped(to: ext)).image
+        guard let t = LongExposureStacker.registration(floating: moved, reference: reference) else {
+            throw XCTSkip("이 환경에서는 Vision 정합을 쓸 수 없어요")
+        }
+        let note = "Vision 변환 a=\(t.a) b=\(t.b) c=\(t.c) d=\(t.d) tx=\(t.tx) ty=\(t.ty)"
+        XCTAssertEqual(abs(t.tx), 6, accuracy: 1.5, note)
+        XCTAssertEqual(abs(t.ty), 4, accuracy: 1.5, note)
+        // 옮긴 프레임을 첫 프레임에 맞추는 이동은 (−6, +4): 차이가 가장 작은 후보가 그것이어야 한다.
+        let still = LongExposureStacker.difference(reference, moved, shift: .zero)
+        let right = LongExposureStacker.difference(reference, moved, shift: CGPoint(x: -6, y: 4))
+        let wrong = LongExposureStacker.difference(reference, moved, shift: CGPoint(x: 6, y: -4))
+        XCTAssertLessThan(right, still * 0.3, "차이 계산: 맞춘 쪽 \(right), 그대로 \(still)")
+        XCTAssertLessThan(right, wrong * 0.3, "차이 계산: 맞춘 쪽 \(right), 반대 \(wrong)")
+        print("[LongExposureTests] \(note) still=\(still) right=\(right) wrong=\(wrong)")
     }
 
     func testUprightRotatesForLandscapeShots() {

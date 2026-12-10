@@ -32,6 +32,8 @@ final class LongExposureStacker {
     static let defaultMaxLongSide: CGFloat = 2560
     /// 손떨림을 재는 작은 이미지의 긴 변
     static let alignSide: CGFloat = 256
+    /// 평균을 내는 선형(빛의 양) 색공간
+    static let linearSpace = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
 
     private let maxLongSide: CGFloat
     private let align: Bool
@@ -99,7 +101,8 @@ final class LongExposureStacker {
             img = img.cropped(to: ext)
 
             guard let acc = accumulator else {
-                let made: CIImageAccumulator? = CIImageAccumulator(extent: ext, format: .RGBAf)
+                // 색공간을 지정하지 않으면 sRGB(감마) 값으로 섞여 평균이 어두워진다. 빛의 양으로 평균하도록 선형 공간을 쓴다.
+                let made: CIImageAccumulator? = CIImageAccumulator(extent: ext, format: .RGBAf, colorSpace: Self.linearSpace)
                 guard let acc = made else { return }
                 acc.setImage(img)
                 accumulator = acc
@@ -128,7 +131,10 @@ final class LongExposureStacker {
     /// 이 프레임을 첫 프레임에 맞추는 이동(평균 이미지 픽셀 단위). 맞출 필요가 없거나 실패하면 nil.
     private func translation(for img: CIImage, reference ref: CIImage) -> CGAffineTransform? {
         let (floating, s) = Self.small(img)
-        guard let t = Self.registration(floating: floating, reference: ref), hypot(t.tx, t.ty) >= 0.25 else { return nil }
+        // 손떨림으로 보기 어려운 큰 이동(짧은 변의 25% 이상)은 잘못 잰 것으로 본다.
+        let limit = 0.25 * min(ref.extent.width, ref.extent.height)
+        guard let t = Self.registration(floating: floating, reference: ref),
+              t.tx.isFinite, t.ty.isFinite, hypot(t.tx, t.ty) >= 0.25, hypot(t.tx, t.ty) <= limit else { return nil }
         // Vision 변환의 방향·축 규칙을 확신할 수 없어, 후보를 실제로 적용해 차이가 가장 작은 것을 고른다.
         let candidates = [CGPoint(x: t.tx, y: t.ty), CGPoint(x: -t.tx, y: -t.ty),
                           CGPoint(x: t.tx, y: -t.ty), CGPoint(x: -t.tx, y: t.ty)]
