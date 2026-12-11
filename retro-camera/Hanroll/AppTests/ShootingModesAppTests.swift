@@ -10,6 +10,8 @@ import XCTest
 final class ShootingModesAppTests: XCTestCase {
     private var catalog: Catalog!
 
+    private let linear = CGColorSpace(name: CGColorSpace.linearSRGB)!
+
     override func setUpWithError() throws {
         catalog = try Catalog.bundled()
     }
@@ -87,7 +89,9 @@ final class ShootingModesAppTests: XCTestCase {
 
     func testRedFilterDarkensBlueOnBlackAndWhiteFilm() throws {
         let bw = try XCTUnwrap(catalog.looks.first { $0.film.isMonochrome })
-        let blue = CIImage(color: CIColor(red: 0.05, green: 0.15, blue: 0.6)).cropped(to: CGRect(x: 0, y: 0, width: 64, height: 64))
+        // 선형 값 그대로(CIColor(red:green:blue:)는 sRGB 값으로 해석된다)
+        let blue = CIImage(color: CIColor(red: 0.05, green: 0.15, blue: 0.6, colorSpace: linear)!)
+            .cropped(to: CGRect(x: 0, y: 0, width: 64, height: 64))
         func render(_ filter: BWFilter) -> [Float] {
             let r = FilterRecipe.compose(body: bw.body, lens: catalog.lenses[0], film: bw.film, virtualAperture: 16,
                                          renderEV: 0, shortSidePx: 64, seed: 1, bwFilter: filter)
@@ -100,15 +104,18 @@ final class ShootingModesAppTests: XCTestCase {
         let plain = render(.none), red = render(.red)
         XCTAssertEqual(red[0], red[1], accuracy: 1e-4, "흑백")
         XCTAssertEqual(red[1], red[2], accuracy: 1e-4)
-        XCTAssertLessThan(red[0], plain[0] * 0.5, "빨강 필터는 파란 하늘을 1스톱 넘게 어둡게")
+        // 필터가 없으면 바디 단계는 색 그대로이고 흑백은 필름 단계에서 된다: 비교는 선형 밝기(Rec.709)로.
+        let plainLuma = 0.2126 * plain[0] + 0.7152 * plain[1] + 0.0722 * plain[2]
+        XCTAssertEqual(Double(plainLuma), 0.1612, accuracy: 0.01, "입력이 선형 값으로 들어갔는지")
+        XCTAssertLessThan(red[0], plainLuma * 0.5, "빨강 필터는 파란 하늘을 1스톱 넘게 어둡게 (\(red[0]) vs \(plainLuma))")
     }
 
     // MARK: 다중 노출·하프 프레임
 
     func testMultipleExposureAveragesLinearLight() {
         let ext = CGRect(x: 0, y: 0, width: 8, height: 8)
-        let a = CIImage(color: CIColor(red: 0.8, green: 0, blue: 0)).cropped(to: ext)
-        let b = CIImage(color: CIColor(red: 0, green: 0, blue: 0.4)).cropped(to: ext)
+        let a = CIImage(color: CIColor(red: 0.8, green: 0, blue: 0, colorSpace: linear)!).cropped(to: ext)
+        let b = CIImage(color: CIColor(red: 0, green: 0, blue: 0.4, colorSpace: linear)!).cropped(to: ext)
         var px = [Float](repeating: 0, count: 4)
         SharedCI.context.render(PhotoProcessor.multipleExposure(a, b, extent: ext), toBitmap: &px, rowBytes: 16,
                                 bounds: CGRect(x: 4, y: 4, width: 1, height: 1), format: .RGBAf,
