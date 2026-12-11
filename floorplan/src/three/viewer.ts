@@ -1,0 +1,959 @@
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import type { Furniture, WallMask } from "../lib/types";
+import { pickWalkStart } from "../lib/walk";
+import { integral, mergeRects, WALL, WINDOW, type Rect } from "../lib/walls";
+import { WINDOW_TOP } from "../lib/types";
+import { buildFurniture, disposeGroup, disposeMaterials } from "./models";
+
+export type ViewerInput = {
+  image: CanvasImageSource & { width: number; height: number };
+  width: number;
+  height: number;
+  cmPx: number;
+  mask: WallMask;
+  wallHeight: number;
+  /** 창문 아래 벽 높이 cm */
+  windowSill: number;
+  furniture: Furniture[];
+};
+
+export type ViewMode = "orbit" | "walk";
+
+type ScreenPoint = { x: number; y: number };
+
+/** 선택한 가구의 화면 위치 (캔버스 기준 px) */
+export type SelectionScreen = {
+  /** 가구 가운데 (높이 절반) */
+  center: ScreenPoint;
+  /** 가구 바로 위: 이름표 자리 */
+  top: ScreenPoint;
+  /** 회전 손잡이 */
+  knob: ScreenPoint;
+};
+
+/** 3D 화면에서 가구를 고치는 콜백. 좌표는 도면 이미지 픽셀, 각도는 도(시계 방향) */
+export type ViewerHandlers = {
+  /** 가구를 누르면 그 가구, 빈 곳을 누르면 null */
+  onSelect?: (id: string | null) => void;
+  onMove?: (id: string, x: number, y: number, done: boolean) => void;
+  onRotate?: (id: string, deg: number, done: boolean) => void;
+  /** 매 프레임 선택한 가구의 화면 위치. 선택이 없거나 화면 밖이면 null */
+  onSelectionScreen?: (s: SelectionScreen | null) => void;
+};
+
+type Gesture = {
+  pointerId: number;
+  kind: "move" | "rotate";
+  id: string;
+  startX: number;
+  startY: number;
+  /** 손가락이 조금이라도 움직여야 시작한다 (그냥 누르기는 선택만) */
+  active: boolean;
+  /** 이 높이의 수평면 위에서 포인터를 따라간다 */
+  plane: THREE.Plane;
+  /** 옮기기: 가구 중심 - 잡은 점 */
+  offset: { x: number; z: number };
+  /** 돌리기: 시작 각도와 중심에서 포인터까지의 시작 방향 */
+  startDeg: number;
+  startAngle: number;
+  x: number;
+  y: number;
+  deg: number;
+};
+
+const EYE = 1.6;
+const BODY_RADIUS = 0.2;
+const WALK_SPEED = 1.6; // m/s
+const WALL_COLOR = "#f2f0eb";
+const WALL_TOP = "#3b3b3e";
+const SILL_TOP = "#e4e0d8";
+const GLASS_COLOR = "#bfe0ee";
+const FRAME_COLOR = "#fbfaf7";
+const GLASS_HALF = 0.008; // 유리 두께의 반 (m)
+const FRAME_HALF = 0.035; // 창틀 두께의 반
+const FRAME_W = 0.05; // 창틀 폭
+const ACCENT = "#1f4fd1";
+const DANGER = "#c42b2b";
+const DRAG_SLOP = 4; // 화면 px: 이만큼 움직여야 끌기로 본다
+const KNOB_RADIUS = 0.09; // m
+const KNOB_MIN_PX = 10; // 손잡이는 멀리서 봐도 이 반지름(px)보다 작아지지 않는다
+const KNOB_HIT_PX = 24; // 손잡이를 누른 것으로 보는 반경 (손가락 고려)
+const RING_HIT_PX = 14; // 고리 위를 누른 것으로 보는 폭의 반
+
+/**
+ * 평면도 3D 보기.
+ * 바닥에 도면 이미지를 깔고, 벽 마스크를 직사각형으로 묶어 세운 뒤 가구 모형을 올린다.
+ * 좌표: 1 = 1m, 도면 중심이 원점, 도면 아래쪽이 +Z.
+ */
+export class Viewer {
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera: THREE.PerspectiveCamera;
+  private controls: OrbitControls;
+  private walls = new THREE.Group();
+  // 창문 조각: 아래 벽, 위 벽, 유리(+세로 창틀), 아래·위 가로 창틀
+  private sill = new THREE.Group();
+  private lintel = new THREE.Group();
+  private glass = new THREE.Group();
+  private railLow = new THREE.Group();
+  private railHigh = new THREE.Group();
+  private ownMaterials = new Set<THREE.Material>();
+  private windowSill: number;
+  private furniture = new THREE.Group();
+  private floorTexture: THREE.CanvasTexture;
+  private resizeObserver: ResizeObserver;
+  private clock = new THREE.Clock();
+  private disposed = false;
+
+  private mode: ViewMode = "orbit";
+  private cutaway = false;
+  private wallHeight: number;
+  private yaw = 0;
+  private pitch = 0;
+  private keys = new Set<string>();
+  private moveInput = { x: 0, y: 0 };
+  private dragging: { id: number; x: number; y: number } | null = null;
+  // 가구 고치기
+  private handlers: ViewerHandlers = {};
+  private selectedId: string | null = null;
+  private conflicts: ReadonlySet<string> = new Set();
+  private gizmo = new THREE.Group();
+  private gizmoMat = new THREE.MeshBasicMaterial({
+    color: ACCENT,
+    transparent: true,
+    opacity: 0.9,
+    depthTest: false,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  private gizmoRing = new THREE.Mesh(new THREE.BufferGeometry(), this.gizmoMat);
+  private gizmoKnob = new THREE.Mesh(new THREE.SphereGeometry(KNOB_RADIUS, 20, 12), this.gizmoMat);
+  private gizmoR = 0;
+  private raycaster = new THREE.Raycaster();
+  private gesture: Gesture | null = null;
+  /** 빈 곳을 누른 위치: 거의 안 움직이고 떼면 선택을 푼다 */
+  private tap: { id: number; x: number; y: number } | null = null;
+  private hover: { x: number; y: number } | null = null;
+  private lastScreen = "";
+  private intro: { t: number; duration: number } | null = null;
+  private cameraTween: { from: THREE.Vector3; to: THREE.Vector3; fromTarget: THREE.Vector3; toTarget: THREE.Vector3; t: number } | null = null;
+  private sat: ReturnType<typeof integral>;
+  private readonly planW: number;
+  private readonly planD: number;
+  private readonly mPerPx: number;
+  private readonly center: { x: number; y: number };
+
+  constructor(
+    private container: HTMLElement,
+    private input: ViewerInput,
+  ) {
+    this.mPerPx = input.cmPx / 100;
+    this.planW = input.width * this.mPerPx;
+    this.planD = input.height * this.mPerPx;
+    this.center = { x: input.width / 2, y: input.height / 2 };
+    this.wallHeight = input.wallHeight / 100;
+    this.windowSill = input.windowSill / 100;
+    this.sat = integral(input.mask);
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.domElement.style.display = "block";
+    this.renderer.domElement.style.touchAction = "none";
+    this.renderer.domElement.setAttribute("aria-label", "3D 평면도");
+    container.appendChild(this.renderer.domElement);
+
+    this.scene.background = new THREE.Color("#e8e6e1");
+    const span = Math.max(this.planW, this.planD);
+    this.camera = new THREE.PerspectiveCamera(50, 1, 0.05, span * 10 + 50);
+
+    this.scene.add(new THREE.HemisphereLight("#ffffff", "#d6cfc2", 1.5));
+    const sun = new THREE.DirectionalLight("#fffaf0", 2.2);
+    sun.position.set(span * 0.35, span * 0.9, span * 0.55);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    const half = span * 0.75;
+    Object.assign(sun.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: 0.5, far: span * 3 });
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.02;
+    this.scene.add(sun);
+
+    // 바닥: 도면 이미지
+    const canvas = document.createElement("canvas");
+    canvas.width = input.width;
+    canvas.height = input.height;
+    canvas.getContext("2d")!.drawImage(input.image, 0, 0, input.width, input.height);
+    this.floorTexture = new THREE.CanvasTexture(canvas);
+    this.floorTexture.colorSpace = THREE.SRGBColorSpace;
+    this.floorTexture.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(this.planW, this.planD),
+      new THREE.MeshStandardMaterial({ map: this.floorTexture, roughness: 0.95 }),
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    this.scene.add(floor);
+
+    this.buildWalls();
+    this.scene.add(this.walls, this.sill, this.lintel, this.glass, this.railLow, this.railHigh);
+    this.updateFurniture(input.furniture);
+    this.scene.add(this.furniture);
+
+    // 선택 표시: 바닥의 고리와 앞쪽 손잡이. 벽에 가려도 보이게 맨 위에 그린다.
+    this.ownMaterials.add(this.gizmoMat);
+    this.gizmoRing.renderOrder = 10;
+    this.gizmoKnob.renderOrder = 11;
+    this.gizmo.add(this.gizmoRing, this.gizmoKnob);
+    this.gizmo.visible = false;
+    this.scene.add(this.gizmo);
+
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.maxPolarAngle = Math.PI / 2 - 0.04;
+    this.controls.minDistance = 1;
+    this.controls.maxDistance = span * 4;
+    this.resetView(false);
+
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(container);
+    this.resize();
+
+    window.addEventListener("keydown", this.onKeyDown);
+    window.addEventListener("keyup", this.onKeyUp);
+    window.addEventListener("blur", this.onBlur);
+    const el = this.renderer.domElement;
+    el.addEventListener("pointerdown", this.onPointerDown);
+    el.addEventListener("pointermove", this.onPointerMove);
+    el.addEventListener("pointerup", this.onPointerUp);
+    el.addEventListener("pointercancel", this.onPointerUp);
+    // 가구 끌기는 OrbitControls 보다 먼저 받아야 하므로 부모에서 capture 로 듣는다
+    container.addEventListener("pointerdown", this.onEditDown, true);
+    container.addEventListener("pointermove", this.onEditMove, true);
+    container.addEventListener("pointerup", this.onEditUp, true);
+    container.addEventListener("pointercancel", this.onEditUp, true);
+    el.addEventListener("pointerleave", this.onLeave);
+
+    this.renderer.setAnimationLoop(this.tick);
+  }
+
+  /**
+   * 벽 상자: 옆면(밝은 색)과 윗면(잘린 단면처럼 짙은 색)을 따로 묶는다.
+   * 창문 자리는 아래 벽(창턱), 위 벽(인방), 유리와 창틀로 나눠 만들고 높이는 applyHeights 에서 정한다.
+   */
+  private buildWalls() {
+    const { mask } = this.input;
+    const toBox = (r: Rect): Box => ({
+      x0: (r.x - this.center.x) * this.mPerPx,
+      x1: (r.x + r.w - this.center.x) * this.mPerPx,
+      z0: (r.y - this.center.y) * this.mPerPx,
+      z1: (r.y + r.h - this.center.y) * this.mPerPx,
+    });
+    const material = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) => {
+      const m = new THREE.MeshStandardMaterial({ color, roughness: 0.92, ...extra });
+      this.ownMaterials.add(m);
+      return m;
+    };
+    const mesh = (g: THREE.BufferGeometry, m: THREE.Material, shadow = true) => {
+      const o = new THREE.Mesh(g, m);
+      o.castShadow = shadow;
+      o.receiveShadow = shadow;
+      return o;
+    };
+    const side = material(WALL_COLOR);
+    const cap = material(WALL_TOP);
+
+    // 높이 1 로 만들고 그룹 크기로 늘인다
+    const walls = boxGeometry(mergeRects(mask, WALL).map(toBox), 1);
+    this.walls.add(mesh(walls.side, side), mesh(walls.top, cap));
+
+    const windows = mergeRects(mask, WINDOW).map(toBox);
+    if (windows.length) {
+      const body = boxGeometry(windows, 1);
+      this.sill.add(mesh(body.side, side), mesh(body.top, material(SILL_TOP)));
+      this.lintel.add(mesh(body.side.clone(), side), mesh(body.top.clone(), cap));
+      const glass: Box[] = [];
+      const posts: Box[] = [];
+      const rails: Box[] = [];
+      for (const b of windows) {
+        const alongX = b.x1 - b.x0 >= b.z1 - b.z0;
+        const start = alongX ? b.x0 : b.z0;
+        const len = alongX ? b.x1 - b.x0 : b.z1 - b.z0;
+        const mid = alongX ? (b.z0 + b.z1) / 2 : (b.x0 + b.x1) / 2;
+        const slab = (a0: number, a1: number, half: number): Box =>
+          alongX ? { x0: a0, x1: a1, z0: mid - half, z1: mid + half } : { x0: mid - half, x1: mid + half, z0: a0, z1: a1 };
+        glass.push(slab(start, start + len, GLASS_HALF));
+        rails.push(slab(start, start + len, FRAME_HALF));
+        // 양 끝과 (1.2m 가 넘으면) 가운데 창틀
+        const parts = len > 1.2 ? 2 : 1;
+        for (let k = 0; k <= parts; k++) {
+          const a0 = Math.max(start, Math.min(start + len - FRAME_W, start + (len * k) / parts - FRAME_W / 2));
+          posts.push(slab(a0, a0 + FRAME_W, FRAME_HALF));
+        }
+      }
+      const glassGeo = boxGeometry(glass, 1);
+      const glassMat = material(GLASS_COLOR, { transparent: true, opacity: 0.32, roughness: 0.05, metalness: 0.1, depthWrite: false });
+      this.glass.add(mesh(glassGeo.side, glassMat, false), mesh(glassGeo.top, glassMat, false));
+      const frame = material(FRAME_COLOR, { roughness: 0.6 });
+      const postGeo = boxGeometry(posts, 1);
+      this.glass.add(mesh(postGeo.side, frame), mesh(postGeo.top, frame));
+      const railGeo = boxGeometry(rails, FRAME_W);
+      this.railLow.add(mesh(railGeo.side, frame), mesh(railGeo.top, frame));
+      this.railHigh.add(mesh(railGeo.side.clone(), frame), mesh(railGeo.top.clone(), frame));
+    }
+    this.applyWallScale();
+  }
+
+  private applyWallScale() {
+    this.applyHeights(this.cutaway ? Math.min(1, this.wallHeight) : this.wallHeight);
+  }
+
+  /** 지금 보이는 벽 높이 h(m)에 맞춰 벽과 창문 조각의 높이를 정한다 (낮은 벽 보기, 시작 장면 포함) */
+  private applyHeights(h: number) {
+    const H = Math.max(0.001, h);
+    this.walls.scale.y = H;
+    const fullTop = Math.min(Math.max(WINDOW_TOP / 100, this.windowSill + 0.3), this.wallHeight);
+    const sill = Math.min(this.windowSill, H);
+    const top = Math.min(fullTop, H);
+    const place = (g: THREE.Group, y: number, height: number) => {
+      g.visible = height > 0.002;
+      g.position.y = y;
+      g.scale.y = Math.max(0.001, height);
+    };
+    place(this.sill, 0, sill);
+    place(this.lintel, top, H - top);
+    place(this.glass, sill, top - sill);
+    const railsOn = top - sill > FRAME_W * 2.5;
+    this.railLow.visible = railsOn;
+    this.railLow.position.y = sill;
+    this.railHigh.visible = railsOn && top >= fullTop - 1e-6;
+    this.railHigh.position.y = top - FRAME_W;
+  }
+
+  /** 가구 목록을 반영한다. 모양이 같으면 위치·방향만 바꾸고, 크기·종류·색이 바뀐 것만 새로 만든다. */
+  updateFurniture(list: Furniture[]) {
+    const prev = new Map(this.input.furniture.map((f) => [f.id, f]));
+    this.input = { ...this.input, furniture: list };
+    const groups = new Map<string, THREE.Object3D>();
+    for (const g of this.furniture.children) groups.set(g.userData.id as string, g);
+    const keep = new Set<string>();
+    for (const f of list) {
+      keep.add(f.id);
+      let g = groups.get(f.id);
+      const old = prev.get(f.id);
+      if (g && (!old || old.type !== f.type || old.w !== f.w || old.d !== f.d || old.h !== f.h || old.color !== f.color)) {
+        disposeGroup(g);
+        this.furniture.remove(g);
+        g = undefined;
+      }
+      if (!g) {
+        g = buildFurniture(f);
+        g.userData.id = f.id;
+        this.furniture.add(g);
+      }
+      const p = this.toWorld(f.x, f.y);
+      g.position.x = p.x;
+      g.position.z = p.z;
+      g.rotation.y = (-f.rotation * Math.PI) / 180;
+    }
+    for (const [id, g] of groups) {
+      if (keep.has(id)) continue;
+      disposeGroup(g);
+      this.furniture.remove(g);
+    }
+    if (this.gesture && !keep.has(this.gesture.id)) this.endGesture(false);
+    this.updateGizmo();
+  }
+
+  setHandlers(h: ViewerHandlers) {
+    this.handlers = h;
+  }
+
+  setSelected(id: string | null) {
+    this.selectedId = id;
+    this.updateGizmo();
+  }
+
+  setConflicts(ids: ReadonlySet<string>) {
+    this.conflicts = ids;
+    this.updateGizmo();
+  }
+
+  private selected() {
+    return this.selectedId ? this.input.furniture.find((f) => f.id === this.selectedId) : undefined;
+  }
+
+  private groupOf(id: string) {
+    return this.furniture.children.find((g) => g.userData.id === id);
+  }
+
+  /** 선택한 가구를 둘러싼 고리와 손잡이 */
+  private updateGizmo() {
+    const f = this.selected();
+    if (!f || this.mode !== "orbit" || this.intro) {
+      this.gizmo.visible = false;
+      return;
+    }
+    const r = Math.hypot(f.w, f.d) / 200 + 0.2;
+    if (Math.abs(r - this.gizmoR) > 1e-4) {
+      this.gizmoR = r;
+      this.gizmoRing.geometry.dispose();
+      this.gizmoRing.geometry = new THREE.RingGeometry(r - 0.025, r + 0.025, 72).rotateX(-Math.PI / 2);
+      this.gizmoKnob.position.set(0, KNOB_RADIUS, -r);
+    }
+    // 끄는 중에는 화면에서 바로 옮긴 가구 모형을 따라간다 (React 반영이 한 박자 늦을 수 있다)
+    const g = this.gesture?.id === f.id ? this.groupOf(f.id) : undefined;
+    if (g) {
+      this.gizmo.position.set(g.position.x, 0.02, g.position.z);
+      this.gizmo.rotation.y = g.rotation.y;
+    } else {
+      const p = this.toWorld(f.x, f.y);
+      this.gizmo.position.set(p.x, 0.02, p.z);
+      this.gizmo.rotation.y = (-f.rotation * Math.PI) / 180;
+    }
+    this.gizmoMat.color.set(this.conflicts.has(f.id) ? DANGER : ACCENT);
+    this.gizmo.visible = true;
+  }
+
+
+  setWallHeight(cm: number) {
+    this.wallHeight = cm / 100;
+    this.applyWallScale();
+  }
+
+  setWindowSill(cm: number) {
+    this.windowSill = cm / 100;
+    this.applyWallScale();
+  }
+
+  setCutaway(on: boolean) {
+    this.cutaway = on;
+    this.applyWallScale();
+  }
+
+  setMoveInput(x: number, y: number) {
+    this.moveInput = { x, y };
+  }
+
+  getMode() {
+    return this.mode;
+  }
+
+  setMode(mode: ViewMode) {
+    if (mode === this.mode) return;
+    this.endGesture(true);
+    this.mode = mode;
+    this.cameraTween = null;
+    this.applyFov();
+    if (mode === "walk") {
+      this.controls.enabled = false;
+      const start = pickWalkStart(this.input.mask, this.input.furniture, this.input.cmPx);
+      const p = this.toWorld(start.x, start.y);
+      this.camera.position.set(p.x, EYE, p.z);
+      // 카메라 정면 (-sin yaw, -cos yaw) 이 도면 방향 (dirX, dirY) 가 되도록
+      this.yaw = Math.atan2(-start.dirX, -start.dirY);
+      this.pitch = -0.05;
+      this.applyLook();
+    } else {
+      this.controls.enabled = true;
+      this.resetView(false);
+    }
+    this.updateGizmo();
+  }
+
+  /** 걸어볼 때는 방 안이 넉넉히 보이게 시야를 넓힌다 (세로 화면은 더) */
+  private applyFov() {
+    const fov = this.mode === "walk" ? (this.camera.aspect < 1 ? 80 : 68) : 50;
+    if (this.camera.fov !== fov) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  /** 비스듬히 내려다보는 기본 시점 */
+  resetView(animate = true) {
+    const span = Math.max(this.planW, this.planD);
+    const to = new THREE.Vector3(span * 0.05, span * 0.85, span * 0.75);
+    this.moveCamera(to, new THREE.Vector3(0, 0, 0), animate);
+  }
+
+  topView() {
+    const span = Math.max(this.planW, this.planD);
+    const fov = (this.camera.fov * Math.PI) / 180;
+    const dist = (span / 2 / Math.tan(fov / 2)) * 1.1;
+    this.moveCamera(new THREE.Vector3(0, dist, 0.01), new THREE.Vector3(0, 0, 0), true);
+  }
+
+  private moveCamera(to: THREE.Vector3, target: THREE.Vector3, animate: boolean) {
+    if (this.mode === "walk") this.setMode("orbit");
+    if (!animate || prefersReducedMotion()) {
+      this.camera.position.copy(to);
+      this.controls.target.copy(target);
+      this.controls.update();
+      return;
+    }
+    this.cameraTween = {
+      from: this.camera.position.clone(),
+      to,
+      fromTarget: this.controls.target.clone(),
+      toTarget: target,
+      t: 0,
+    };
+  }
+
+  /** 벽이 솟아오르고 가구가 내려앉는 시작 장면 */
+  playIntro() {
+    if (prefersReducedMotion()) return;
+    this.intro = { t: 0, duration: 1.6 };
+  }
+
+  async screenshot(): Promise<Blob> {
+    this.renderer.render(this.scene, this.camera);
+    return new Promise((resolve, reject) =>
+      this.renderer.domElement.toBlob((b) => (b ? resolve(b) : reject(new Error("screenshot_failed"))), "image/png"),
+    );
+  }
+
+  private toWorld(px: number, py: number) {
+    return { x: (px - this.center.x) * this.mPerPx, z: (py - this.center.y) * this.mPerPx };
+  }
+
+  private blocked(x: number, z: number) {
+    const px = x / this.mPerPx + this.center.x;
+    const py = z / this.mPerPx + this.center.y;
+    const r = BODY_RADIUS / this.mPerPx;
+    if (px < 0 || py < 0 || px > this.input.width || py > this.input.height) return true;
+    return this.sat.sum(px - r, py - r, px + r, py + r) > 0;
+  }
+
+  private applyLook() {
+    this.camera.rotation.order = "YXZ";
+    this.camera.rotation.set(this.pitch, this.yaw, 0);
+  }
+
+  private tick = () => {
+    if (this.disposed) return;
+    // 연출(시작 장면, 카메라 이동)은 실제 시간으로 진행해 느린 기기에서도 제때 끝나게 하고,
+    // 걷기 이동은 충돌 검사가 건너뛰지 않게 한 프레임을 짧게 자른다.
+    const elapsed = Math.min(1, this.clock.getDelta());
+    const dt = Math.min(0.05, elapsed);
+
+    if (this.intro) {
+      this.intro.t += elapsed;
+      const p = Math.min(1, this.intro.t / this.intro.duration);
+      const wallP = easeOut(Math.min(1, p / 0.6));
+      const target = this.cutaway ? Math.min(1, this.wallHeight) : this.wallHeight;
+      this.applyHeights(target * wallP);
+      const n = this.furniture.children.length;
+      this.furniture.children.forEach((g, i) => {
+        const start = 0.45 + (0.4 * i) / Math.max(1, n);
+        const fp = easeOut(Math.max(0, Math.min(1, (p - start) / 0.25)));
+        g.position.y = (1 - fp) * 1.2;
+        g.visible = p >= start;
+      });
+      if (p >= 1) {
+        this.intro = null;
+        this.applyWallScale();
+        this.furniture.children.forEach((g) => ((g.position.y = 0), (g.visible = true)));
+        this.updateGizmo();
+      }
+    }
+
+    if (this.cameraTween) {
+      const tw = this.cameraTween;
+      tw.t = Math.min(1, tw.t + elapsed / 0.6);
+      const e = easeInOut(tw.t);
+      this.camera.position.lerpVectors(tw.from, tw.to, e);
+      this.controls.target.lerpVectors(tw.fromTarget, tw.toTarget, e);
+      if (tw.t >= 1) this.cameraTween = null;
+    }
+
+    if (this.mode === "walk") {
+      let fx = this.moveInput.x;
+      let fy = this.moveInput.y;
+      if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) fy += 1;
+      if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) fy -= 1;
+      if (this.keys.has("KeyA")) fx -= 1;
+      if (this.keys.has("KeyD")) fx += 1;
+      if (this.keys.has("ArrowLeft")) this.yaw += 1.8 * dt;
+      if (this.keys.has("ArrowRight")) this.yaw -= 1.8 * dt;
+      const len = Math.hypot(fx, fy);
+      if (len > 1) (fx /= len), (fy /= len);
+      if (len > 0.01) {
+        const sin = Math.sin(this.yaw);
+        const cos = Math.cos(this.yaw);
+        // 카메라 정면은 -Z, 오른쪽은 +X 를 yaw 만큼 돌린 방향
+        const dx = (fx * cos - fy * sin) * WALK_SPEED * dt;
+        const dz = (-fx * sin - fy * cos) * WALK_SPEED * dt;
+        const pos = this.camera.position;
+        if (!this.blocked(pos.x + dx, pos.z + dz)) {
+          pos.x += dx;
+          pos.z += dz;
+        } else if (!this.blocked(pos.x + dx, pos.z)) {
+          pos.x += dx;
+        } else if (!this.blocked(pos.x, pos.z + dz)) {
+          pos.z += dz;
+        }
+      }
+      this.applyLook();
+    } else {
+      this.controls.update();
+    }
+
+    if (this.hover) this.updateHover();
+    if (this.gizmo.visible) {
+      // 손잡이는 멀리서도 누를 만한 크기로
+      const k = this.gizmoKnob.getWorldPosition(new THREE.Vector3());
+      const need = KNOB_MIN_PX * this.metersPerPixel(this.camera.position.distanceTo(k));
+      this.gizmoKnob.scale.setScalar(Math.max(1, need / KNOB_RADIUS));
+    }
+
+    this.renderer.render(this.scene, this.camera);
+    this.emitSelectionScreen();
+  };
+
+  /** 카메라에서 dist 만큼 떨어진 곳에서 화면 1px 이 몇 m 인지 */
+  private metersPerPixel(dist: number) {
+    const h = Math.max(1, this.renderer.domElement.clientHeight);
+    return (2 * Math.tan((this.camera.fov * Math.PI) / 360) * dist) / h;
+  }
+
+  /** 월드 좌표 → 캔버스 기준 화면 px. 카메라 뒤면 null */
+  private toScreen(v: THREE.Vector3): ScreenPoint | null {
+    const el = this.renderer.domElement;
+    const p = v.clone().project(this.camera);
+    if (p.z < -1 || p.z > 1) return null;
+    return { x: ((p.x + 1) / 2) * el.clientWidth, y: ((1 - p.y) / 2) * el.clientHeight };
+  }
+
+  private emitSelectionScreen() {
+    const cb = this.handlers.onSelectionScreen;
+    if (!cb) return;
+    const f = this.selected();
+    let s: SelectionScreen | null = null;
+    if (f && this.gizmo.visible) {
+      const c = this.gizmo.position;
+      const center = this.toScreen(new THREE.Vector3(c.x, f.h / 200, c.z));
+      const top = this.toScreen(new THREE.Vector3(c.x, f.h / 100 + 0.15, c.z));
+      const knob = this.toScreen(this.gizmoKnob.getWorldPosition(new THREE.Vector3()));
+      if (center && top && knob) s = { center, top, knob };
+    }
+    const key = s ? [s.center, s.top, s.knob].map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ") : "";
+    if (key === this.lastScreen) return;
+    this.lastScreen = key;
+    cb(s);
+  }
+
+  private resize() {
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    this.renderer.setSize(w, h, false);
+    this.renderer.domElement.style.width = "100%";
+    this.renderer.domElement.style.height = "100%";
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.applyFov();
+  }
+
+  private onKeyDown = (e: KeyboardEvent) => {
+    if (this.mode !== "walk") return;
+    const target = e.target as HTMLElement | null;
+    if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+    if (/^(Key[WASD]|Arrow(Up|Down|Left|Right))$/.test(e.code)) {
+      this.keys.add(e.code);
+      e.preventDefault();
+    }
+  };
+
+  private onKeyUp = (e: KeyboardEvent) => {
+    this.keys.delete(e.code);
+  };
+
+  private onBlur = () => {
+    this.keys.clear();
+    this.moveInput = { x: 0, y: 0 };
+  };
+
+  private onPointerDown = (e: PointerEvent) => {
+    if (this.mode !== "walk" || this.dragging) return;
+    this.dragging = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    this.renderer.domElement.setPointerCapture(e.pointerId);
+  };
+
+  private onPointerMove = (e: PointerEvent) => {
+    if (this.mode !== "walk" || !this.dragging || this.dragging.id !== e.pointerId) return;
+    const dx = e.clientX - this.dragging.x;
+    const dy = e.clientY - this.dragging.y;
+    this.dragging.x = e.clientX;
+    this.dragging.y = e.clientY;
+    this.yaw -= dx * 0.005;
+    this.pitch = Math.max(-1.2, Math.min(1.2, this.pitch - dy * 0.005));
+  };
+
+  private onPointerUp = (e: PointerEvent) => {
+    if (this.dragging?.id === e.pointerId) this.dragging = null;
+  };
+
+  // -------------------------------------------------------------------------
+  // 가구 끌어 옮기기·돌리기 (둘러보기에서만)
+  // -------------------------------------------------------------------------
+
+  private setRay(clientX: number, clientY: number) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
+      -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1,
+    );
+    this.raycaster.setFromCamera(ndc, this.camera);
+  }
+
+  private planePoint(clientX: number, clientY: number, plane: THREE.Plane) {
+    this.setRay(clientX, clientY);
+    return this.raycaster.ray.intersectPlane(plane, new THREE.Vector3());
+  }
+
+  /** 누른 곳에서 가장 앞에 보이는 가구. 벽이 앞을 가리면 null */
+  private pickFurniture(clientX: number, clientY: number) {
+    this.setRay(clientX, clientY);
+    const hit = this.raycaster.intersectObjects([this.furniture, this.walls, this.sill, this.lintel], true)[0];
+    if (!hit) return null;
+    let o: THREE.Object3D | null = hit.object;
+    while (o && o.parent !== this.furniture) o = o.parent;
+    if (!o) return null;
+    return { id: o.userData.id as string, point: hit.point };
+  }
+
+  /** 선택한 가구의 손잡이나 고리 위를 눌렀는가 */
+  private onRotateHandle(clientX: number, clientY: number) {
+    if (!this.gizmo.visible) return false;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const knob = this.toScreen(this.gizmoKnob.getWorldPosition(new THREE.Vector3()));
+    if (knob && Math.hypot(clientX - rect.left - knob.x, clientY - rect.top - knob.y) <= KNOB_HIT_PX) return true;
+    const p = this.planePoint(clientX, clientY, new THREE.Plane(new THREE.Vector3(0, 1, 0), 0));
+    if (!p) return false;
+    const c = this.gizmo.position;
+    const tol = Math.max(0.12, RING_HIT_PX * this.metersPerPixel(this.camera.position.distanceTo(p)));
+    return Math.abs(Math.hypot(p.x - c.x, p.z - c.z) - this.gizmoR) <= tol;
+  }
+
+  private onEditDown = (e: PointerEvent) => {
+    const el = this.renderer.domElement;
+    if (e.target !== el || this.mode !== "orbit" || this.intro || this.gesture) return;
+    if (!e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return; // 두 손가락, 오른쪽 버튼은 카메라 조작
+    const base = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      active: false,
+      offset: { x: 0, z: 0 },
+      startDeg: 0,
+      startAngle: 0,
+      deg: 0,
+    };
+    const sel = this.selected();
+    let g: Gesture | null = null;
+    if (sel && this.onRotateHandle(e.clientX, e.clientY)) {
+      const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+      const p = this.planePoint(e.clientX, e.clientY, plane);
+      if (p) {
+        const c = this.gizmo.position;
+        g = {
+          ...base,
+          kind: "rotate",
+          id: sel.id,
+          plane,
+          startDeg: sel.rotation,
+          startAngle: Math.atan2(p.z - c.z, p.x - c.x),
+          deg: sel.rotation,
+          x: sel.x,
+          y: sel.y,
+        };
+      }
+    }
+    if (!g) {
+      const hit = this.pickFurniture(e.clientX, e.clientY);
+      const f = hit && this.input.furniture.find((x) => x.id === hit.id);
+      if (!hit || !f) {
+        this.tap = { id: e.pointerId, x: e.clientX, y: e.clientY };
+        return; // 빈 곳: 카메라를 돌린다
+      }
+      if (f.id !== this.selectedId) {
+        this.setSelected(f.id);
+        this.handlers.onSelect?.(f.id);
+      }
+      const c = this.toWorld(f.x, f.y);
+      g = {
+        ...base,
+        kind: "move",
+        id: f.id,
+        plane: new THREE.Plane(new THREE.Vector3(0, 1, 0), -hit.point.y),
+        offset: { x: c.x - hit.point.x, z: c.z - hit.point.z },
+        x: f.x,
+        y: f.y,
+        deg: f.rotation,
+      };
+    }
+    this.gesture = g;
+    this.tap = null;
+    this.controls.enabled = false;
+    e.stopPropagation(); // OrbitControls 가 카메라를 돌리지 않게
+    el.setPointerCapture(e.pointerId);
+    el.style.cursor = "grabbing";
+  };
+
+  private onEditMove = (e: PointerEvent) => {
+    const g = this.gesture;
+    if (!g) {
+      if (e.pointerType === "mouse" && e.buttons === 0 && this.mode === "orbit") this.hover = { x: e.clientX, y: e.clientY };
+      return;
+    }
+    if (g.pointerId !== e.pointerId) return;
+    e.stopPropagation();
+    if (!g.active) {
+      if (Math.hypot(e.clientX - g.startX, e.clientY - g.startY) < DRAG_SLOP) return;
+      g.active = true;
+    }
+    const obj = this.groupOf(g.id);
+    const p = this.planePoint(e.clientX, e.clientY, g.plane);
+    if (!obj || !p) return;
+    if (g.kind === "move") {
+      const x = Math.max(0, Math.min(this.input.width, (p.x + g.offset.x) / this.mPerPx + this.center.x));
+      const y = Math.max(0, Math.min(this.input.height, (p.z + g.offset.z) / this.mPerPx + this.center.y));
+      if (x === g.x && y === g.y) return;
+      g.x = x;
+      g.y = y;
+      const w = this.toWorld(x, y);
+      obj.position.x = w.x;
+      obj.position.z = w.z;
+      this.updateGizmo();
+      this.handlers.onMove?.(g.id, x, y, false);
+    } else {
+      const c = this.gizmo.position;
+      let deg = g.startDeg + ((Math.atan2(p.z - c.z, p.x - c.x) - g.startAngle) * 180) / Math.PI;
+      // 2D 화면과 같이 15도 눈금 4도 안이면 맞춘다
+      const snapped = Math.round(deg / 15) * 15;
+      deg = Math.abs(deg - snapped) <= 4 ? snapped : Math.round(deg);
+      deg = ((deg % 360) + 360) % 360;
+      if (deg === g.deg) return;
+      g.deg = deg;
+      obj.rotation.y = (-deg * Math.PI) / 180;
+      this.updateGizmo();
+      this.handlers.onRotate?.(g.id, deg, false);
+    }
+  };
+
+  private onEditUp = (e: PointerEvent) => {
+    const g = this.gesture;
+    if (g && g.pointerId === e.pointerId) {
+      e.stopPropagation();
+      this.endGesture(true);
+      return;
+    }
+    const t = this.tap;
+    if (t && t.id === e.pointerId) {
+      this.tap = null;
+      // 빈 곳을 톡 누르면 선택을 푼다 (끌어서 카메라를 돌린 것은 제외)
+      if (e.type === "pointerup" && this.selectedId && Math.hypot(e.clientX - t.x, e.clientY - t.y) < DRAG_SLOP) {
+        this.setSelected(null);
+        this.handlers.onSelect?.(null);
+      }
+    }
+  };
+
+  /** 끌기를 끝낸다. commit 이면 마지막 값을 done=true 로 알린다 */
+  private endGesture(commit: boolean) {
+    const g = this.gesture;
+    if (!g) return;
+    this.gesture = null;
+    const el = this.renderer.domElement;
+    if (el.hasPointerCapture(g.pointerId)) el.releasePointerCapture(g.pointerId);
+    el.style.cursor = "";
+    this.controls.enabled = this.mode === "orbit";
+    if (commit && g.active) {
+      if (g.kind === "move") this.handlers.onMove?.(g.id, g.x, g.y, true);
+      else this.handlers.onRotate?.(g.id, g.deg, true);
+    }
+    this.updateGizmo();
+  }
+
+  private onLeave = () => {
+    this.hover = null;
+    if (!this.gesture) this.renderer.domElement.style.cursor = "";
+  };
+
+  /** 마우스가 가구 위면 옮기기, 고리 위면 돌리기 커서 */
+  private updateHover() {
+    const h = this.hover!;
+    this.hover = null;
+    if (this.gesture || this.mode !== "orbit" || this.intro) return;
+    const cursor = this.onRotateHandle(h.x, h.y) ? "grab" : this.pickFurniture(h.x, h.y) ? "move" : "";
+    this.renderer.domElement.style.cursor = cursor;
+  }
+
+  dispose() {
+    this.disposed = true;
+    this.renderer.setAnimationLoop(null);
+    this.resizeObserver.disconnect();
+    window.removeEventListener("keydown", this.onKeyDown);
+    window.removeEventListener("keyup", this.onKeyUp);
+    window.removeEventListener("blur", this.onBlur);
+    this.container.removeEventListener("pointerdown", this.onEditDown, true);
+    this.container.removeEventListener("pointermove", this.onEditMove, true);
+    this.container.removeEventListener("pointerup", this.onEditUp, true);
+    this.container.removeEventListener("pointercancel", this.onEditUp, true);
+    this.controls.dispose();
+    this.scene.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      o.geometry.dispose();
+      // 바닥 재질은 여기서, 벽·창문 재질은 ownMaterials 에서 정리한다. 가구 재질은 공유 캐시(disposeMaterials)에서 정리한다.
+      if (o.parent === this.scene) (o.material as THREE.Material).dispose();
+    });
+    for (const m of this.ownMaterials) m.dispose();
+    this.floorTexture.dispose();
+    disposeMaterials();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+}
+
+function easeOut(t: number) {
+  return 1 - Math.pow(1 - t, 3);
+}
+
+function easeInOut(t: number) {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+function prefersReducedMotion() {
+  return typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+type Box = { x0: number; x1: number; z0: number; z1: number };
+
+/** 바닥(y=0)에서 높이 h 까지 선 상자들. 옆면과 윗면을 따로 돌려준다 (윗면은 다른 색을 칠한다) */
+function boxGeometry(boxes: Box[], h: number) {
+  const side: number[] = [];
+  const sideN: number[] = [];
+  const top: number[] = [];
+  const topN: number[] = [];
+  const quad = (pos: number[], nor: number[], pts: number[][], n: number[]) => {
+    const [a, b, c, d] = pts;
+    pos.push(...a, ...b, ...c, ...a, ...c, ...d);
+    for (let i = 0; i < 6; i++) nor.push(...n);
+  };
+  for (const { x0, x1, z0, z1 } of boxes) {
+    quad(top, topN, [[x0, h, z0], [x0, h, z1], [x1, h, z1], [x1, h, z0]], [0, 1, 0]);
+    quad(side, sideN, [[x0, 0, z1], [x1, 0, z1], [x1, h, z1], [x0, h, z1]], [0, 0, 1]);
+    quad(side, sideN, [[x1, 0, z0], [x0, 0, z0], [x0, h, z0], [x1, h, z0]], [0, 0, -1]);
+    quad(side, sideN, [[x1, 0, z1], [x1, 0, z0], [x1, h, z0], [x1, h, z1]], [1, 0, 0]);
+    quad(side, sideN, [[x0, 0, z0], [x0, 0, z1], [x0, h, z1], [x0, h, z0]], [-1, 0, 0]);
+  }
+  const make = (pos: number[], nor: number[]) => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
+    return g;
+  };
+  return { side: make(side, sideN), top: make(top, topN) };
+}
