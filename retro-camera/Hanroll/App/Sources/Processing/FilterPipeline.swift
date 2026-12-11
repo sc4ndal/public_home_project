@@ -69,21 +69,14 @@ enum FilterPipeline {
                 "inputTargetNeutral": CIVector(x: 6500, y: 0),
             ])
         }
-        img = img.applyingFilter("CIColorControls", parameters: [
-            kCIInputSaturationKey: r.bodySaturation,
-            kCIInputContrastKey: r.contrast,
-            kCIInputBrightnessKey: 0,
-        ])
-        if r.highlightRolloff > 0.001 {
-            let k = r.highlightRolloff
-            img = img.applyingFilter("CIToneCurve", parameters: [
-                "inputPoint0": CIVector(x: 0, y: 0),
-                "inputPoint1": CIVector(x: 0.25, y: 0.25),
-                "inputPoint2": CIVector(x: 0.5, y: 0.5),
-                "inputPoint3": CIVector(x: 0.75, y: 0.75 - 0.06 * k),
-                "inputPoint4": CIVector(x: 1, y: 1 - 0.12 * k),
+        if abs(r.bodySaturation - 1) > 0.001 {
+            img = img.applyingFilter("CIColorControls", parameters: [
+                kCIInputSaturationKey: r.bodySaturation, kCIInputContrastKey: 1, kCIInputBrightnessKey: 0,
             ])
         }
+        // 대비·하이라이트 롤오프는 여기서 하지 않는다. Core Image 커널은 선형 광량에서 돌아서
+        // CIColorControls 대비가 화면 밝기 0.74를 축으로 늘어나 중간톤·암부를 크게 어둡게 만들었다.
+        // 필름 단계의 sRGB LUT에서 18% 회색을 축으로 적용한다(FilmTone).
         return img
     }
 
@@ -316,9 +309,10 @@ enum FilterPipeline {
     private static let cubeCache = NSCache<NSString, NSData>()
 
     static func cubeData(for r: FilterRecipe) -> Data {
-        let key = "\(r.curves.hashValue)-\(r.filmSaturation)-\(r.shadowTint)-\(r.highlightTint)" as NSString
+        let key = "\(r.contrast)-\(r.highlightRolloff)-\(r.curves.hashValue)-\(r.filmSaturation)-\(r.shadowTint)-\(r.highlightTint)" as NSString
         if let cached = cubeCache.object(forKey: key) { return cached as Data }
-        let floats = ColorCubeBuilder.build(curves: r.curves, saturation: r.filmSaturation,
+        let floats = ColorCubeBuilder.build(contrast: r.contrast, highlightRolloff: r.highlightRolloff,
+                                            curves: r.curves, saturation: r.filmSaturation,
                                             shadowTint: r.shadowTint, highlightTint: r.highlightTint)
         let data = floats.withUnsafeBufferPointer { Data(buffer: $0) }
         cubeCache.setObject(data as NSData, forKey: key)
