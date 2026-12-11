@@ -76,51 +76,125 @@ public struct ToneCurve: Hashable {
     }
 }
 
-/// 필름 커브·필름 채도·암부/하이라이트 색 이동을 하나의 3D LUT로 합친다.
-/// 결과는 CIColorCube 형식(RGBA float, 빨강이 가장 빠르게 변함)이다.
+/// 필름 룩의 대비·하이라이트 롤오프. sRGB 감마 값(화면 밝기)에 적용한다.
+/// Core Image는 선형 광량에서 커널을 돌리므로 CIColorControls 대비는 선형 0.5(화면 밝기 0.74)를 축으로 늘어나
+/// 중간 회색과 암부를 크게 어둡게 만든다. 그래서 대비는 여기서 18% 회색을 축으로 만들어 필름 LUT에 넣는다.
+public enum FilmTone {
+    /// 18% 회색의 sRGB 값. 대비를 바꿔도 이 밝기는 그대로다.
+    public static let midGray = srgbEncode(0.18)
+
+    /// 대비 S 곡선: 18% 회색에서 기울기 c, 0과 1은 고정(하드 클리핑 없음). c = 1이면 항등.
+    public static func contrastCurve(_ contrast: Double) -> ToneCurve {
+        let c = contrast.isFinite ? min(max(contrast, 0.5), 2) : 1
+        guard abs(c - 1) > 1e-6 else { return .identity }
+        let p = midGray
+        let lo = min(max(p - (p - 0.25) * c, 0.02), p - 0.02)
+        let hi = min(max(p + (0.75 - p) * c, p + 0.02), 0.98)
+        return ToneCurve(points: [[0, 0], [0.25, lo], [p, p], [0.75, hi], [1, 1]]) ?? .identity
+    }
+
+    /// 하이라이트 롤오프: 선형 광량 0.75 → 0.75 − 0.06k, 1 → 1 − 0.12k(중간 이하는 그대로)를 sRGB 값으로 옮긴 곡선.
+    public static func rolloffCurve(_ rolloff: Double) -> ToneCurve {
+        let k = rolloff.isFinite ? min(max(rolloff, 0), 1) : 0
+        guard k > 1e-6 else { return .identity }
+        let p = midGray
+        return ToneCurve(points: [
+            [0, 0], [p, p], [srgbEncode(0.5), srgbEncode(0.5)],
+            [srgbEncode(0.75), srgbEncode(0.75 - 0.06 * k)],
+            [1, srgbEncode(1 - 0.12 * k)],
+        ]) ?? .identity
+    }
+
+    /// 선형 광량 → sRGB 감마 값
+    public static func srgbEncode(_ x: Double) -> Double {
+        let v = x.isFinite ? min(max(x, 0), 1) : 0
+        return v <= 0.0031308 ? 12.92 * v : 1.055 * pow(v, 1 / 2.4) - 0.055
+    }
+
+    /// sRGB 감마 값 → 선형 광량
+    public static func srgbDecode(_ x: Double) -> Double {
+        let v = x.isFinite ? min(max(x, 0), 1) : 0
+        return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4)
+    }
+}
+
+/// 대비·하이라이트 롤오프 → 필름 커브 → 필름 채도 → 암부/하이라이트 색 이동을 하나의 3D LUT로 합친다.
+/// 입력·출력은 sRGB 감마 값이다. 결과는 CIColorCube 형식(RGBA float, 빨강이 가장 빠르게 변함)이다.
 public enum ColorCubeBuilder {
     public static let defaultDimension = 32
 
-    public static func build(curves: RGBCurves,
+    /// 한 색에 LUT와 같은 변환을 적용한다(테스트·검증용).
+    public static func map(_ rgb: (Double, Double, Double),
+                           contrast: Double = 1, highlightRolloff: Double = 0,
+                           curves: RGBCurves, saturation: Double,
+                           shadowTint: [Double], highlightTint: [Double]) -> (Double, Double, Double) {
+        Mapper(contrast: contrast, highlightRolloff: highlightRolloff, curves: curves, saturation: saturation,
+               shadowTint: shadowTint, highlightTint: highlightTint).map(rgb)
+    }
+
+    public static func build(contrast: Double = 1,
+                             highlightRolloff: Double = 0,
+                             curves: RGBCurves,
                              saturation: Double,
                              shadowTint: [Double],
                              highlightTint: [Double],
                              dimension: Int = defaultDimension) -> [Float] {
         let n = max(2, dimension)
-        let cr = ToneCurve(points: curves.r) ?? .identity
-        let cg = ToneCurve(points: curves.g) ?? .identity
-        let cb = ToneCurve(points: curves.b) ?? .identity
-        let sat = saturation.isFinite ? min(max(saturation, 0), 2) : 1
-        let st = tintVector(shadowTint), ht = tintVector(highlightTint)
+        let mapper = Mapper(contrast: contrast, highlightRolloff: highlightRolloff, curves: curves, saturation: saturation,
+                            shadowTint: shadowTint, highlightTint: highlightTint)
         var out = [Float](repeating: 0, count: n * n * n * 4)
         var idx = 0
         let step = 1.0 / Double(n - 1)
         for bi in 0..<n {
             for gi in 0..<n {
                 for ri in 0..<n {
-                    var r = cr.value(at: Double(ri) * step)
-                    var g = cg.value(at: Double(gi) * step)
-                    var b = cb.value(at: Double(bi) * step)
-                    // Rec.709 휘도 기준 채도
-                    let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
-                    r = luma + (r - luma) * sat
-                    g = luma + (g - luma) * sat
-                    b = luma + (b - luma) * sat
-                    // 암부·하이라이트 색 이동
-                    let ws = (1 - luma) * (1 - luma)
-                    let wh = luma * luma
-                    r += st[0] * ws + ht[0] * wh
-                    g += st[1] * ws + ht[1] * wh
-                    b += st[2] * ws + ht[2] * wh
-                    out[idx] = Float(min(max(r, 0), 1))
-                    out[idx + 1] = Float(min(max(g, 0), 1))
-                    out[idx + 2] = Float(min(max(b, 0), 1))
+                    let (r, g, b) = mapper.map((Double(ri) * step, Double(gi) * step, Double(bi) * step))
+                    out[idx] = Float(r)
+                    out[idx + 1] = Float(g)
+                    out[idx + 2] = Float(b)
                     out[idx + 3] = 1
                     idx += 4
                 }
             }
         }
         return out
+    }
+
+    private struct Mapper {
+        let tone: (ToneCurve, ToneCurve)
+        let cr: ToneCurve, cg: ToneCurve, cb: ToneCurve
+        let sat: Double
+        let st: [Double], ht: [Double]
+
+        init(contrast: Double, highlightRolloff: Double, curves: RGBCurves, saturation: Double,
+             shadowTint: [Double], highlightTint: [Double]) {
+            tone = (FilmTone.contrastCurve(contrast), FilmTone.rolloffCurve(highlightRolloff))
+            cr = ToneCurve(points: curves.r) ?? .identity
+            cg = ToneCurve(points: curves.g) ?? .identity
+            cb = ToneCurve(points: curves.b) ?? .identity
+            sat = saturation.isFinite ? min(max(saturation, 0), 2) : 1
+            st = ColorCubeBuilder.tintVector(shadowTint)
+            ht = ColorCubeBuilder.tintVector(highlightTint)
+        }
+
+        func map(_ rgb: (Double, Double, Double)) -> (Double, Double, Double) {
+            func shaped(_ x: Double) -> Double { tone.1.value(at: tone.0.value(at: x)) }
+            var r = cr.value(at: shaped(rgb.0))
+            var g = cg.value(at: shaped(rgb.1))
+            var b = cb.value(at: shaped(rgb.2))
+            // Rec.709 휘도 기준 채도
+            let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
+            r = luma + (r - luma) * sat
+            g = luma + (g - luma) * sat
+            b = luma + (b - luma) * sat
+            // 암부·하이라이트 색 이동
+            let ws = (1 - luma) * (1 - luma)
+            let wh = luma * luma
+            r += st[0] * ws + ht[0] * wh
+            g += st[1] * ws + ht[1] * wh
+            b += st[2] * ws + ht[2] * wh
+            return (min(max(r, 0), 1), min(max(g, 0), 1), min(max(b, 0), 1))
+        }
     }
 
     private static func tintVector(_ v: [Double]) -> [Double] {
