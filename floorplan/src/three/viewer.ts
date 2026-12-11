@@ -1,9 +1,10 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import type { Furniture, WallMask } from "../lib/types";
+import { distToSegment, doorFrame } from "../lib/doors";
+import type { Door, Furniture, WallMask } from "../lib/types";
 import { pickWalkStart } from "../lib/walk";
 import { integral, mergeRects, WALL, WINDOW, type Rect } from "../lib/walls";
-import { WINDOW_TOP } from "../lib/types";
+import { DOOR_TOP, WINDOW_TOP } from "../lib/types";
 import { buildFurniture, disposeGroup, disposeMaterials } from "./models";
 
 export type ViewerInput = {
@@ -16,6 +17,7 @@ export type ViewerInput = {
   /** 창문 아래 벽 높이 cm */
   windowSill: number;
   furniture: Furniture[];
+  doors: Door[];
 };
 
 export type ViewMode = "orbit" | "walk";
@@ -40,6 +42,30 @@ export type ViewerHandlers = {
   onRotate?: (id: string, deg: number, done: boolean) => void;
   /** 매 프레임 선택한 가구의 화면 위치. 선택이 없거나 화면 밖이면 null */
   onSelectionScreen?: (s: SelectionScreen | null) => void;
+  /** 문이 열리고 닫히거나, 걸어보기에서 가까운 문이 바뀌면 */
+  onDoors?: (s: DoorsState) => void;
+};
+
+/** 문 상태: 전체 수, 열린 수, 걸어보기에서 바로 앞의 문 */
+export type DoorsState = { total: number; open: number; near: { id: string; open: boolean } | null };
+
+/** 3D 문 하나 */
+type DoorView = {
+  id: string;
+  /** 경첩 축. rotation.y = baseYaw + openYaw × 열린 정도 */
+  pivot: THREE.Group;
+  /** 문틀과 문짝: 보이는 벽 높이가 문보다 낮으면 같이 줄인다 */
+  frame: THREE.Group;
+  lintel: THREE.Mesh;
+  baseYaw: number;
+  openYaw: number;
+  leafLen: number;
+  /** 문 가운데 (월드) */
+  cx: number;
+  cz: number;
+  open: boolean;
+  /** 0 닫힘 ~ 1 열림 */
+  t: number;
 };
 
 type Gesture = {
@@ -80,6 +106,12 @@ const KNOB_RADIUS = 0.09; // m
 const KNOB_MIN_PX = 10; // 손잡이는 멀리서 봐도 이 반지름(px)보다 작아지지 않는다
 const KNOB_HIT_PX = 24; // 손잡이를 누른 것으로 보는 반경 (손가락 고려)
 const RING_HIT_PX = 14; // 고리 위를 누른 것으로 보는 폭의 반
+const DOOR_COLOR = "#f1ece3";
+const DOOR_FRAME = "#fbfaf7";
+const DOOR_LEAF_T = 0.04; // 문짝 두께 (m)
+const DOOR_JAMB = 0.03; // 문틀 폭
+const DOOR_SECONDS = 0.45; // 여닫는 데 걸리는 시간
+const DOOR_REACH = 2.2; // 걸어보기: 이만큼 가까운 문을 F 로 연다 (m)
 
 /**
  * 평면도 3D 보기.
@@ -101,6 +133,14 @@ export class Viewer {
   private ownMaterials = new Set<THREE.Material>();
   private windowSill: number;
   private furniture = new THREE.Group();
+  private doorGroup = new THREE.Group();
+  private doors: DoorView[] = [];
+  private doorTop: number;
+  private lastDoors = "";
+  /** 문을 누른 위치: 거의 안 움직이고 떼면 그 문을 여닫는다 */
+  private doorTap: { id: number; x: number; y: number; door: string } | null = null;
+  /** 바닥에 보이는 집(벽)의 범위. 처음 시점을 맞출 때 쓴다 (월드 m) */
+  private bounds = { x0: 0, x1: 0, z0: 0, z1: 0 };
   private floorTexture: THREE.CanvasTexture;
   private resizeObserver: ResizeObserver;
   private clock = new THREE.Clock();
@@ -113,7 +153,7 @@ export class Viewer {
   private pitch = 0;
   private keys = new Set<string>();
   private moveInput = { x: 0, y: 0 };
-  private dragging: { id: number; x: number; y: number } | null = null;
+  private dragging: { id: number; x: number; y: number; sx: number; sy: number } | null = null;
   // 가구 고치기
   private handlers: ViewerHandlers = {};
   private selectedId: string | null = null;
@@ -136,6 +176,8 @@ export class Viewer {
   private tap: { id: number; x: number; y: number } | null = null;
   private hover: { x: number; y: number } | null = null;
   private lastScreen = "";
+  /** 사용자가 카메라를 움직였는지. 안 움직였으면 화면 크기가 바뀔 때 다시 맞춘다 */
+  private viewTouched = false;
   private intro: { t: number; duration: number } | null = null;
   private cameraTween: { from: THREE.Vector3; to: THREE.Vector3; fromTarget: THREE.Vector3; toTarget: THREE.Vector3; t: number } | null = null;
   private sat: ReturnType<typeof integral>;
@@ -154,6 +196,7 @@ export class Viewer {
     this.center = { x: input.width / 2, y: input.height / 2 };
     this.wallHeight = input.wallHeight / 100;
     this.windowSill = input.windowSill / 100;
+    this.doorTop = Math.min(DOOR_TOP / 100, this.wallHeight);
     this.sat = integral(input.mask);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -197,7 +240,8 @@ export class Viewer {
     this.scene.add(floor);
 
     this.buildWalls();
-    this.scene.add(this.walls, this.sill, this.lintel, this.glass, this.railLow, this.railHigh);
+    this.buildDoors();
+    this.scene.add(this.walls, this.sill, this.lintel, this.glass, this.railLow, this.railHigh, this.doorGroup);
     this.updateFurniture(input.furniture);
     this.scene.add(this.furniture);
 
@@ -214,6 +258,7 @@ export class Viewer {
     this.controls.maxPolarAngle = Math.PI / 2 - 0.04;
     this.controls.minDistance = 1;
     this.controls.maxDistance = span * 4;
+    this.controls.addEventListener("start", this.onControlsStart);
     this.resetView(false);
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -265,7 +310,18 @@ export class Viewer {
     const cap = material(WALL_TOP);
 
     // 높이 1 로 만들고 그룹 크기로 늘인다
-    const walls = boxGeometry(mergeRects(mask, WALL).map(toBox), 1);
+    const wallBoxes = mergeRects(mask, WALL).map(toBox);
+    const walls = boxGeometry(wallBoxes, 1);
+    if (wallBoxes.length) {
+      this.bounds = {
+        x0: Math.min(...wallBoxes.map((b) => b.x0)),
+        x1: Math.max(...wallBoxes.map((b) => b.x1)),
+        z0: Math.min(...wallBoxes.map((b) => b.z0)),
+        z1: Math.max(...wallBoxes.map((b) => b.z1)),
+      };
+    } else {
+      this.bounds = { x0: -this.planW / 2, x1: this.planW / 2, z0: -this.planD / 2, z1: this.planD / 2 };
+    }
     this.walls.add(mesh(walls.side, side), mesh(walls.top, cap));
 
     const windows = mergeRects(mask, WINDOW).map(toBox);
@@ -305,6 +361,165 @@ export class Viewer {
     this.applyWallScale();
   }
 
+  /**
+   * 문: 문틀, 경첩에서 도는 문짝, 문 위의 벽(인방).
+   * 문짝은 열리는 쪽 벽면에 붙여 달아, 90도 열면 벽면을 따라 방 안쪽으로 선다.
+   */
+  private buildDoors() {
+    const side = new THREE.MeshStandardMaterial({ color: WALL_COLOR, roughness: 0.92 });
+    const cap = new THREE.MeshStandardMaterial({ color: WALL_TOP, roughness: 0.92 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: DOOR_COLOR, roughness: 0.55 });
+    const frameMat = new THREE.MeshStandardMaterial({ color: DOOR_FRAME, roughness: 0.6 });
+    const knobMat = new THREE.MeshStandardMaterial({ color: "#b9bcc1", roughness: 0.3, metalness: 0.6 });
+    for (const m of [side, cap, leafMat, frameMat, knobMat]) this.ownMaterials.add(m);
+    const mesh = (g: THREE.BufferGeometry, m: THREE.Material | THREE.Material[]) => {
+      const o = new THREE.Mesh(g, m);
+      o.castShadow = true;
+      o.receiveShadow = true;
+      return o;
+    };
+    const top = this.doorTop;
+    for (const d of this.input.doors) {
+      const { len, u, n } = doorFrame(d);
+      const L = len * this.mPerPx;
+      const T = Math.max(0.05, d.thickness * this.mPerPx);
+      if (L < 0.3) continue;
+      const h = this.toWorld(d.hinge.x, d.hinge.y);
+      const baseYaw = Math.atan2(-u.y, u.x);
+      const cx = h.x + (u.x * L) / 2;
+      const cz = h.z + (u.y * L) / 2;
+
+      // 문틀(양옆 기둥과 윗틀)
+      const frame = new THREE.Group();
+      frame.position.set(cx, 0, cz);
+      frame.rotation.y = baseYaw;
+      for (const sx of [-1, 1]) {
+        const post = mesh(new THREE.BoxGeometry(DOOR_JAMB, top, T + 0.012), frameMat);
+        post.position.set(sx * (L / 2 - DOOR_JAMB / 2), top / 2, 0);
+        frame.add(post);
+      }
+      const head = mesh(new THREE.BoxGeometry(L, DOOR_JAMB, T + 0.012), frameMat);
+      head.position.set(0, top - DOOR_JAMB / 2, 0);
+      frame.add(head);
+
+      // 문짝: 경첩 축(pivot)의 +x 방향으로 뻗는다
+      const leafLen = L - DOOR_JAMB * 2 - 0.004;
+      const leafH = top - DOOR_JAMB - 0.01;
+      const pivot = new THREE.Group();
+      const off = T / 2 - DOOR_LEAF_T / 2 - 0.005;
+      pivot.position.set(h.x + u.x * DOOR_JAMB + n.x * off, 0, h.z + u.y * DOOR_JAMB + n.y * off);
+      pivot.userData.doorId = d.id;
+      const leaf = mesh(new THREE.BoxGeometry(leafLen, leafH, DOOR_LEAF_T), leafMat);
+      leaf.position.set(leafLen / 2, 0.005 + leafH / 2, 0);
+      pivot.add(leaf);
+      // 손잡이 (양쪽)
+      for (const sz of [-1, 1]) {
+        const knob = mesh(new THREE.BoxGeometry(0.12, 0.02, 0.02), knobMat);
+        knob.position.set(leafLen - 0.1, 1.0, sz * (DOOR_LEAF_T / 2 + 0.03));
+        const stem = mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.03, 10).rotateX(Math.PI / 2), knobMat);
+        stem.position.set(leafLen - 0.06, 1.0, sz * (DOOR_LEAF_T / 2 + 0.015));
+        pivot.add(knob, stem);
+      }
+
+      // 문 위 벽: 윗면만 짙은 색 (BoxGeometry 면 순서 +x, -x, +y, -y, +z, -z)
+      const lintel = mesh(new THREE.BoxGeometry(L, 1, T), [side, side, cap, side, side, side]);
+      lintel.position.set(cx, 0, cz);
+      lintel.rotation.y = baseYaw;
+
+      // 도면의 열리는 쪽 n 으로 돌도록: +90도 회전은 +x 를 (u.y, -u.x) 쪽(= -n0)으로 보낸다
+      const openYaw = -d.side * (Math.PI / 2);
+      this.doorGroup.add(frame, pivot, lintel);
+      this.doors.push({ id: d.id, pivot, frame, lintel, baseYaw, openYaw, leafLen, cx, cz, open: false, t: 0 });
+      pivot.rotation.y = baseYaw;
+    }
+  }
+
+  /** 문 하나를 여닫는다 */
+  toggleDoor(id: string) {
+    const d = this.doors.find((x) => x.id === id);
+    if (!d) return;
+    d.open = !d.open;
+    this.emitDoors(true);
+  }
+
+  /** 모든 문을 열거나 닫는다 */
+  setAllDoors(open: boolean) {
+    for (const d of this.doors) d.open = open;
+    this.emitDoors(true);
+  }
+
+  /** F 키·화면 버튼: 걸어보기에서는 바로 앞의 문, 둘러보기에서는 모든 문 */
+  toggleDoorsByKey() {
+    if (this.mode === "walk") {
+      const near = this.nearDoor();
+      if (near) this.toggleDoor(near.id);
+      return;
+    }
+    if (!this.doors.length) return;
+    this.setAllDoors(this.doors.some((d) => !d.open));
+  }
+
+  /** 걸어보기: 가까우면서 앞쪽에 있는 문 */
+  private nearDoor() {
+    if (this.mode !== "walk") return null;
+    const p = this.camera.position;
+    const fx = -Math.sin(this.yaw);
+    const fz = -Math.cos(this.yaw);
+    let best: DoorView | null = null;
+    let bestScore = Infinity;
+    for (const d of this.doors) {
+      const dx = d.cx - p.x;
+      const dz = d.cz - p.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > DOOR_REACH) continue;
+      const facing = dist > 1e-3 ? (dx * fx + dz * fz) / dist : 1;
+      if (facing < -0.2 && dist > 1) continue; // 등 뒤의 문은 아주 가까울 때만
+      const score = dist - facing * 0.8;
+      if (score < bestScore) {
+        bestScore = score;
+        best = d;
+      }
+    }
+    return best;
+  }
+
+  private emitDoors(force = false) {
+    const cb = this.handlers.onDoors;
+    if (!cb) return;
+    const near = this.nearDoor();
+    const state: DoorsState = {
+      total: this.doors.length,
+      open: this.doors.filter((d) => d.open).length,
+      near: near ? { id: near.id, open: near.open } : null,
+    };
+    const key = `${state.total}|${state.open}|${state.near?.id ?? ""}|${state.near?.open ?? ""}`;
+    if (!force && key === this.lastDoors) return;
+    this.lastDoors = key;
+    cb(state);
+  }
+
+  /** 문짝을 열린 정도만큼 돌린다 (실제 시간으로) */
+  private animateDoors(elapsed: number) {
+    for (const d of this.doors) {
+      const target = d.open ? 1 : 0;
+      if (d.t === target) continue;
+      const step = elapsed / DOOR_SECONDS;
+      d.t = target > d.t ? Math.min(target, d.t + step) : Math.max(target, d.t - step);
+      d.pivot.rotation.y = d.baseYaw + d.openYaw * easeInOut(d.t);
+    }
+  }
+
+  /** 문짝이 걷는 사람을 막는가 (문짝을 선분으로 본다) */
+  private doorBlocks(x: number, z: number) {
+    for (const d of this.doors) {
+      const yaw = d.pivot.rotation.y;
+      const a = { x: d.pivot.position.x, y: d.pivot.position.z };
+      const b = { x: a.x + Math.cos(yaw) * d.leafLen, y: a.y - Math.sin(yaw) * d.leafLen };
+      if (distToSegment({ x, y: z }, a, b) < BODY_RADIUS + DOOR_LEAF_T / 2) return true;
+    }
+    return false;
+  }
+
   private applyWallScale() {
     this.applyHeights(this.cutaway ? Math.min(1, this.wallHeight) : this.wallHeight);
   }
@@ -329,6 +544,17 @@ export class Viewer {
     this.railLow.position.y = sill;
     this.railHigh.visible = railsOn && top >= fullTop - 1e-6;
     this.railHigh.position.y = top - FRAME_W;
+    // 문: 보이는 벽이 문보다 낮으면 문틀·문짝을 같이 줄이고, 높으면 문 위에 벽을 올린다
+    const doorScale = Math.min(1, H / this.doorTop);
+    const lintelH = H - this.doorTop;
+    for (const d of this.doors) {
+      d.frame.scale.y = doorScale;
+      d.pivot.scale.y = doorScale;
+      d.frame.visible = d.pivot.visible = H > 0.02;
+      d.lintel.visible = lintelH > 0.002;
+      d.lintel.scale.y = Math.max(0.001, lintelH);
+      d.lintel.position.y = this.doorTop + Math.max(0.001, lintelH) / 2;
+    }
   }
 
   /** 가구 목록을 반영한다. 모양이 같으면 위치·방향만 바꾸고, 크기·종류·색이 바뀐 것만 새로 만든다. */
@@ -355,6 +581,8 @@ export class Viewer {
       const p = this.toWorld(f.x, f.y);
       g.position.x = p.x;
       g.position.z = p.z;
+      g.userData.baseY = (f.elevation ?? 0) / 100;
+      if (!this.intro) g.position.y = g.userData.baseY;
       g.rotation.y = (-f.rotation * Math.PI) / 180;
     }
     for (const [id, g] of groups) {
@@ -422,6 +650,11 @@ export class Viewer {
     this.applyWallScale();
   }
 
+  getDoorsState(): DoorsState {
+    const near = this.nearDoor();
+    return { total: this.doors.length, open: this.doors.filter((d) => d.open).length, near: near ? { id: near.id, open: near.open } : null };
+  }
+
   setWindowSill(cm: number) {
     this.windowSill = cm / 100;
     this.applyWallScale();
@@ -460,6 +693,7 @@ export class Viewer {
       this.resetView(false);
     }
     this.updateGizmo();
+    this.emitDoors(true);
   }
 
   /** 걸어볼 때는 방 안이 넉넉히 보이게 시야를 넓힌다 (세로 화면은 더) */
@@ -471,18 +705,27 @@ export class Viewer {
     }
   }
 
-  /** 비스듬히 내려다보는 기본 시점 */
+  /** 비스듬히 내려다보는 기본 시점. 집(벽 범위)이 화면 가로·세로에 꽉 차게 거리를 정한다 */
   resetView(animate = true) {
-    const span = Math.max(this.planW, this.planD);
-    const to = new THREE.Vector3(span * 0.05, span * 0.85, span * 0.75);
-    this.moveCamera(to, new THREE.Vector3(0, 0, 0), animate);
+    const { x0, x1, z0, z1 } = this.bounds;
+    const target = new THREE.Vector3((x0 + x1) / 2, 0, (z0 + z1) / 2);
+    const dir = new THREE.Vector3(0.05, 0.85, 0.75).normalize();
+    const dist = this.fitDistance(x1 - x0, (z1 - z0) * 0.78 + this.wallHeight * 0.6, 1.06);
+    this.moveCamera(target.clone().addScaledVector(dir, dist), target, animate);
   }
 
   topView() {
-    const span = Math.max(this.planW, this.planD);
-    const fov = (this.camera.fov * Math.PI) / 180;
-    const dist = (span / 2 / Math.tan(fov / 2)) * 1.1;
-    this.moveCamera(new THREE.Vector3(0, dist, 0.01), new THREE.Vector3(0, 0, 0), true);
+    const { x0, x1, z0, z1 } = this.bounds;
+    const target = new THREE.Vector3((x0 + x1) / 2, 0, (z0 + z1) / 2);
+    const dist = this.fitDistance(x1 - x0, z1 - z0, 1.1) + this.wallHeight;
+    this.moveCamera(new THREE.Vector3(target.x, dist, target.z + 0.01), target, true);
+  }
+
+  /** 가로 w, 세로 h(m)가 화면에 들어오는 카메라 거리 */
+  private fitDistance(w: number, h: number, margin: number) {
+    const v = (this.camera.fov * Math.PI) / 360;
+    const hor = Math.atan(Math.tan(v) * Math.max(0.2, this.camera.aspect));
+    return Math.max(w / 2 / Math.tan(hor), h / 2 / Math.tan(v), 2) * margin;
   }
 
   private moveCamera(to: THREE.Vector3, target: THREE.Vector3, animate: boolean) {
@@ -524,7 +767,7 @@ export class Viewer {
     const py = z / this.mPerPx + this.center.y;
     const r = BODY_RADIUS / this.mPerPx;
     if (px < 0 || py < 0 || px > this.input.width || py > this.input.height) return true;
-    return this.sat.sum(px - r, py - r, px + r, py + r) > 0;
+    return this.sat.sum(px - r, py - r, px + r, py + r) > 0 || this.doorBlocks(x, z);
   }
 
   private applyLook() {
@@ -549,16 +792,18 @@ export class Viewer {
       this.furniture.children.forEach((g, i) => {
         const start = 0.45 + (0.4 * i) / Math.max(1, n);
         const fp = easeOut(Math.max(0, Math.min(1, (p - start) / 0.25)));
-        g.position.y = (1 - fp) * 1.2;
+        g.position.y = ((g.userData.baseY as number) ?? 0) + (1 - fp) * 1.2;
         g.visible = p >= start;
       });
       if (p >= 1) {
         this.intro = null;
         this.applyWallScale();
-        this.furniture.children.forEach((g) => ((g.position.y = 0), (g.visible = true)));
+        this.furniture.children.forEach((g) => ((g.position.y = (g.userData.baseY as number) ?? 0), (g.visible = true)));
         this.updateGizmo();
       }
     }
+
+    this.animateDoors(elapsed);
 
     if (this.cameraTween) {
       const tw = this.cameraTween;
@@ -611,6 +856,7 @@ export class Viewer {
 
     this.renderer.render(this.scene, this.camera);
     this.emitSelectionScreen();
+    if (this.mode === "walk") this.emitDoors();
   };
 
   /** 카메라에서 dist 만큼 떨어진 곳에서 화면 1px 이 몇 m 인지 */
@@ -634,8 +880,9 @@ export class Viewer {
     let s: SelectionScreen | null = null;
     if (f && this.gizmo.visible) {
       const c = this.gizmo.position;
-      const center = this.toScreen(new THREE.Vector3(c.x, f.h / 200, c.z));
-      const top = this.toScreen(new THREE.Vector3(c.x, f.h / 100 + 0.15, c.z));
+      const base = (f.elevation ?? 0) / 100;
+      const center = this.toScreen(new THREE.Vector3(c.x, base + f.h / 200, c.z));
+      const top = this.toScreen(new THREE.Vector3(c.x, base + f.h / 100 + 0.15, c.z));
       const knob = this.toScreen(this.gizmoKnob.getWorldPosition(new THREE.Vector3()));
       if (center && top && knob) s = { center, top, knob };
     }
@@ -654,12 +901,22 @@ export class Viewer {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.applyFov();
+    if (!this.viewTouched && this.mode === "orbit" && !this.cameraTween) this.resetView(false);
   }
 
+  private onControlsStart = () => {
+    this.viewTouched = true;
+  };
+
   private onKeyDown = (e: KeyboardEvent) => {
-    if (this.mode !== "walk") return;
     const target = e.target as HTMLElement | null;
-    if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+    if (target && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable)) return;
+    if (e.code === "KeyF" && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      this.toggleDoorsByKey();
+      return;
+    }
+    if (this.mode !== "walk") return;
     if (/^(Key[WASD]|Arrow(Up|Down|Left|Right))$/.test(e.code)) {
       this.keys.add(e.code);
       e.preventDefault();
@@ -677,7 +934,7 @@ export class Viewer {
 
   private onPointerDown = (e: PointerEvent) => {
     if (this.mode !== "walk" || this.dragging) return;
-    this.dragging = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    this.dragging = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY };
     this.renderer.domElement.setPointerCapture(e.pointerId);
   };
 
@@ -692,7 +949,13 @@ export class Viewer {
   };
 
   private onPointerUp = (e: PointerEvent) => {
-    if (this.dragging?.id === e.pointerId) this.dragging = null;
+    const d = this.dragging;
+    if (d?.id !== e.pointerId) return;
+    this.dragging = null;
+    // 걸어보기에서 문을 톡 누르면 (가까운 문만) 여닫는다
+    if (e.type !== "pointerup" || Math.hypot(e.clientX - d.sx, e.clientY - d.sy) >= DRAG_SLOP) return;
+    const hit = this.pickAt(e.clientX, e.clientY);
+    if (hit?.kind === "door" && hit.point.distanceTo(this.camera.position) <= DOOR_REACH + 1) this.toggleDoor(hit.id);
   };
 
   // -------------------------------------------------------------------------
@@ -713,16 +976,18 @@ export class Viewer {
     return this.raycaster.ray.intersectPlane(plane, new THREE.Vector3());
   }
 
-  /** 누른 곳에서 가장 앞에 보이는 가구. 벽이 앞을 가리면 null */
-  private pickFurniture(clientX: number, clientY: number) {
+  /** 누른 곳에서 가장 앞에 보이는 가구나 문짝. 벽이 앞을 가리면 null */
+  private pickAt(clientX: number, clientY: number): { kind: "furniture" | "door"; id: string; point: THREE.Vector3 } | null {
     this.setRay(clientX, clientY);
-    const hit = this.raycaster.intersectObjects([this.furniture, this.walls, this.sill, this.lintel], true)[0];
+    const hit = this.raycaster.intersectObjects([this.furniture, this.doorGroup, this.walls, this.sill, this.lintel], true)[0];
     if (!hit) return null;
     let o: THREE.Object3D | null = hit.object;
-    while (o && o.parent !== this.furniture) o = o.parent;
+    while (o && o.parent !== this.furniture && o.parent !== this.doorGroup) o = o.parent;
     if (!o) return null;
-    return { id: o.userData.id as string, point: hit.point };
+    if (o.parent === this.doorGroup) return o.userData.doorId ? { kind: "door", id: o.userData.doorId as string, point: hit.point } : null;
+    return { kind: "furniture", id: o.userData.id as string, point: hit.point };
   }
+
 
   /** 선택한 가구의 손잡이나 고리 위를 눌렀는가 */
   private onRotateHandle(clientX: number, clientY: number) {
@@ -772,7 +1037,12 @@ export class Viewer {
       }
     }
     if (!g) {
-      const hit = this.pickFurniture(e.clientX, e.clientY);
+      const hit = this.pickAt(e.clientX, e.clientY);
+      if (hit?.kind === "door") {
+        // 문짝: 톡 누르면 여닫는다. 끌면 카메라를 돌린다
+        this.doorTap = { id: e.pointerId, x: e.clientX, y: e.clientY, door: hit.id };
+        return;
+      }
       const f = hit && this.input.furniture.find((x) => x.id === hit.id);
       if (!hit || !f) {
         this.tap = { id: e.pointerId, x: e.clientX, y: e.clientY };
@@ -850,6 +1120,11 @@ export class Viewer {
       this.endGesture(true);
       return;
     }
+    const dt = this.doorTap;
+    if (dt && dt.id === e.pointerId) {
+      this.doorTap = null;
+      if (e.type === "pointerup" && Math.hypot(e.clientX - dt.x, e.clientY - dt.y) < DRAG_SLOP) this.toggleDoor(dt.door);
+    }
     const t = this.tap;
     if (t && t.id === e.pointerId) {
       this.tap = null;
@@ -887,7 +1162,8 @@ export class Viewer {
     const h = this.hover!;
     this.hover = null;
     if (this.gesture || this.mode !== "orbit" || this.intro) return;
-    const cursor = this.onRotateHandle(h.x, h.y) ? "grab" : this.pickFurniture(h.x, h.y) ? "move" : "";
+    const hit = this.onRotateHandle(h.x, h.y) ? null : this.pickAt(h.x, h.y);
+    const cursor = this.onRotateHandle(h.x, h.y) ? "grab" : hit?.kind === "furniture" ? "move" : hit?.kind === "door" ? "pointer" : "";
     this.renderer.domElement.style.cursor = cursor;
   }
 
@@ -902,6 +1178,7 @@ export class Viewer {
     this.container.removeEventListener("pointermove", this.onEditMove, true);
     this.container.removeEventListener("pointerup", this.onEditUp, true);
     this.container.removeEventListener("pointercancel", this.onEditUp, true);
+    this.controls.removeEventListener("start", this.onControlsStart);
     this.controls.dispose();
     this.scene.traverse((o) => {
       if (!(o instanceof THREE.Mesh)) return;

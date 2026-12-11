@@ -10,9 +10,10 @@ import { packMask, unpackMask } from "./walls";
 const DB_NAME = "floorplan";
 const STORE = "projects";
 
-/** 저장 형식. windowSill 과 mask.windows 는 창문 기능 전에 저장한 작업에는 없다 */
-type StoredProject = Omit<Project, "mask" | "windowSill"> & {
+/** 저장 형식. windowSill·mask.windows 는 창문 기능 전에, doors 는 문 기능 전에 저장한 작업에는 없다 */
+type StoredProject = Omit<Project, "mask" | "windowSill" | "doors"> & {
   windowSill?: number;
+  doors?: Project["doors"];
   mask: { width: number; height: number; bits: Uint8Array; windows?: Uint8Array | null };
 };
 
@@ -55,7 +56,12 @@ function toStored(p: Project): StoredProject {
 
 function fromStored(s: StoredProject): Project {
   const { width, height, bits, windows } = s.mask;
-  return { ...s, windowSill: s.windowSill ?? DEFAULT_WINDOW_SILL, mask: { width, height, data: unpackMask(bits, windows, width * height) } };
+  return {
+    ...s,
+    windowSill: s.windowSill ?? DEFAULT_WINDOW_SILL,
+    doors: s.doors ?? [],
+    mask: { width, height, data: unpackMask(bits, windows, width * height) },
+  };
 }
 
 /** IndexedDB 를 쓸 수 없는 브라우저(일부 사생활 보호 모드)에서는 이 창이 열려 있는 동안만 메모리에 둔다 */
@@ -135,6 +141,7 @@ const exportSchema = z.object({
     threshold: z.number().min(0).max(255),
     maxSaturation: z.number().min(0).max(1),
     minThicknessCm: z.number().min(0).max(100),
+    style: z.enum(["auto", "filled", "outline"]).optional(),
   }),
   mask: z.string().regex(/^[A-Za-z0-9+/]*=*$/),
   /** 창문 칸 (없으면 창문 없음) */
@@ -153,9 +160,23 @@ const exportSchema = z.object({
         d: size,
         h: size,
         color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+        elevation: z.number().finite().min(0).max(SIZE_LIMITS.max).optional(),
+        mount: z.literal("wall").optional(),
       }),
     )
     .max(500),
+  /** 문 (없으면 문 없음) */
+  doors: z
+    .array(
+      z.object({
+        hinge: point,
+        end: point,
+        side: z.union([z.literal(1), z.literal(-1)]),
+        thickness: z.number().finite().positive().max(1000),
+      }),
+    )
+    .max(300)
+    .optional(),
 });
 
 export type ExportFile = z.infer<typeof exportSchema>;
@@ -194,7 +215,20 @@ export async function toExportFile(p: Project): Promise<ExportFile> {
     ...packedForExport(p.mask.data),
     wallHeight: p.wallHeight,
     windowSill: p.windowSill,
-    furniture: p.furniture.map(({ type, name, x, y, rotation, w, d, h, color }) => ({ type, name, x, y, rotation, w, d, h, color })),
+    furniture: p.furniture.map(({ type, name, x, y, rotation, w, d, h, color, elevation, mount }) => ({
+      type,
+      name,
+      x,
+      y,
+      rotation,
+      w,
+      d,
+      h,
+      color,
+      ...(elevation ? { elevation } : {}),
+      ...(mount ? { mount } : {}),
+    })),
+    doors: p.doors.map(({ hinge, end, side, thickness }) => ({ hinge, end, side, thickness })),
   };
 }
 
@@ -235,5 +269,10 @@ export function parseExportFile(text: string): Omit<Project, "id" | "createdAt" 
     wallHeight: f.wallHeight,
     windowSill: f.windowSill ?? DEFAULT_WINDOW_SILL,
     furniture: f.furniture.map((item) => ({ ...item, id: crypto.randomUUID() })),
+    // 도면 밖에 있거나 길이가 없는 문은 버린다
+    doors: (f.doors ?? [])
+      .filter((d) => [d.hinge, d.end].every((p) => p.x >= 0 && p.y >= 0 && p.x <= f.width && p.y <= f.height))
+      .filter((d) => Math.hypot(d.end.x - d.hinge.x, d.end.y - d.hinge.y) >= 1)
+      .map((d) => ({ ...d, id: crypto.randomUUID() })),
   };
 }

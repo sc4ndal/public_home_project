@@ -2,7 +2,8 @@ import { ArrowLeft, Box, Check, Download, Maximize2, MoreHorizontal, Redo2, Rule
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CatalogItem } from "../lib/catalog";
 import { detectInBackground } from "../lib/detect-client";
-import { createFurniture, findConflicts, findFreePlace, newId } from "../lib/furniture";
+import { flipHinge, flipSide, makeDoorShape } from "../lib/doors";
+import { createFurniture, findConflicts, findFreePlace, newId, snapToWall } from "../lib/furniture";
 import { downloadBlob, readPixels, safeFileName } from "../lib/image";
 import { cmPerPx } from "../lib/scale";
 import { deleteProject, getProject, saveProject, storageMode, toExportFile } from "../lib/storage";
@@ -37,6 +38,7 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
   const [wallCm, setWallCm] = useState(12);
   const [showWalls, setShowWalls] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedDoorId, setSelectedDoorId] = useState<string | null>(null);
   const [detecting, setDetecting] = useState(false);
   const [manualEdits, setManualEdits] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>("saved");
@@ -119,6 +121,8 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
   // -------------------------------------------------------------------------
   // 벽
   // -------------------------------------------------------------------------
+  /** 마지막 자동 찾기에서 실제로 쓴 벽 찾기 방식 */
+  const [usedStyle, setUsedStyle] = useState<"filled" | "outline" | null>(null);
   const runDetect = useCallback(
     async (params: DetectParams, withHistory = true) => {
       const p = latest.current.project;
@@ -126,8 +130,10 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
       setDetecting(true);
       try {
         pixels.current ??= readPixels(bitmap);
-        const data = await detectInBackground(pixels.current, p.width, p.height, params, cmPerPx(p.calibration));
-        update((cur) => ({ ...cur, detect: params, mask: { width: cur.width, height: cur.height, data } }), withHistory ? undefined : false);
+        const { mask: data, doors, style } = await detectInBackground(pixels.current, p.width, p.height, params, cmPerPx(p.calibration));
+        update((cur) => ({ ...cur, detect: params, mask: { width: cur.width, height: cur.height, data }, doors }), withHistory ? undefined : false);
+        setUsedStyle(style);
+        setSelectedDoorId(null);
         bumpMask();
         setManualEdits(false);
       } finally {
@@ -163,6 +169,23 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
     setManualEdits(true);
   };
 
+  /** 문 도구: 경첩 a 에서 끝 b 까지 그은 문. 열리는 쪽은 일단 선의 왼쪽(도면 기준)으로 둔다 */
+  const onDoor = (a: Point, b: Point) => {
+    const p = latest.current.project;
+    if (!p) return;
+    const shape = makeDoorShape(a, b, { x: -(b.y - a.y), y: b.x - a.x }, thicknessToPx(wallCm, cmPx));
+    const door = { ...shape, id: newId() };
+    update((cur) => ({ ...cur, doors: [...cur.doors, door] }));
+    setSelectedDoorId(door.id);
+    setManualEdits(true);
+  };
+
+  const patchDoor = (fn: (d: Project["doors"][number]) => Project["doors"][number] | null) => {
+    if (!selectedDoorId) return;
+    update((p) => ({ ...p, doors: p.doors.flatMap((d) => (d.id === selectedDoorId ? (fn(d) ?? []) : [d])) }));
+    setManualEdits(true);
+  };
+
   // -------------------------------------------------------------------------
   // 가구
   // -------------------------------------------------------------------------
@@ -177,8 +200,11 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
   const addFurniture = (item: CatalogItem) => {
     const at = canvas.current?.viewCenter() ?? { x: 0, y: 0 };
     const f = createFurniture(item, { x: Math.round(at.x), y: Math.round(at.y) });
-    // 화면 가운데가 막혀 있으면 가까운 빈자리에 놓는다
-    if (project && cmPx && sat) Object.assign(f, findFreePlace(f, project.furniture, project.mask, cmPx, sat));
+    // 화면 가운데가 막혀 있으면 가까운 빈자리에 놓는다. 벽에 거는 물건은 가까운 벽(2m 안)에 붙인다
+    if (project && cmPx && sat) {
+      Object.assign(f, findFreePlace(f, project.furniture, project.mask, cmPx, sat));
+      if (f.mount === "wall") Object.assign(f, snapToWall(f, project.mask, cmPx, 200, sat) ?? {});
+    }
     update((p) => ({ ...p, furniture: [...p.furniture, f] }));
     setSelectedId(f.id);
   };
@@ -193,7 +219,26 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
       dragging.current = true;
     }
     patchFurniture(fid, { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }, false);
-    if (done) dragging.current = false;
+    if (done) {
+      dragging.current = false;
+      // 벽에 거는 물건은 벽 가까이(40cm 안) 내려놓으면 벽에 붙인다
+      const p = latest.current.project;
+      const f = p?.furniture.find((it) => it.id === fid);
+      if (p && f?.mount === "wall" && cmPx) {
+        const snap = snapToWall({ ...f, x, y }, p.mask, cmPx, 40, sat ?? undefined);
+        if (snap) patchFurniture(fid, snap, false);
+      }
+    }
+  };
+
+  /** 고른 가구를 가장 가까운 벽에 붙인다 */
+  const snapSelected = () => {
+    const p = latest.current.project;
+    const f = p?.furniture.find((it) => it.id === selectedId);
+    if (!p || !f || !cmPx) return false;
+    const snap = snapToWall(f, p.mask, cmPx, 60, sat ?? undefined);
+    if (snap) patchFurniture(f.id, snap);
+    return Boolean(snap);
   };
 
   const onRotate = (fid: string, deg: number, done: boolean) => {
@@ -266,6 +311,14 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
         redo();
         return;
       }
+      if (!mod && !typing && step === "walls" && selectedDoorId) {
+        if (e.key === "Delete" || e.key === "Backspace") {
+          e.preventDefault();
+          patchDoor(() => null);
+          setSelectedDoorId(null);
+        } else if (e.key === "Escape") setSelectedDoorId(null);
+        return;
+      }
       if (mod || typing || (step !== "furnish" && step !== "view") || !selectedId || !cmPx) return; // Ctrl+R 새로고침 등은 그대로
       const f = latest.current.project?.furniture.find((x) => x.id === selectedId);
       if (!f) return;
@@ -332,6 +385,7 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
   const goto = (s: Step) => {
     if (!stepEnabled(s)) return;
     setStep(s);
+    setSelectedDoorId(null);
     if (s !== "furnish" && s !== "view") setSelectedId(null); // 가구 단계와 3D 사이에서는 선택을 유지한다
   };
 
@@ -427,6 +481,7 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
               windowSill={project.windowSill}
               hasWindows={windowCells > 0}
               furniture={project.furniture}
+              doors={project.doors}
               name={project.name}
               onWallHeight={(cm) => update((p) => ({ ...p, wallHeight: cm }), "wall-height")}
               onWindowSill={(cm) => update((p) => ({ ...p, windowSill: cm }), "window-sill")}
@@ -443,7 +498,13 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
           </Suspense>
         ) : (
           <div className="flex h-full flex-col lg:flex-row">
-            <div className="relative min-h-0 flex-1" data-testid="plan" data-wall-cells={wallCells} data-window-cells={windowCells}>
+            <div
+              className="relative min-h-0 flex-1"
+              data-testid="plan"
+              data-wall-cells={wallCells}
+              data-window-cells={windowCells}
+              data-door-count={project.doors.length}
+            >
               <PlanCanvas
                 ref={canvas}
                 bitmap={bitmap}
@@ -455,6 +516,8 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
                 calibB={step === "scale" ? calibB : null}
                 calibLabel={calibLabel}
                 furniture={step === "furnish" ? project.furniture : []}
+                doors={step === "scale" ? [] : project.doors}
+                selectedDoorId={step === "walls" ? selectedDoorId : null}
                 selectedId={selectedId}
                 conflicts={conflicts}
                 tool={tool}
@@ -470,6 +533,8 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
                   bumpMask();
                 }}
                 onWall={onWall}
+                onDoor={onDoor}
+                onSelectDoor={setSelectedDoorId}
                 onSelect={setSelectedId}
                 onMove={onMove}
                 onRotate={onRotate}
@@ -528,9 +593,18 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
                   detect={project.detect}
                   onDetect={onDetectParams}
                   detecting={detecting}
+                  usedStyle={usedStyle}
                   manualEdits={manualEdits}
                   onRedetect={() => void runDetect(project.detect)}
                   onNext={() => goto("furnish")}
+                  doorCount={project.doors.length}
+                  selectedDoor={project.doors.find((d) => d.id === selectedDoorId) ?? null}
+                  onDoorFlipSide={() => patchDoor(flipSide)}
+                  onDoorFlipHinge={() => patchDoor(flipHinge)}
+                  onDoorDelete={() => {
+                    patchDoor(() => null);
+                    setSelectedDoorId(null);
+                  }}
                 />
               )}
               {step === "furnish" &&
@@ -539,6 +613,7 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
                     item={selected}
                     conflict={conflicts.has(selected.id)}
                     onChange={(patch, key) => patchFurniture(selected.id, patch, key)}
+                    onSnap={snapSelected}
                     onDuplicate={duplicateSelected}
                     onDelete={removeSelected}
                     onClose={() => setSelectedId(null)}

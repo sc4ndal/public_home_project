@@ -1,8 +1,8 @@
-import { AppWindow, Brush, Copy, Eraser, Hand, PenLine, RotateCcw, RotateCw, Trash2 } from "lucide-react";
+import { AppWindow, ArrowLeftRight, ArrowUpDown, BrickWall, Brush, Copy, DoorOpen, Eraser, Hand, PenLine, RotateCcw, RotateCw, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { CATALOG, CATEGORIES, COLOR_SWATCHES, SIZE_LIMITS, type CatalogItem, type Category } from "../lib/catalog";
 import { formatMeters, isPlausibleScale, planSizeMeters } from "../lib/scale";
-import type { DetectParams, Furniture, Point } from "../lib/types";
+import type { DetectParams, Door, Furniture, Point } from "../lib/types";
 import type { Tool } from "./PlanCanvas";
 import { Button, NumberField, Notice, Segmented, Slider, cn } from "./ui";
 
@@ -116,10 +116,21 @@ export function WallsPanel({
   detect,
   onDetect,
   detecting,
+  usedStyle,
   manualEdits,
   onRedetect,
   onNext,
+  doorCount,
+  selectedDoor,
+  onDoorFlipSide,
+  onDoorFlipHinge,
+  onDoorDelete,
 }: {
+  doorCount: number;
+  selectedDoor: Door | null;
+  onDoorFlipSide: () => void;
+  onDoorFlipHinge: () => void;
+  onDoorDelete: () => void;
   tool: Tool;
   onTool: (t: Tool) => void;
   brushCm: number;
@@ -131,16 +142,19 @@ export function WallsPanel({
   detect: DetectParams;
   onDetect: (d: DetectParams) => void;
   detecting: boolean;
+  usedStyle: "filled" | "outline" | null;
   manualEdits: boolean;
   onRedetect: () => void;
   onNext: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const style = detect.style ?? "auto";
   return (
     <div>
       <PanelTitle step={2} title="벽 확인하고 고치기">
         <span className="font-medium text-accent">파란색</span>이 3D로 세울 벽,{" "}
-        <span className="font-medium text-[#0b84ba]">하늘색</span>이 창문이에요. 빠진 곳은 그리고, 잘못 잡힌 곳은 지워 주세요.
+        <span className="font-medium text-[#0b84ba]">하늘색</span>이 창문,{" "}
+        <span className="font-medium text-[#b45f06]">주황색</span>이 여닫는 문이에요. 빠진 곳은 그리고, 잘못 잡힌 곳은 지워 주세요.
       </PanelTitle>
 
       <Segmented
@@ -151,6 +165,7 @@ export function WallsPanel({
           { value: "pan", label: "이동", icon: <Hand className="size-4" /> },
           { value: "wall", label: "벽", icon: <PenLine className="size-4" /> },
           { value: "window", label: "창문", icon: <AppWindow className="size-4" /> },
+          { value: "door", label: "문", icon: <DoorOpen className="size-4" /> },
           { value: "brush", label: "칠하기", icon: <Brush className="size-4" /> },
           { value: "erase", label: "지우기", icon: <Eraser className="size-4" /> },
         ]}
@@ -167,6 +182,26 @@ export function WallsPanel({
           <Slider label="붓 크기" value={brushCm} min={2} max={60} unit="cm" onChange={onBrushCm} />
         )}
         {tool === "pan" && <p className="text-[14px] text-ink-3">끌어서 도면을 옮기고, 두 손가락이나 휠로 확대해요.</p>}
+        {tool === "door" && (
+          <div className="space-y-2">
+            <p className="text-[14px] text-ink-3">
+              벽 틈의 경첩 쪽 끝에서 반대쪽 끝까지 끌면 문이 생겨요. 문을 누르면 고를 수 있어요. 찾은 문 {doorCount}개
+            </p>
+            {selectedDoor && (
+              <div role="group" aria-label="고른 문" className="grid grid-cols-3 gap-2">
+                <Button size="sm" onClick={onDoorFlipSide}>
+                  <ArrowUpDown className="size-4" /> 여는 쪽
+                </Button>
+                <Button size="sm" onClick={onDoorFlipHinge}>
+                  <ArrowLeftRight className="size-4" /> 경첩
+                </Button>
+                <Button size="sm" variant="danger" onClick={onDoorDelete}>
+                  <Trash2 className="size-4" /> 문 삭제
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       <label className="mt-3 flex h-10 items-center justify-between">
@@ -186,6 +221,22 @@ export function WallsPanel({
         </button>
         {open && (
           <div className="space-y-4 border-t border-line p-3">
+            <div>
+              <Segmented
+                label="벽 모양"
+                value={style}
+                onChange={(v) => onDetect({ ...detect, style: v })}
+                options={[
+                  { value: "auto", label: "자동" },
+                  { value: "filled", label: "칠한 벽" },
+                  { value: "outline", label: "두 줄 선" },
+                ]}
+              />
+              <p className="mt-1.5 text-[13px] text-ink-3">
+                벽을 진하게 칠한 도면은 칠한 벽, 벽을 얇은 선 두 줄로 그린 도면(일본·CAD 도면)은 두 줄 선이에요.
+                {style === "auto" && usedStyle && ` 지금은 ${usedStyle === "outline" ? "두 줄 선" : "칠한 벽"}으로 찾았어요.`}
+              </p>
+            </div>
             <Slider
               label="어두운 정도"
               value={detect.threshold}
@@ -201,7 +252,7 @@ export function WallsPanel({
               max={30}
               unit="cm"
               onChange={(v) => onDetect({ ...detect, minThicknessCm: v })}
-              hint="이보다 얇은 선(문, 창문, 치수선)은 벽에서 뺍니다."
+              hint="칠한 벽에서, 이보다 얇은 선(문, 창문, 치수선)은 벽에서 뺍니다."
             />
             <Slider
               label="색 허용"
@@ -280,6 +331,7 @@ export function Inspector({
   item,
   conflict,
   onChange,
+  onSnap,
   onDuplicate,
   onDelete,
   onClose,
@@ -287,11 +339,14 @@ export function Inspector({
   item: Furniture;
   conflict: boolean;
   onChange: (patch: Partial<Furniture>, key: string) => void;
+  /** 가장 가까운 벽에 붙인다. 붙일 벽이 없으면 false */
+  onSnap: () => boolean;
   onDuplicate: () => void;
   onDelete: () => void;
   onClose: () => void;
 }) {
   const rotate = (d: number) => onChange({ rotation: (((item.rotation + d) % 360) + 360) % 360 }, `rot-${item.id}-${Date.now()}`);
+  const [snapFailed, setSnapFailed] = useState(false);
   return (
     <div>
       <div className="mb-3 flex items-center justify-between gap-2">
@@ -317,6 +372,22 @@ export function Inspector({
         <NumberField id="f-d" label="세로(깊이)" unit="cm" value={item.d} min={SIZE_LIMITS.min} max={SIZE_LIMITS.max} onChange={(v) => onChange({ d: v }, `d-${item.id}`)} />
         <NumberField id="f-h" label="높이" unit="cm" value={item.h} min={SIZE_LIMITS.min} max={SIZE_LIMITS.max} onChange={(v) => onChange({ h: v }, `h-${item.id}`)} />
       </div>
+
+      <div className="mt-3 grid grid-cols-3 items-end gap-2">
+        <NumberField
+          id="f-e"
+          label="바닥에서"
+          unit="cm"
+          value={item.elevation ?? 0}
+          min={0}
+          max={300}
+          onChange={(v) => onChange({ elevation: v || undefined }, `e-${item.id}`)}
+        />
+        <Button className="col-span-2" onClick={() => setSnapFailed(!onSnap())}>
+          <BrickWall className="size-4" /> 벽에 붙이기
+        </Button>
+      </div>
+      {snapFailed && <p className="mt-1 text-[13px] text-ink-3">가까이(60cm 안)에 붙일 벽이 없어요. 벽 쪽으로 옮겨 주세요.</p>}
 
       <div className="mt-3">
         <p className="text-[13px] font-medium text-ink-2">방향</p>
@@ -360,7 +431,10 @@ export function Inspector({
           <Trash2 className="size-4" /> 삭제
         </Button>
       </div>
-      <p className="mt-3 text-[13px] text-ink-3">도면에서 가구를 끌어 옮기고, 위쪽 동그라미를 돌려 방향을 바꿔요.</p>
+      <p className="mt-3 text-[13px] text-ink-3">
+        도면에서 가구를 끌어 옮기고, 위쪽 동그라미를 돌려 방향을 바꿔요.
+        {item.mount === "wall" && " 벽 가까이 놓으면 벽에 붙어요."}
+      </p>
     </div>
   );
 }
