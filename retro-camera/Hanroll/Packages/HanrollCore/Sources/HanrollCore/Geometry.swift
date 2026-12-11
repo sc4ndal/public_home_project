@@ -32,12 +32,23 @@ public enum AspectRatio: String, Codable, CaseIterable {
     case threeTwo = "3:2"
     case fourThree = "4:3"
     case square = "1:1"
+    /// 35mm 필름 두 컷 너비의 파노라마(24×65mm, 하셀블라드 XPan·후지 TX-1 방식)
+    case panorama = "65:24"
 
     public var longOverShort: Double {
         switch self {
         case .threeTwo: return 3.0 / 2.0
         case .fourThree: return 4.0 / 3.0
         case .square: return 1
+        case .panorama: return 65.0 / 24.0
+        }
+    }
+
+    /// 버튼·표시용 이름
+    public var label: String {
+        switch self {
+        case .panorama: return "파노"
+        default: return rawValue
         }
     }
 

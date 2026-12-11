@@ -39,7 +39,9 @@ enum FilterPipeline {
         case preview(reduced: Bool, depthScale: CGFloat = 1)
     }
 
-    static func apply(_ input: CIImage, recipe r: FilterRecipe, depth: DepthLayer? = nil, quality: Quality = .full) -> CIImage {
+    /// light: 렌즈를 지난 뒤 필름에 더해지는 빛(날짜 각인 LED 등, 선형 RGB). 필름 단계의 번짐·입자를 같이 받는다.
+    static func apply(_ input: CIImage, recipe r: FilterRecipe, depth: DepthLayer? = nil, quality: Quality = .full,
+                      light: CIImage? = nil) -> CIImage {
         let ext = input.extent
         guard ext.width > 0, ext.height > 0, ext.width.isFinite, ext.height.isFinite else { return input }
         var reduced = false
@@ -49,6 +51,10 @@ enum FilterPipeline {
 
         var img = applyBody(input, r)
         img = applyLens(img, r, depth: depth, extent: ext, reduced: reduced, preview: preview, depthScale: depthScale)
+        if let light {
+            img = light.cropped(to: ext).applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: img])
+                .settingAlphaOne(in: ext)
+        }
         img = applyFilm(img, r, extent: ext, reduced: reduced)
         return img.cropped(to: ext)
     }
@@ -57,6 +63,14 @@ enum FilterPipeline {
 
     static func applyBody(_ input: CIImage, _ r: FilterRecipe) -> CIImage {
         var img = input
+        // 흑백 색 필터: 렌즈 앞 유리라 가장 먼저. 선형 RGB를 필터 투과율로 가중한 흑백으로 바꾼다.
+        if let w = r.monoWeights, w.count == 3 {
+            let row = CIVector(x: w[0], y: w[1], z: w[2], w: 0)
+            img = img.applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": row, "inputGVector": row, "inputBVector": row,
+                "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1), "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+            ])
+        }
         if abs(r.exposureEV) > 0.001 {
             img = img.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: r.exposureEV])
         }

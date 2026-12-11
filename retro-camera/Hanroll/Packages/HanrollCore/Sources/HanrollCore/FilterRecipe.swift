@@ -53,6 +53,18 @@ public struct CaptureSnapshot: Codable, Equatable {
     public var stackedFrames: Int?
     /// 장노출에서 센서가 프레임마다 쓴 셔터(초)
     public var frameShutter: Double?
+    /// 사진에 찍은 날짜 글자(날짜 각인을 켰을 때)
+    public var dateStamp: String?
+    /// 흑백 색 필터(흑백 필름에서만 적용)
+    public var bwFilter: BWFilter?
+    /// 증감 현상(스톱, + 푸시 / − 풀)
+    public var pushPull: Int?
+    /// 두 번 찍어 만든 컷(다중 노출·하프 프레임)
+    public var composite: FrameComposite?
+    /// 벌브로 누르고 있던 시간(초)
+    public var bulbSeconds: Double?
+    /// 셀프 타이머(초)
+    public var selfTimer: Int?
 
     public init(body: BodyPreset, lens: LensPreset, film: FilmPreset, aspect: AspectRatio, mode: ExposureMode,
                 sensorISO: Double, shutter: Double, bias: Double, virtualAperture: Double, renderEV: Double,
@@ -60,7 +72,9 @@ public struct CaptureSnapshot: Codable, Equatable {
                 zoomKind: String, effectiveFocalLength: Double,
                 lensFilter: LensFilter? = nil, sceneKelvin: Double? = nil, lensPosition: Double? = nil,
                 manualFocus: Bool? = nil, minimumFocusMM: Double? = nil, depthOfField: DepthOfField.Plan? = nil,
-                ndFilter: NDFilter? = nil, stackedFrames: Int? = nil, frameShutter: Double? = nil) {
+                ndFilter: NDFilter? = nil, stackedFrames: Int? = nil, frameShutter: Double? = nil,
+                dateStamp: String? = nil, bwFilter: BWFilter? = nil, pushPull: Int? = nil,
+                composite: FrameComposite? = nil, bulbSeconds: Double? = nil, selfTimer: Int? = nil) {
         self.body = body
         self.lens = lens
         self.film = film
@@ -85,6 +99,12 @@ public struct CaptureSnapshot: Codable, Equatable {
         self.ndFilter = ndFilter
         self.stackedFrames = stackedFrames
         self.frameShutter = frameShutter
+        self.dateStamp = dateStamp
+        self.bwFilter = bwFilter
+        self.pushPull = pushPull
+        self.composite = composite
+        self.bulbSeconds = bulbSeconds
+        self.selfTimer = selfTimer
     }
 }
 
@@ -144,6 +164,8 @@ public struct FilterRecipe: Equatable {
     public var starLineAngles: [Double]
     /// 빛줄기 한쪽 길이(px)
     public var starLengthPx: Double
+    /// 흑백 색 필터를 거친 흑백 변환 가중치(선형 R·G·B). nil이면 색 그대로.
+    public var monoWeights: [Double]?
     // 필름
     public var filmSaturation: Double
     public var curves: RGBCurves
@@ -161,7 +183,9 @@ public struct FilterRecipe: Equatable {
     public static func compose(body: BodyPreset, lens: LensPreset, film: FilmPreset,
                                virtualAperture: Double, renderEV: Double,
                                shortSidePx: Double, seed: UInt64,
-                               lensFilter: LensFilter = .none, sceneKelvin: Double? = nil) -> FilterRecipe {
+                               lensFilter: LensFilter = .none, sceneKelvin: Double? = nil,
+                               bwFilter: BWFilter = .none, filterCompensated: Bool = true,
+                               pushPull: Int = 0) -> FilterRecipe {
         let short = shortSidePx.isFinite && shortSidePx > 1 ? shortSidePx : 1
         let f = virtualAperture.isFinite && virtualAperture > 0 ? virtualAperture : lens.maxAperture
         let stops = lens.stopsDown(f)
@@ -173,14 +197,19 @@ public struct FilterRecipe: Equatable {
         // CIRandomGenerator 평면에서 잘라 쓸 위치. 0–4096 범위 정수 오프셋.
         let ox = (rng.nextUnit() * 4096).rounded(.down)
         let oy = (rng.nextUnit() * 4096).rounded(.down)
+        // 증감 현상은 흑백·컬러 모두 대비·입자에 반영한다.
+        let push = PushPull.clamped(pushPull)
+        // 색 필터는 흑백 필름에서만 뜻이 있다(컬러에 끼우면 색이 크게 틀어지므로 앱에서 막는다).
+        let mono: [Double]? = film.isMonochrome && bwFilter != .none
+            ? bwFilter.monoWeights(compensated: filterCompensated) : nil
 
         return FilterRecipe(
             exposureEV: clamp(body.exposureOffset + (renderEV.isFinite ? renderEV : 0), -4, 4),
             temperatureShift: body.temperatureShift,
             tint: body.tint,
-            contrast: body.contrast,
+            contrast: body.contrast * PushPull.contrastScale(push),
             bodySaturation: clamp(body.saturation, 0, 2),
-            highlightRolloff: clamp(body.highlightRolloff, 0, 1),
+            highlightRolloff: clamp(body.highlightRolloff * PushPull.rolloffScale(push), 0, 1),
             illuminantCastMired: FilmData.castMired(sceneKelvin: sceneKelvin, balanceKelvin: film.balanceKelvin,
                                                     strength: film.castStrength),
             edgeBlurRadiusPx: clamp(lens.edgeSoftness, 0, 1) * 0.004 * open3 * short,
@@ -190,14 +219,15 @@ public struct FilterRecipe: Equatable {
             glowRadiusPx: 0.012 * short,
             starLineAngles: lensFilter.lineAnglesDegrees,
             starLengthPx: 0.09 * short,
+            monoWeights: mono,
             filmSaturation: clamp(film.saturation, 0, 2),
             curves: film.curves,
             shadowTint: film.shadowTint,
             highlightTint: film.highlightTint,
             halationStrength: clamp(film.halation, 0, 1),
             halationRadiusPx: 0.01 * short,
-            grainSizePx: max(1, film.grainSize * short),
-            grainAmount: clamp(film.grainIntensity, 0, 1),
+            grainSizePx: max(1, film.grainSize * PushPull.grainSizeScale(push) * short),
+            grainAmount: clamp(film.grainIntensity * PushPull.grainScale(push), 0, 1),
             grainChroma: clamp(film.grainChroma, 0, 1),
             grainOffset: Point2(ox, oy),
             shortSidePx: short
@@ -207,7 +237,9 @@ public struct FilterRecipe: Equatable {
     public static func compose(snapshot s: CaptureSnapshot, shortSidePx: Double) -> FilterRecipe {
         compose(body: s.body, lens: s.lens, film: s.film, virtualAperture: s.virtualAperture,
                 renderEV: s.renderEV, shortSidePx: shortSidePx, seed: s.grainSeed,
-                lensFilter: s.lensFilter ?? .none, sceneKelvin: s.sceneKelvin)
+                lensFilter: s.lensFilter ?? .none, sceneKelvin: s.sceneKelvin,
+                bwFilter: s.bwFilter ?? .none, filterCompensated: s.mode != .manual,
+                pushPull: s.pushPull ?? 0)
     }
 
     /// 상대 크기(짧은 변 비율) — 프리뷰와 결과 비교용

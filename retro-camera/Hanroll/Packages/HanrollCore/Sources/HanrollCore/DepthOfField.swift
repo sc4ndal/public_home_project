@@ -51,6 +51,13 @@ public enum DepthOfField {
         return diopters < 1 / farDistance ? farDistance : min(farDistance, 1 / diopters)
     }
 
+    /// focusDistance의 역: 이 거리(m)에 맞는 렌즈 위치. 무한대·먼 거리는 1, 최소 초점 거리보다 가까우면 0.
+    public static func lensPosition(forDistance d: Double, minimumFocusMM: Double?) -> Double {
+        let minM = min(max((minimumFocusMM ?? 150) / 1000, 0.02), 1)
+        guard d.isFinite, d > 0 else { return d > 0 ? 1 : 0 }
+        return min(max(1 - minM / d, 0), 1)
+    }
+
     /// 한 장에 적용할 심도 계획. 흐림 값은 대각선 대비 지름 비율.
     public struct Plan: Codable, Equatable {
         public var fNumber: Double

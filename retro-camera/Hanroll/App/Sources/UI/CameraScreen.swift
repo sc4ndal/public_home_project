@@ -159,7 +159,8 @@ struct TopReadout: View {
             model.openPanel = model.openPanel == .film ? nil : .film
             Haptics.tick()
         } label: {
-            ReadoutCell(title: "필름", value: "\(Int(model.film.iso))", color: Theme.chrome, auto: false,
+            ReadoutCell(title: model.pushPull == 0 ? "필름" : "필름 EI", value: "\(Int(model.exposureIndex))",
+                        color: model.pushPull == 0 ? Theme.chrome : Theme.accent, auto: false,
                         selected: model.openPanel == .film)
         }
         .buttonStyle(.plain)
@@ -362,7 +363,7 @@ struct ShutterRow: View {
                     model.aspect = all[(i + 1) % all.count]
                     Haptics.tick()
                 } label: {
-                    Text(model.aspect.rawValue)
+                    Text(model.aspect.label)
                         .font(.caption.monospacedDigit().weight(.bold))
                         .padding(.horizontal, 4)
                         .frame(minWidth: 36, minHeight: 26)
@@ -371,23 +372,16 @@ struct ShutterRow: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("화면 비율 \(model.aspect.rawValue)")
+                .accessibilityLabel("화면 비율 \(model.aspect == .panorama ? "파노라마 65:24" : model.aspect.rawValue)")
+                .disabled(model.compositeMode == .halfFrame)
+                .opacity(model.compositeMode == .halfFrame ? 0.4 : 1)
                 .uprightIcon(model.orientation)
                 LensFilterButton()
             }
             .frame(maxWidth: .infinity)
             ShutterButton()
             HStack(spacing: 2) {
-                Button { model.toggleGrid() } label: {
-                    Image(systemName: "squareshape.split.3x3")
-                        .font(.title3)
-                        .foregroundStyle(model.gridEnabled ? Theme.accent : Color.white)
-                        .frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("구도선 3×3")
-                .accessibilityValue(model.gridEnabled ? "켬" : "끔")
-                .accessibilityHint("뷰파인더에 3등분 선을 보여요. 사진에는 들어가지 않아요")
-                .uprightIcon(model.orientation)
+                FeatureMenuButton()
                 iconButton("arrow.triangle.2.circlepath.camera", label: "전면·후면 전환", disabled: false) { model.switchCamera() }
                 Button { model.showAlbum = true } label: {
                     ZStack {
@@ -436,13 +430,20 @@ struct LensFilterButton: View {
                 }
                 .pickerStyle(.inline)
             }
+            Section(model.film.isMonochrome ? "흑백 색 필터" : "흑백 색 필터 · 흑백 필름에서만 적용") {
+                Picker("흑백 색 필터", selection: $model.bwFilter) {
+                    ForEach(BWFilter.allCases) { f in Text(f.label).tag(f) }
+                }
+                .pickerStyle(.inline)
+            }
         } label: {
             glyph
         }
         .disabled(model.longExposureRun != nil)
         .accessibilityLabel("렌즈 필터")
-        .accessibilityValue(model.lensFilter.label + ", " + model.ndFilter.label)
-        .accessibilityHint("스타 필터와 ND 필터를 골라요")
+        .accessibilityValue(model.lensFilter.label + ", " + model.ndFilter.label
+                            + (model.bwFilterActive ? ", " + model.bwFilter.label : ""))
+        .accessibilityHint("스타·ND·흑백 색 필터를 골라요")
         .uprightIcon(model.orientation)
     }
 
@@ -467,6 +468,11 @@ struct LensFilterButton: View {
         .overlay(alignment: .topLeading) {
             if model.ndFilter != .none {
                 badge(model.ndFilter.shortLabel)
+            }
+        }
+        .overlay(alignment: .bottomLeading) {
+            if model.bwFilterActive {
+                badge(model.bwFilter.shortLabel)
             }
         }
         .contentShape(Rectangle())
@@ -508,24 +514,141 @@ struct ShutterButton: View {
     @State private var pressed = false
 
     var body: some View {
-        Button { model.shutter() } label: {
+        if model.bulbEnabled {
+            // 벌브: 누르는 동안 노광, 떼면 끝
+            face
+                .contentShape(Circle())
+                .gesture(DragGesture(minimumDistance: 0)
+                    .onChanged { _ in
+                        guard !pressed else { return }
+                        pressed = true
+                        model.bulbPress()
+                    }
+                    .onEnded { _ in
+                        pressed = false
+                        model.bulbRelease()
+                    })
+                .allowsHitTesting(model.canShoot)
+                .accessibilityElement()
+                .accessibilityLabel("셔터, 벌브")
+                .accessibilityHint("누르고 있는 동안 노광해요")
+                .accessibilityAddTraits(.isButton)
+        } else {
+            Button { model.shutter() } label: { face }
+                .buttonStyle(.plain)
+                .simultaneousGesture(DragGesture(minimumDistance: 0)
+                    .onChanged { _ in pressed = true }
+                    .onEnded { _ in pressed = false })
+                .disabled(!model.canShoot)
+                .accessibilityLabel("셔터")
+                .accessibilityHint(hint)
+        }
+    }
+
+    private var hint: String {
+        guard model.canShoot else { return "지금은 찍을 수 없어요" }
+        if model.selfTimerCountdown != nil { return "누르면 셀프 타이머를 취소해요" }
+        if model.selfTimer != .off { return "\(model.selfTimer.seconds)초 뒤에 찍어요" }
+        return "사진을 찍어요"
+    }
+
+    private var face: some View {
+        ZStack {
+            Circle().fill(Theme.chrome).frame(width: 74, height: 74)
+            Circle().strokeBorder(model.bulbEnabled ? Theme.accent : Theme.bodyBlack, lineWidth: 3).frame(width: 63, height: 63)
+            Circle().fill(model.canShoot ? Color.white : Color.gray).frame(width: 55, height: 55)
+            if model.inFlightCaptures > 0, model.longExposureRun == nil {
+                ProgressView().tint(.black)
+            } else if model.bulbEnabled {
+                Text("B").font(.title3.weight(.heavy)).foregroundStyle(.black)
+            } else if model.selfTimer != .off {
+                Image(systemName: "timer").font(.title3.weight(.semibold)).foregroundStyle(.black)
+            }
+        }
+        .scaleEffect(pressed ? 0.94 : 1)
+    }
+}
+
+/// 셔터 줄 "기능" 메뉴: 구도선·셀프 타이머·날짜 각인·다중 노출·하프 프레임·벌브·증감 현상
+struct FeatureMenuButton: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        Menu {
+            Toggle(isOn: $model.gridEnabled) { Label("구도선 3×3", systemImage: "squareshape.split.3x3") }
+            Toggle(isOn: $model.dateStampEnabled) { Label("날짜 각인", systemImage: "calendar") }
+            Picker(selection: $model.selfTimer) {
+                ForEach(SelfTimer.allCases) { t in Text(t.label).tag(t) }
+            } label: {
+                Label("셀프 타이머 · \(model.selfTimer.label)", systemImage: "timer")
+            }
+            .pickerStyle(.menu)
+            Section("한 컷 · 두 장") {
+                Picker("한 컷 · 두 장", selection: $model.compositeMode) {
+                    Text("한 장").tag(FrameComposite?.none)
+                    ForEach(FrameComposite.allCases) { c in Text(c.label).tag(FrameComposite?.some(c)) }
+                }
+                .pickerStyle(.inline)
+            }
+            Toggle(isOn: $model.bulbEnabled) { Label("벌브 (누르는 동안 노광)", systemImage: "b.circle") }
+            Picker(selection: $model.pushPull) {
+                ForEach(Array(PushPull.range), id: \.self) { p in
+                    Text(PushPull.label(p) + " · EI \(Int(PushPull.exposureIndex(filmISO: model.film.iso, stops: p)))").tag(p)
+                }
+            } label: {
+                Label("증감 현상 · \(PushPull.label(model.pushPull))", systemImage: "flask")
+            }
+            .pickerStyle(.menu)
+        } label: {
             ZStack {
-                Circle().fill(Theme.chrome).frame(width: 74, height: 74)
-                Circle().strokeBorder(Theme.bodyBlack, lineWidth: 3).frame(width: 63, height: 63)
-                Circle().fill(model.canShoot ? Color.white : Color.gray).frame(width: 55, height: 55)
-                if model.inFlightCaptures > 0 {
-                    ProgressView().tint(.black)
+                Image(systemName: "slider.horizontal.3")
+                    .font(.title3)
+                    .foregroundStyle(active ? Theme.accent : Color.white)
+            }
+            .frame(width: 44, height: 44)
+            .overlay(alignment: .topTrailing) {
+                if let badge {
+                    Text(badge)
+                        .font(.system(size: 8, weight: .heavy).monospacedDigit())
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 3)
+                        .background(Theme.accent, in: Capsule())
+                        .fixedSize()
                 }
             }
-            .scaleEffect(pressed ? 0.94 : 1)
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .simultaneousGesture(DragGesture(minimumDistance: 0)
-            .onChanged { _ in pressed = true }
-            .onEnded { _ in pressed = false })
-        .disabled(!model.canShoot)
-        .accessibilityLabel("셔터")
-        .accessibilityHint(model.canShoot ? "사진을 찍어요" : "지금은 찍을 수 없어요")
+        .disabled(model.longExposureRun != nil)
+        .accessibilityLabel("촬영 기능")
+        .accessibilityValue(summary)
+        .accessibilityHint("구도선, 셀프 타이머, 날짜 각인, 다중 노출, 하프 프레임, 벌브, 증감 현상")
+        .uprightIcon(model.orientation)
+    }
+
+    private var active: Bool {
+        model.selfTimer != .off || model.dateStampEnabled || model.compositeMode != nil || model.bulbEnabled
+            || model.pushPull != 0
+    }
+
+    /// 아이콘 모서리에 가장 눈에 띄어야 할 하나
+    private var badge: String? {
+        if model.bulbEnabled { return "B" }
+        if model.compositeMode == .multipleExposure { return "ME" }
+        if model.compositeMode == .halfFrame { return "½" }
+        if model.selfTimer != .off { return "\(model.selfTimer.seconds)s" }
+        if model.pushPull != 0 { return model.pushPull > 0 ? "+\(model.pushPull)" : "\(model.pushPull)" }
+        return nil
+    }
+
+    private var summary: String {
+        var parts: [String] = []
+        if model.gridEnabled { parts.append("구도선") }
+        if model.selfTimer != .off { parts.append("타이머 \(model.selfTimer.label)") }
+        if model.dateStampEnabled { parts.append("날짜 각인") }
+        if let c = model.compositeMode { parts.append(c.label) }
+        if model.bulbEnabled { parts.append("벌브") }
+        if model.pushPull != 0 { parts.append(PushPull.label(model.pushPull)) }
+        return parts.isEmpty ? "모두 끔" : parts.joined(separator: ", ")
     }
 }
 

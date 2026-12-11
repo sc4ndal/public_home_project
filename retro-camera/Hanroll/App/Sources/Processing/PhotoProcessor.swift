@@ -29,46 +29,137 @@ struct ProcessedPhoto {
     var depthOfField: DepthOfField.Plan?
 }
 
-/// 촬영 원본 → 방향(EXIF) 정규화 → 화면 비율 크롭 → 피사체 분리(심도) → 바디/렌즈/필름 → 위치 메타데이터 제거 → HEIC(불가 시 JPEG).
+/// 촬영 원본 → 방향(EXIF) 정규화 → 화면 비율 크롭 → (다중 노출·하프 프레임 합치기) → 피사체 분리(심도)
+/// → 바디/렌즈/(날짜 각인 빛)/필름 → 위치 메타데이터 제거 → HEIC(불가 시 JPEG).
 enum PhotoProcessor {
     static let software = "Hanroll"
 
-    static func process(_ photo: CapturedPhoto, snapshot: CaptureSnapshot) throws -> ProcessedPhoto {
+    /// 다중 노출·하프 프레임에서 먼저 찍어 둔 한 장
+    struct HeldFrame {
+        var photo: CapturedPhoto
+        var snapshot: CaptureSnapshot
+    }
+
+    /// 방향을 바로 세우고 비율대로 자른 한 장
+    private struct Prepared {
+        var image: CIImage
+        var size: CGSize
+        var rawProps: [String: Any]
+        var colorSpace: CGColorSpace
+        var fullDiagonal: Double
+    }
+
+    private static func prepare(_ photo: CapturedPhoto, aspect: AspectRatio) throws -> Prepared {
+        guard let source = CGImageSourceCreateWithData(photo.data as CFData, nil),
+              let rawProps = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] else {
+            throw PhotoProcessingError.decodeFailed
+        }
+        // EXIF 방향을 픽셀에 반영(여기서 한 번만). 이후 방향값은 1로 기록한다.
+        guard let decoded = CIImage(data: photo.data, options: [.applyOrientationProperty: true]) else {
+            throw PhotoProcessingError.decodeFailed
+        }
+        let upright = decoded.transformed(by: CGAffineTransform(translationX: -decoded.extent.minX, y: -decoded.extent.minY))
+        // 화면 비율 크롭(프리뷰와 같은 함수)
+        let size = Size2(Double(upright.extent.width), Double(upright.extent.height))
+        let crop = aspect.centeredCrop(in: size)
+        let cropRect = CGRect(x: crop.x, y: crop.y, width: crop.width, height: crop.height).integral
+            .intersection(upright.extent)
+        let cropped = upright.cropped(to: cropRect)
+            .transformed(by: CGAffineTransform(translationX: -cropRect.minX, y: -cropRect.minY))
+        return Prepared(image: cropped, size: cropRect.size, rawProps: rawProps,
+                        colorSpace: decoded.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!,
+                        fullDiagonal: Double(hypot(upright.extent.width, upright.extent.height)))
+    }
+
+    /// 크기가 다른 한 장을 목표 크기에 꽉 차게(가운데 기준) 맞춘다.
+    static func fill(_ image: CIImage, to size: CGSize) -> CIImage {
+        let e = image.extent
+        guard e.width > 0, e.height > 0, size.width > 0, size.height > 0 else { return image }
+        let k = max(size.width / e.width, size.height / e.height)
+        var img = image.transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
+        if abs(k - 1) > 0.0005 {
+            img = img.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: k, kCIInputAspectRatioKey: 1])
+        }
+        let s = img.extent
+        return img.transformed(by: CGAffineTransform(translationX: (size.width - s.width) / 2 - s.minX,
+                                                     y: (size.height - s.height) / 2 - s.minY))
+            .cropped(to: CGRect(origin: .zero, size: size))
+    }
+
+    /// 두 노출을 한 컷에: 선형 광량을 더하고 반으로(측광이 두 번 노출에 맞춰 각각 1스톱 줄인 것과 같다).
+    static func multipleExposure(_ a: CIImage, _ b: CIImage, extent ext: CGRect) -> CIImage {
+        func half(_ img: CIImage) -> CIImage {
+            img.applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: 0.5, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: 0.5, z: 0, w: 0),
+                "inputBVector": CIVector(x: 0, y: 0, z: 0.5, w: 0), "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1),
+            ])
+        }
+        return half(a.cropped(to: ext)).applyingFilter("CIAdditionCompositing", parameters: [
+            kCIInputBackgroundImageKey: half(b.cropped(to: ext)),
+        ]).settingAlphaOne(in: ext).cropped(to: ext)
+    }
+
+    /// 한 장을 필터까지 적용한다(심도·날짜 각인 포함).
+    private static func develop(_ p: Prepared, snapshot: CaptureSnapshot, depthAllowed: Bool)
+        -> (image: CIImage, depth: DepthOfField.Plan?) {
+        let ext = CGRect(origin: .zero, size: p.size)
+        // 심도: 찍은 사진에서 피사체를 찾아 가상 조리개만큼 배경을 흐린다.
+        let depth = depthAllowed ? depthLayer(for: p.image, snapshot: snapshot, fullDiagonalPx: p.fullDiagonal) : nil
+        let recipe = FilterRecipe.compose(snapshot: snapshot, shortSidePx: Double(min(p.size.width, p.size.height)))
+        let light = snapshot.dateStamp.flatMap { DateStampRenderer.light(text: $0, imageSize: p.size) }
+        let filtered = FilterPipeline.apply(p.image, recipe: recipe, depth: depth?.layer, quality: .full, light: light)
+        return (filtered.cropped(to: ext), depth?.plan)
+    }
+
+    /// held가 있으면 snapshot.composite 방식으로 먼저 찍은 한 장과 합친다.
+    static func process(_ photo: CapturedPhoto, snapshot: CaptureSnapshot, held: HeldFrame? = nil) throws -> ProcessedPhoto {
         try autoreleasepool {
-            guard let source = CGImageSourceCreateWithData(photo.data as CFData, nil),
-                  let rawProps = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [String: Any] else {
-                throw PhotoProcessingError.decodeFailed
+            let output: CIImage
+            let outSize: CGSize
+            var depthPlan: DepthOfField.Plan?
+            let main: Prepared
+            switch (snapshot.composite, held) {
+            case (.halfFrame?, let first?):
+                // 하프 프레임: 4:3 반쪽 두 장을 따로 현상해(감광·입자가 반쪽마다) 3:2 한 컷에 붙인다.
+                main = try prepare(photo, aspect: FrameComposite.halfAspect)
+                var firstPrepared = try prepare(first.photo, aspect: FrameComposite.halfAspect)
+                firstPrepared.image = fill(firstPrepared.image, to: main.size)
+                firstPrepared.size = main.size
+                var firstSnap = first.snapshot
+                firstSnap.dateStamp = nil
+                let a = develop(firstPrepared, snapshot: firstSnap, depthAllowed: true).image
+                let b = develop(main, snapshot: snapshot, depthAllowed: true)
+                let layout = FrameComposite.halfFrameLayout(half: Size2(Double(main.size.width), Double(main.size.height)))
+                outSize = CGSize(width: layout.canvas.width, height: layout.canvas.height)
+                let canvas = CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: outSize))
+                output = b.image.transformed(by: CGAffineTransform(translationX: layout.second.x, y: layout.second.y))
+                    .composited(over: a.transformed(by: CGAffineTransform(translationX: layout.first.x, y: layout.first.y))
+                        .composited(over: canvas))
+                    .cropped(to: CGRect(origin: .zero, size: outSize))
+            case (.multipleExposure?, let first?):
+                // 다중 노출: 필름에 빛이 두 번 들어간다. 심도는 두 장의 피사체가 겹치므로 쓰지 않는다.
+                main = try prepare(photo, aspect: snapshot.aspect)
+                let firstPrepared = try prepare(first.photo, aspect: snapshot.aspect)
+                let firstImage = fill(firstPrepared.image, to: main.size)
+                var merged = main
+                merged.image = multipleExposure(firstImage, main.image, extent: CGRect(origin: .zero, size: main.size))
+                output = develop(merged, snapshot: snapshot, depthAllowed: false).image
+                outSize = main.size
+            default:
+                main = try prepare(photo, aspect: snapshot.aspect)
+                let d = develop(main, snapshot: snapshot, depthAllowed: true)
+                output = d.image
+                depthPlan = d.depth
+                outSize = main.size
             }
-            // 1) EXIF 방향을 픽셀에 반영(여기서 한 번만). 이후 방향값은 1로 기록한다.
-            guard let decoded = CIImage(data: photo.data, options: [.applyOrientationProperty: true]) else {
-                throw PhotoProcessingError.decodeFailed
-            }
-            let upright = decoded.transformed(by: CGAffineTransform(translationX: -decoded.extent.minX, y: -decoded.extent.minY))
 
-            // 2) 화면 비율 크롭(프리뷰와 같은 함수)
-            let size = Size2(Double(upright.extent.width), Double(upright.extent.height))
-            let crop = snapshot.aspect.centeredCrop(in: size)
-            let cropRect = CGRect(x: crop.x, y: crop.y, width: crop.width, height: crop.height).integral
-                .intersection(upright.extent)
-            let cropped = upright.cropped(to: cropRect)
-                .transformed(by: CGAffineTransform(translationX: -cropRect.minX, y: -cropRect.minY))
-
-            // 3) 심도: 찍은 사진에서 피사체를 찾아 가상 조리개만큼 배경을 흐린다.
-            let fullDiagonal = Double(hypot(upright.extent.width, upright.extent.height))
-            let depth = depthLayer(for: cropped, snapshot: snapshot, fullDiagonalPx: fullDiagonal)
-
-            // 4) 셔터 시점 스냅샷으로 필터
-            let recipe = FilterRecipe.compose(snapshot: snapshot, shortSidePx: Double(min(cropRect.width, cropRect.height)))
-            let filtered = FilterPipeline.apply(cropped, recipe: recipe, depth: depth?.layer, quality: .full)
-
-            let colorSpace = decoded.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
-            guard let cg = SharedCI.context.createCGImage(filtered, from: CGRect(origin: .zero, size: cropRect.size),
-                                                          format: .RGBA8, colorSpace: colorSpace) else {
+            guard let cg = SharedCI.context.createCGImage(output, from: CGRect(origin: .zero, size: outSize),
+                                                          format: .RGBA8, colorSpace: main.colorSpace) else {
                 throw PhotoProcessingError.renderFailed
             }
 
-            // 5) 위치 정보 제거 + 방향 1 + 실제 크기
-            var props = MetadataSanitizer.sanitize(rawProps, pixelsAreUpright: true, software: software)
+            // 위치 정보 제거 + 방향 1 + 실제 크기
+            var props = MetadataSanitizer.sanitize(main.rawProps, pixelsAreUpright: true, software: software)
             props.removeValue(forKey: kCGImagePropertyPixelWidth as String)
             props.removeValue(forKey: kCGImagePropertyPixelHeight as String)
             if var exif = props[kCGImagePropertyExifDictionary as String] as? [String: Any] {
@@ -77,7 +168,7 @@ enum PhotoProcessor {
                 props[kCGImagePropertyExifDictionary as String] = exif
             }
 
-            // 6) 인코딩
+            // 인코딩
             let encoded: (Data, String)
             if let heic = encode(cg, props: props, type: UTType.heic) {
                 encoded = (heic, "heic")
@@ -94,7 +185,7 @@ enum PhotoProcessor {
                 throw PhotoProcessingError.locationNotRemoved
             }
             return ProcessedPhoto(data: encoded.0, fileExtension: encoded.1, width: cg.width, height: cg.height,
-                                  depthOfField: depth?.plan)
+                                  depthOfField: depthPlan)
         }
     }
 

@@ -18,6 +18,11 @@ struct PreviewState: Equatable {
     var sceneKelvin: Double?
     /// 가상 조리개 심도 입력. nil이면 피사체 분리를 하지 않는다.
     var depth: PreviewDepthInputs?
+    /// 흑백 색 필터와 측광 보정 여부(수동 노출이면 보정 없음)
+    var bwFilter: BWFilter = .none
+    var filterCompensated = true
+    /// 증감 현상(스톱)
+    var pushPull = 0
 }
 
 /// 프리뷰 심도 계산에 쓰는 촬영 정보
@@ -64,7 +69,8 @@ enum PreviewComposer {
     static func recipe(_ s: PreviewState, shortSide: Double) -> FilterRecipe {
         FilterRecipe.compose(body: s.body, lens: s.lens, film: s.film, virtualAperture: s.virtualAperture,
                              renderEV: s.renderEV, shortSidePx: shortSide, seed: s.previewSeed,
-                             lensFilter: s.lensFilter, sceneKelvin: s.sceneKelvin)
+                             lensFilter: s.lensFilter, sceneKelvin: s.sceneKelvin,
+                             bwFilter: s.bwFilter, filterCompensated: s.filterCompensated, pushPull: s.pushPull)
     }
 }
 
