@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, type Ref } from "react";
+import { doorFrame, leafTip, pickDoor } from "../lib/doors";
 import { corners, pick } from "../lib/furniture";
-import type { Furniture, Point, WallMask } from "../lib/types";
+import type { Door, Furniture, Point, WallMask } from "../lib/types";
 import { paintCapsule, WALL, WINDOW, type Cell } from "../lib/walls";
 
-export type Tool = "pan" | "calibrate" | "brush" | "erase" | "wall" | "window" | "furniture";
+export type Tool = "pan" | "calibrate" | "brush" | "erase" | "wall" | "window" | "door" | "furniture";
 
 export type PlanCanvasHandle = {
   fit(): void;
@@ -24,6 +25,8 @@ type Props = {
   calibB: Point | null;
   calibLabel?: string;
   furniture: Furniture[];
+  doors: Door[];
+  selectedDoorId?: string | null;
   selectedId: string | null;
   conflicts: Set<string>;
   tool: Tool;
@@ -34,6 +37,9 @@ type Props = {
   onMaskEditEnd?: () => void;
   /** 벽(WALL)이나 창문(WINDOW)을 a 에서 b 까지 그었다 */
   onWall?: (a: Point, b: Point, value: Cell) => void;
+  /** 문 도구: 경첩 a 에서 반대쪽 끝 b 까지 문을 그었다 */
+  onDoor?: (a: Point, b: Point) => void;
+  onSelectDoor?: (id: string | null) => void;
   onSelect?: (id: string | null) => void;
   onMove?: (id: string, x: number, y: number, done: boolean) => void;
   onRotate?: (id: string, deg: number, done: boolean) => void;
@@ -44,6 +50,7 @@ type Gesture =
   | { kind: "pinch"; startDist: number; startScale: number; planMid: Point }
   | { kind: "stroke"; last: Point; value: 0 | 1 }
   | { kind: "wall"; a: Point; b: Point; value: Cell }
+  | { kind: "door"; a: Point; b: Point; start: Point }
   | { kind: "move"; id: string; dx: number; dy: number; x: number; y: number }
   | { kind: "rotate"; id: string; deg: number }
   | { kind: "calib"; which: "a" | "b"; p: Point };
@@ -53,6 +60,7 @@ const WINDOW_RGBA = [14, 165, 233, 190];
 const MIN_SCALE = 0.05;
 const MAX_SCALE = 16;
 const ROTATE_HANDLE_GAP = 26; // 화면 px
+const DOOR_RGB = "217,119,6";
 
 /**
  * 도면 편집 캔버스. 도면 이미지, 벽 표시, 가구, 축척 점을 그리고 손가락·마우스 조작을 처리한다.
@@ -103,20 +111,28 @@ export function PlanCanvas(props: Props) {
 
     // 가구 (도면 좌표)
     const cm = p.cmPx;
+    // 문: 열린 문짝과 열림 궤적
+    for (const d of p.showWalls ? p.doors : []) {
+      const selected = d.id === p.selectedDoorId;
+      drawDoor(ctx, d, scale, selected ? "31,79,209" : DOOR_RGB, selected ? 3 : 2, p.tool === "furniture" ? 0.55 : 0.95);
+    }
     if (cm) {
-      for (const f of p.furniture) {
+      // 벽에 건 물건(거울, 상부장)은 바닥 가구 위에 비치게 그린다
+      const order = [...p.furniture].sort((a, b) => Number((a.elevation ?? 0) > 0) - Number((b.elevation ?? 0) > 0));
+      for (const f of order) {
         const pts = corners(f, cm);
+        const raised = (f.elevation ?? 0) > 0;
         ctx.beginPath();
         pts.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y)));
         ctx.closePath();
-        ctx.globalAlpha = f.h <= 3 ? 0.45 : 0.85;
+        ctx.globalAlpha = raised ? 0.4 : f.h <= 3 ? 0.45 : 0.85;
         ctx.fillStyle = f.color;
         ctx.fill();
         ctx.globalAlpha = 1;
         const bad = p.conflicts.has(f.id);
         ctx.lineWidth = (bad ? 2.5 : 1.25) / scale;
         ctx.strokeStyle = bad ? "#c42b2b" : "rgba(28,28,30,0.55)";
-        ctx.setLineDash(bad ? [6 / scale, 4 / scale] : []);
+        ctx.setLineDash(bad ? [6 / scale, 4 / scale] : raised ? [3 / scale, 3 / scale] : []);
         ctx.stroke();
         ctx.setLineDash([]);
       }
@@ -232,6 +248,21 @@ export function PlanCanvas(props: Props) {
         const len = Math.round(Math.hypot(g.b.x - g.a.x, g.b.y - g.a.y) * cm);
         ctx.font = "600 13px Pretendard Variable, Pretendard, sans-serif";
         drawLabel(ctx, `${len}cm`, (sa.x + sb.x) / 2, (sa.y + sb.y) / 2 - 18, "#193fa6");
+      }
+    }
+
+    // 문 그리기 미리보기
+    if (g?.kind === "door") {
+      const len = Math.hypot(g.b.x - g.a.x, g.b.y - g.a.y);
+      if (len > 0) {
+        drawDoor(ctx2Plan(ctx, dpr, view.current), { id: "", hinge: g.a, end: g.b, side: 1, thickness: p.wallThicknessPx }, scale, "31,79,209", 2.5, 0.9);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (cm) {
+          const sa = toScreen(g.a);
+          const sb = toScreen(g.b);
+          ctx.font = "600 13px Pretendard Variable, Pretendard, sans-serif";
+          drawLabel(ctx, `문 ${Math.round(len * cm)}cm`, (sa.x + sb.x) / 2, (sa.y + sb.y) / 2 - 18, "#193fa6");
+        }
       }
     }
 
@@ -424,6 +455,11 @@ export function PlanCanvas(props: Props) {
     else if (g.kind === "wall" && !cancel) {
       const len = Math.hypot(g.b.x - g.a.x, g.b.y - g.a.y);
       if (len * view.current.scale >= 6) p.onWall?.(g.a, g.b, g.value);
+    } else if (g.kind === "door" && !cancel) {
+      const len = Math.hypot(g.b.x - g.a.x, g.b.y - g.a.y);
+      // 거의 안 끌었으면 누른 곳의 문을 고른다
+      if (len * view.current.scale >= 10) p.onDoor?.(g.a, g.b);
+      else p.onSelectDoor?.(pickDoor(p.doors, g.start, 10 / view.current.scale)?.id ?? null);
     }
     requestDraw();
   };
@@ -489,6 +525,9 @@ export function PlanCanvas(props: Props) {
       case "window":
         gesture.current = { kind: "wall", a: pt, b: pt, value: p.tool === "window" ? WINDOW : WALL };
         break;
+      case "door":
+        gesture.current = { kind: "door", a: pt, b: pt, start: pt };
+        break;
       case "furniture": {
         const cm = p.cmPx;
         const sel = p.furniture.find((f) => f.id === p.selectedId);
@@ -550,6 +589,7 @@ export function PlanCanvas(props: Props) {
         g.last = pt;
         break;
       case "wall":
+      case "door":
         g.b = snapOrthogonal(g.a, pt);
         requestDraw();
         break;
@@ -592,7 +632,7 @@ export function PlanCanvas(props: Props) {
     const p = live.current;
     let cursor = "grab";
     if (gesture.current?.kind === "pan") cursor = "grabbing";
-    else if (p.tool === "calibrate" || p.tool === "wall" || p.tool === "window") cursor = "crosshair";
+    else if (p.tool === "calibrate" || p.tool === "wall" || p.tool === "window" || p.tool === "door") cursor = "crosshair";
     else if (p.tool === "brush" || p.tool === "erase") cursor = "none";
     else if (p.tool === "furniture" && p.cmPx) {
       const pt = toPlan(s.x, s.y);
@@ -641,6 +681,51 @@ function rotateHandle(f: Furniture, cmPx: number, scale: number) {
     edge: { x: f.x + up.x * half, y: f.y + up.y * half },
     handle: { x: f.x + up.x * (half + gap), y: f.y + up.y * (half + gap) },
   };
+}
+
+/** 화면 그리기 상태를 도면 좌표로 바꾼다 */
+function ctx2Plan(ctx: CanvasRenderingContext2D, dpr: number, v: { scale: number; ox: number; oy: number }) {
+  ctx.setTransform(dpr * v.scale, 0, 0, dpr * v.scale, dpr * v.ox, dpr * v.oy);
+  return ctx;
+}
+
+/** 평면도 문 기호: 90도 열린 문짝과 닫히는 궤적 (도면 좌표로 그린다) */
+function drawDoor(ctx: CanvasRenderingContext2D, d: Door, scale: number, rgb: string, width: number, alpha: number) {
+  const { len, u, n } = doorFrame(d);
+  const tip = leafTip(d, 1);
+  ctx.save();
+  ctx.strokeStyle = `rgba(${rgb},${alpha})`;
+  ctx.lineWidth = width / scale;
+  ctx.lineCap = "round";
+  // 문틀 (벽 틈)
+  ctx.beginPath();
+  ctx.moveTo(d.hinge.x, d.hinge.y);
+  ctx.lineTo(d.end.x, d.end.y);
+  ctx.setLineDash([4 / scale, 3 / scale]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  // 문짝
+  ctx.beginPath();
+  ctx.moveTo(d.hinge.x, d.hinge.y);
+  ctx.lineTo(tip.x, tip.y);
+  ctx.lineWidth = (width + 1.5) / scale;
+  ctx.stroke();
+  // 궤적
+  const an = Math.atan2(n.y, n.x);
+  const au = Math.atan2(u.y, u.x);
+  let delta = au - an;
+  while (delta > Math.PI) delta -= Math.PI * 2;
+  while (delta <= -Math.PI) delta += Math.PI * 2;
+  ctx.beginPath();
+  ctx.arc(d.hinge.x, d.hinge.y, len, an, au, delta < 0);
+  ctx.lineWidth = (width * 0.6) / scale;
+  ctx.stroke();
+  // 경첩
+  ctx.beginPath();
+  ctx.arc(d.hinge.x, d.hinge.y, 3 / scale, 0, Math.PI * 2);
+  ctx.fillStyle = `rgba(${rgb},${alpha})`;
+  ctx.fill();
+  ctx.restore();
 }
 
 /** 수평·수직에 가까우면 맞춘다 (8도 이내) */

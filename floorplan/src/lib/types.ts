@@ -15,7 +15,12 @@ export type DetectParams = {
   maxSaturation: number;
   /** 이보다 얇은 선(글자, 치수선, 문 궤적)은 지운다. cm */
   minThicknessCm: number;
+  /** 벽을 그린 방식. 없으면 auto: 칠한 벽과 두 줄 벽을 모두 찾아 더 많이 찾은 쪽을 쓴다 */
+  style?: WallStyle;
 };
+
+/** filled: 벽을 칠한 도면, outline: 벽을 얇은 선 두 줄로 그린 도면 */
+export type WallStyle = "auto" | "filled" | "outline";
 
 export type Furniture = {
   id: string;
@@ -31,6 +36,23 @@ export type Furniture = {
   d: number;
   h: number;
   color: string;
+  /** 바닥에서 가구 아랫면까지 높이 cm (벽에 거는 거울·상부장 등). 없으면 0 */
+  elevation?: number;
+  /** "wall": 벽에 붙여 쓰는 물건 (끌어다 놓으면 가까운 벽에 붙는다) */
+  mount?: "wall";
+};
+
+/**
+ * 여닫이문. 경첩(hinge)에서 반대쪽 문틀(end)까지가 문 폭이다.
+ * side 는 문이 열리는 쪽: 경첩→끝 방향 u 에 대해 도면 좌표의 (-u.y, u.x) 쪽이 +1.
+ */
+export type Door = {
+  id: string;
+  hinge: Point;
+  end: Point;
+  side: 1 | -1;
+  /** 벽 두께 (도면 픽셀) */
+  thickness: number;
 };
 
 /** 벽 마스크. 도면 이미지와 같은 크기이며 0 빈칸, 1 벽, 2 창문이다. */
@@ -57,6 +79,7 @@ export type Project = {
   /** 창문 아래 벽(창턱) 높이 cm */
   windowSill: number;
   furniture: Furniture[];
+  doors: Door[];
   thumbnail: string;
 };
 
@@ -70,3 +93,5 @@ export const DEFAULT_WALL_HEIGHT = 230;
 export const DEFAULT_WINDOW_SILL = 90;
 /** 창문 윗변 높이 cm (벽이 이보다 낮으면 벽 높이까지) */
 export const WINDOW_TOP = 210;
+/** 문 윗변 높이 cm (벽이 이보다 낮으면 벽 높이까지) */
+export const DOOR_TOP = 210;

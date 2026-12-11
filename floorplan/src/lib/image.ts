@@ -2,6 +2,9 @@ import { SAMPLE_HEIGHT, SAMPLE_WIDTH, drawSamplePlan } from "./sample-plan";
 
 /** 작업용 이미지의 긴 변 최대 길이. 휴대폰 사진(4000px)도 이 크기로 줄여 저장하고 계산한다. */
 export const WORK_MAX_SIDE = 1800;
+/** 부동산 사이트 평면도처럼 작은 그림(긴 변 1000px 미만)은 이 크기로 키운다. 1px 선과 좁은 벽 틈을 구분하기 쉬워진다. */
+export const WORK_SMALL_SIDE = 1000;
+export const WORK_UPSCALE_TO = 1400;
 export const ACCEPT_TYPES = ["image/png", "image/jpeg", "image/webp"];
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 
@@ -22,11 +25,18 @@ function toBlob(c: HTMLCanvasElement, type: string, quality?: number) {
   );
 }
 
-/** 사진을 열어 작업 크기로 줄이고, 흰 배경 위에 그린 JPEG 로 만든다 */
+/** 작업 크기 배율: 큰 사진은 줄이고, 아주 작은 그림은 최대 3배까지 키운다 */
+export function workScale(width: number, height: number) {
+  const long = Math.max(width, height);
+  if (long < WORK_SMALL_SIDE) return Math.min(3, WORK_UPSCALE_TO / long);
+  return Math.min(1, WORK_MAX_SIDE / long);
+}
+
+/** 사진을 열어 작업 크기로 맞추고, 흰 배경 위에 그린 JPEG 로 만든다 */
 export async function prepareImage(source: Blob): Promise<PreparedImage> {
   const bitmap = await createImageBitmap(source);
   try {
-    const scale = Math.min(1, WORK_MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+    const scale = workScale(bitmap.width, bitmap.height);
     const w = Math.max(16, Math.round(bitmap.width * scale));
     const h = Math.max(16, Math.round(bitmap.height * scale));
     const { c, ctx } = canvas(w, h);

@@ -1,8 +1,8 @@
-import { Camera, Eye, Footprints, Maximize, Orbit, PanelTopClose, RotateCcw, RotateCw, Trash2, X } from "lucide-react";
+import { Camera, DoorClosed, DoorOpen, Eye, Footprints, Maximize, Orbit, PanelTopClose, RotateCcw, RotateCw, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { downloadBlob, safeFileName } from "../lib/image";
-import type { Furniture, WallMask } from "../lib/types";
-import { Viewer, type SelectionScreen, type ViewMode } from "../three/viewer";
+import type { Door, Furniture, WallMask } from "../lib/types";
+import { Viewer, type DoorsState, type SelectionScreen, type ViewMode } from "../three/viewer";
 import { Button, cn, IconButton, Segmented, Slider } from "./ui";
 
 type Props = {
@@ -15,6 +15,7 @@ type Props = {
   windowSill: number;
   hasWindows: boolean;
   furniture: Furniture[];
+  doors: Door[];
   name: string;
   onWallHeight: (cm: number) => void;
   onWindowSill: (cm: number) => void;
@@ -37,6 +38,7 @@ export default function View3D(props: Props) {
   const [mode, setMode] = useState<ViewMode>("orbit");
   const [cutaway, setCutaway] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [doors, setDoors] = useState<DoorsState>({ total: props.doors.length, open: 0, near: null });
   const labelRef = useRef<HTMLDivElement>(null);
   // 뷰어 콜백은 한 번만 넘기고, 늘 최신 props 를 부르게 한다
   const latest = useRef(props);
@@ -69,6 +71,7 @@ export default function View3D(props: Props) {
         wallHeight: props.wallHeight,
         windowSill: props.windowSill,
         furniture: props.furniture,
+        doors: props.doors,
       });
     } catch {
       setError("이 기기에서는 3D(WebGL)를 쓸 수 없어요. 다른 브라우저로 열어 보세요.");
@@ -80,6 +83,7 @@ export default function View3D(props: Props) {
       onMove: (id, x, y, done) => latest.current.onMove(id, x, y, done),
       onRotate: (id, deg, done) => latest.current.onRotate(id, deg, done),
       onSelectionScreen: placeLabel,
+      onDoors: setDoors,
     });
     v.setSelected(props.selectedId);
     v.setConflicts(props.conflicts);
@@ -167,9 +171,20 @@ export default function View3D(props: Props) {
           </div>
         )}
         {mode === "walk" && <Joystick onChange={(x, y) => viewer.current?.setMoveInput(x, y)} />}
+        {mode === "walk" && doors.near && (
+          <button
+            type="button"
+            onClick={() => doors.near && viewer.current?.toggleDoor(doors.near.id)}
+            className="absolute bottom-8 right-5 flex h-14 items-center gap-2 rounded-full bg-surface/95 px-5 text-[15px] font-semibold shadow-lg backdrop-blur-sm"
+          >
+            {doors.near.open ? <DoorClosed className="size-5" /> : <DoorOpen className="size-5" />}
+            {doors.near.open ? "문 닫기" : "문 열기"}
+            <kbd className="hidden rounded border border-line px-1.5 text-[12px] font-medium text-ink-3 lg:inline">F</kbd>
+          </button>
+        )}
         {mode === "walk" && (
           <p className="pointer-events-none absolute left-1/2 top-3 hidden -translate-x-1/2 rounded-full bg-black/55 px-3 py-1.5 text-[13px] text-white lg:block">
-            W·A·S·D 또는 방향키로 걷고, 끌어서 둘러봐요
+            W·A·S·D 또는 방향키로 걷고, 끌어서 둘러봐요{doors.total > 0 && " · F 로 문 열고 닫기"}
           </p>
         )}
       </div>
@@ -211,6 +226,18 @@ export default function View3D(props: Props) {
             <Camera className="size-4" /> 사진 저장
           </Button>
         </div>
+        {doors.total > 0 && (
+          <div className="mt-3 flex items-center justify-between gap-2">
+            <p className="text-[14px] text-ink-2">
+              문 {doors.total}개 · 열림 {doors.open}
+              <span className="hidden text-ink-3 lg:inline"> · 문을 누르거나 F</span>
+            </p>
+            <Button size="sm" onClick={() => viewer.current?.setAllDoors(doors.open < doors.total)}>
+              {doors.open < doors.total ? <DoorOpen className="size-4" /> : <DoorClosed className="size-4" />}
+              {doors.open < doors.total ? "모든 문 열기" : "모든 문 닫기"}
+            </Button>
+          </div>
+        )}
         <div className="mt-3">
           <Slider label="천장 높이" value={props.wallHeight} min={210} max={300} step={5} unit="cm" onChange={props.onWallHeight} />
         </div>

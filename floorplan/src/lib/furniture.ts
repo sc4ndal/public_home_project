@@ -1,13 +1,13 @@
 import type { CatalogItem } from "./catalog";
 import type { Furniture, Point, WallMask } from "./types";
-import { integral } from "./walls";
+import { integral, WALL } from "./walls";
 
 export function newId() {
   return crypto.randomUUID();
 }
 
 export function createFurniture(item: CatalogItem, at: Point): Furniture {
-  return {
+  const f: Furniture = {
     id: newId(),
     type: item.type,
     name: item.name,
@@ -19,6 +19,63 @@ export function createFurniture(item: CatalogItem, at: Point): Furniture {
     h: item.h,
     color: item.color,
   };
+  if (item.elevation) f.elevation = item.elevation;
+  if (item.mount) f.mount = item.mount;
+  return f;
+}
+
+/** 바닥에서 아랫면까지 높이 cm */
+export function elevationOf(f: Furniture) {
+  return f.elevation ?? 0;
+}
+
+/** 등 방향(도면 좌표 단위 벡터). 회전 0 이면 도면 위쪽 */
+export function backDir(rotation: number): Point {
+  const rad = (rotation * Math.PI) / 180;
+  return { x: Math.sin(rad), y: -Math.cos(rad) };
+}
+
+/**
+ * 가장 가까운 벽에 등을 붙인 자리와 방향. 지금 방향을 먼저 보고, 90도씩 돌린 방향도 본다.
+ * 등 뒤 maxCm 안에 벽(창문 제외)이 없거나, 붙이면 벽을 파고드는 경우는 고르지 않는다. 없으면 null.
+ */
+export function snapToWall(f: Furniture, mask: WallMask, cmPx: number, maxCm = 60, sat = integral(mask)) {
+  const { width, height, data } = mask;
+  const base = Math.round(f.rotation / 90) * 90;
+  const half = f.d / cmPx / 2;
+  const maxPx = maxCm / cmPx;
+  let best: { x: number; y: number; rotation: number; cost: number } | null = null;
+  for (const k of [0, 90, 180, 270]) {
+    const rotation = (((base + k) % 360) + 360) % 360;
+    const b = backDir(rotation);
+    const bx = Math.round(b.x);
+    const by = Math.round(b.y);
+    let cx = Math.floor(f.x);
+    let cy = Math.floor(f.y);
+    let face: number | null = null;
+    // 가운데 칸에서 등 쪽으로 한 칸씩 가며 벽을 찾는다
+    for (let step = 0; step <= half + maxPx + 1; step++) {
+      if (cx < 0 || cy < 0 || cx >= width || cy >= height) break;
+      const v = data[cy * width + cx];
+      if (v === WALL) {
+        face = bx > 0 ? cx : bx < 0 ? cx + 1 : by > 0 ? cy : cy + 1;
+        break;
+      }
+      if (v) break; // 창문
+      cx += bx;
+      cy += by;
+    }
+    if (face === null) continue;
+    const x = bx ? face - bx * half : f.x;
+    const y = by ? face - by * half : f.y;
+    const move = Math.hypot(x - f.x, y - f.y);
+    if (move > maxPx) continue;
+    const g = { ...f, x, y, rotation };
+    if (overlapsWall(g, mask, cmPx, sat)) continue;
+    const cost = move + (k ? 30 / cmPx : 0) + (rotation !== f.rotation ? 1 / cmPx : 0);
+    if (!best || cost < best.cost) best = { x, y, rotation, cost };
+  }
+  return best && { x: Math.round(best.x * 10) / 10, y: Math.round(best.y * 10) / 10, rotation: best.rotation };
 }
 
 /** 회전한 가구의 네 꼭짓점 (도면 픽셀 좌표) */
@@ -98,6 +155,8 @@ export function overlapsWall(f: Furniture, mask: WallMask, cmPx: number, sat = i
 /** 두 가구(회전 직사각형)가 겹치는지. 분리축 정리를 쓴다. 맞닿는 것은 겹침이 아니다. */
 export function overlapsEachOther(a: Furniture, b: Furniture, cmPx: number) {
   if (isFlat(a) || isFlat(b)) return false;
+  // 높이가 겹치지 않으면 (싱크대 위 상부장, 세면대 위 거울) 괜찮다
+  if (elevationOf(a) >= elevationOf(b) + b.h || elevationOf(b) >= elevationOf(a) + a.h) return false;
   const ca = corners(a, cmPx);
   const cb = corners(b, cmPx);
   const eps = 0.5 / cmPx;

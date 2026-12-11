@@ -1,8 +1,11 @@
-import { corners, isFlat } from "./furniture";
+import { corners, elevationOf, isFlat } from "./furniture";
 import type { Furniture, WallMask } from "./types";
 import { findOpenSpot, integral, wallsCenter } from "./walls";
 
 export type WalkStart = { x: number; y: number; dirX: number; dirY: number };
+
+/** 머리 위에 걸린 물건(상부장 등)은 이 높이(cm)부터 지나갈 수 있다고 본다 */
+const OVERHEAD_CM = 150;
 
 /** 벽과 (납작하지 않은) 가구를 막힌 칸으로, 벽 경계 상자 바깥도 막힌 것으로 본 마스크 */
 export function solidMask(mask: WallMask, furniture: Furniture[], cmPx: number): WallMask {
@@ -32,7 +35,7 @@ export function solidMask(mask: WallMask, furniture: Furniture[], cmPx: number):
     }
   }
   for (const f of furniture) {
-    if (isFlat(f)) continue;
+    if (isFlat(f) || elevationOf(f) >= OVERHEAD_CM) continue;
     const cs = corners(f, cmPx);
     const x0 = Math.max(0, Math.floor(Math.min(...cs.map((c) => c.x))));
     const x1 = Math.min(width, Math.ceil(Math.max(...cs.map((c) => c.x))));
