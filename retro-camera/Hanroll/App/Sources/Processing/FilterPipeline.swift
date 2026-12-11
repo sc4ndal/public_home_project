@@ -266,17 +266,39 @@ enum FilterPipeline {
                 "inputBiasVector": CIVector(x: bias, y: bias, z: bias, w: 1),
             ]
         }
-        // 1) 밝은 부분: 채널별 (x − 0.8) / 0.2, 0–1
-        let hi = src.applyingFilter("CIColorMatrix", parameters: opaque([5, 5, 5], bias: -4))
+        func multiply(_ a: CIImage, _ b: CIImage) -> CIImage {
+            a.applyingFilter("CIMultiplyCompositing", parameters: [kCIInputBackgroundImageKey: b]).cropped(to: wext)
+        }
+        // 1) 광원 심: 세 채널이 모두 거의 포화된 곳만(가장 낮은 채널이 선형 0.88 = 화면 밝기 0.95 → 0, 1 → 1).
+        //    채널별로 보면 진한 색(빨간 간판·노란 꽃처럼 한 채널만 1)이 모두 광원으로 잡혀 빛줄기가 너무 많아진다.
+        let core = src.applyingFilter("CIMinimumComponent")
+            .applyingFilter("CIColorMatrix", parameters: opaque([1 / 0.12, 1 / 0.12, 1 / 0.12], bias: -0.88 / 0.12))
             .applyingFilter("CIColorClamp")
-        // 2) 점광원만: 넓게 밝은 곳(하늘 등)은 주변 평균도 밝으므로 눌러 준다. hi × (1 − 1.2 × 주변 평균)
-        let local = hi.clampedToExtent()
-            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 0.015 * short])
+        // 2) 점광원만: 가까운 주변이 밝으면(하늘·흰 벽처럼 넓게 밝음), 먼 주변에 하이라이트가 많으면
+        //    (물 반짝임·반사처럼 촘촘함) 누른다. core × (1 − 2 × 가까운 평균) × (1 − 10 × 먼 평균)
+        func isolation(radius: Double, strength k: Double) -> CIImage {
+            core.clampedToExtent()
+                .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: radius])
+                .cropped(to: wext)
+                .applyingFilter("CIColorMatrix", parameters: opaque([-k, -k, -k], bias: 1))
+                .applyingFilter("CIColorClamp")
+        }
+        let isolated = multiply(isolation(radius: 0.015 * short, strength: 2),
+                                isolation(radius: 0.06 * short, strength: 10))
+        // 3) 빛줄기 색: 광원 둘레의 색을 가장 밝은 채널이 1이 되게 맞춘다(흰 심의 빨간 신호등 → 빨간 줄기).
+        let halo = src.clampedToExtent()
+            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: max(1, 0.006 * short)])
             .cropped(to: wext)
-        let suppress = local.applyingFilter("CIColorMatrix", parameters: opaque([-1.2, -1.2, -1.2], bias: 1))
+        let brightest = halo.applyingFilter("CIMaximumComponent")
+            .applyingFilter("CIColorClamp", parameters: [
+                "inputMinComponents": CIVector(x: 0.02, y: 0.02, z: 0.02, w: 1),
+                "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1),
+            ])
+        // CIDivideBlendMode: 배경 ÷ 입력
+        let tint = brightest.applyingFilter("CIDivideBlendMode", parameters: [kCIInputBackgroundImageKey: halo])
             .applyingFilter("CIColorClamp")
-        let peaks = suppress.applyingFilter("CIMultiplyCompositing", parameters: [kCIInputBackgroundImageKey: hi])
-            .clampedToExtent()
+            .settingAlphaOne(in: wext)
+        let peaks = multiply(multiply(core, isolated), tint).clampedToExtent()
 
         // 3) 방향마다 길이 L, L/2, L/4 … 를 겹쳐 끝으로 갈수록 가늘어지는 빛줄기. 세기는 광원 크기(짧은 변 비율)에 비례.
         let gain = 120.0
