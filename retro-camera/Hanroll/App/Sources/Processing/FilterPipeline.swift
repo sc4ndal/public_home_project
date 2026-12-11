@@ -34,8 +34,9 @@ enum FilterPipeline {
     enum Quality {
         /// 결과 사진: 모든 효과를 풀 품질로
         case full
-        /// 라이브 프리뷰: 같은 레시피, 프레임 유지를 위해 일부 효과를 줄일 수 있음
-        case preview(reduced: Bool)
+        /// 라이브 프리뷰: 같은 레시피, 프레임 유지를 위해 일부 효과를 줄일 수 있음.
+        /// depthScale: 심도 흐림을 이 배율로 줄인 해상도에서 계산(흐린 배경은 작게 만들어 키워도 같다).
+        case preview(reduced: Bool, depthScale: CGFloat = 1)
     }
 
     static func apply(_ input: CIImage, recipe r: FilterRecipe, depth: DepthLayer? = nil, quality: Quality = .full) -> CIImage {
@@ -43,10 +44,11 @@ enum FilterPipeline {
         guard ext.width > 0, ext.height > 0, ext.width.isFinite, ext.height.isFinite else { return input }
         var reduced = false
         var preview = false
-        if case .preview(let flag) = quality { reduced = flag; preview = true }
+        var depthScale: CGFloat = 1
+        if case .preview(let flag, let scale) = quality { reduced = flag; preview = true; depthScale = scale }
 
         var img = applyBody(input, r)
-        img = applyLens(img, r, depth: depth, extent: ext, reduced: reduced, preview: preview)
+        img = applyLens(img, r, depth: depth, extent: ext, reduced: reduced, preview: preview, depthScale: depthScale)
         img = applyFilm(img, r, extent: ext, reduced: reduced)
         return img.cropped(to: ext)
     }
@@ -83,14 +85,14 @@ enum FilterPipeline {
     // MARK: 렌즈
 
     static func applyLens(_ input: CIImage, _ r: FilterRecipe, depth: DepthLayer?, extent ext: CGRect,
-                          reduced: Bool, preview: Bool) -> CIImage {
+                          reduced: Bool, preview: Bool, depthScale: CGFloat = 1) -> CIImage {
         var img = input
         let center = CIVector(x: ext.midX, y: ext.midY)
         let halfDiagonal = hypot(ext.width, ext.height) / 2
 
-        // 1) 심도: 피사체를 분리해 얇은 렌즈 공식 크기만큼 흐린다.
-        if let depth, depth.isVisible, !reduced {
-            img = applyDepth(img, depth, extent: ext)
+        // 1) 심도: 피사체를 분리해 얇은 렌즈 공식 크기만큼 흐린다. 프리뷰가 느려져도 끄지 않는다(가상 f의 주된 효과).
+        if let depth, depth.isVisible {
+            img = applyDepth(img, depth, extent: ext, workScale: depthScale)
         }
 
         // 2) 스타 필터: 렌즈 앞 격자가 점광원을 빛줄기로 퍼뜨린다.
@@ -222,10 +224,27 @@ enum FilterPipeline {
             .cropped(to: ext)
     }
 
-    static func applyDepth(_ input: CIImage, _ d: DepthLayer, extent ext: CGRect) -> CIImage {
+    /// workScale < 1이면 흐린 상을 줄인 해상도에서 만들어 키운다(프리뷰). 선명한 피사체와 마스크 경계는 원래 해상도.
+    static func applyDepth(_ input: CIImage, _ d: DepthLayer, extent ext: CGRect, workScale: CGFloat = 1) -> CIImage {
         let mask = d.mask.cropped(to: ext)
-        let rb = d.backgroundRadiusPx, rs = d.subjectRadiusPx
-        var background = rb >= 0.5 ? holeFilledBlur(input, hole: mask, radius: rb, extent: ext) : input
+        let s = min(max(workScale, 0.05), 1)
+        func down(_ img: CIImage) -> CIImage {
+            guard s < 1 else { return img.cropped(to: ext) }
+            return img.cropped(to: ext)
+                .transformed(by: CGAffineTransform(translationX: -ext.minX, y: -ext.minY))
+                .applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: s, kCIInputAspectRatioKey: 1])
+        }
+        func up(_ img: CIImage) -> CIImage {
+            guard s < 1 else { return img }
+            return img.clampedToExtent()
+                .transformed(by: CGAffineTransform(scaleX: 1 / s, y: 1 / s)
+                    .concatenating(CGAffineTransform(translationX: ext.minX, y: ext.minY)))
+                .cropped(to: ext)
+        }
+        let small = down(input), smallMask = down(mask)
+        let sext = s < 1 ? CGRect(x: 0, y: 0, width: floor(ext.width * s), height: floor(ext.height * s)) : ext
+        let rb = d.backgroundRadiusPx * Double(s), rs = d.subjectRadiusPx * Double(s)
+        var background = rb >= 0.5 ? up(holeFilledBlur(small, hole: smallMask, radius: rb, extent: sext)) : input
         guard rs >= 0.5 else {
             // 선명한 피사체를 흐린 배경 위에
             return input.applyingFilter("CIBlendWithMask", parameters: [
@@ -233,14 +252,14 @@ enum FilterPipeline {
             ]).cropped(to: ext)
         }
         // 초점이 피사체 뒤에 있으면 피사체도 흐린다: 피사체 자리를 배경으로 채운 뒤 흐린 피사체를 얹는다.
-        let fill = rb >= rs ? background : holeFilledBlur(input, hole: mask, radius: rs, extent: ext)
+        let fill = rb >= rs ? background : up(holeFilledBlur(small, hole: smallMask, radius: rs, extent: sext))
         background = fill.applyingFilter("CIBlendWithMask", parameters: [
             kCIInputBackgroundImageKey: background, kCIInputMaskImageKey: mask,
         ])
-        let subject = input.applyingFilter("CIBlendWithMask", parameters: [
-            kCIInputBackgroundImageKey: CIImage(color: .clear).cropped(to: ext), kCIInputMaskImageKey: mask,
+        let subject = small.applyingFilter("CIBlendWithMask", parameters: [
+            kCIInputBackgroundImageKey: CIImage(color: .clear).cropped(to: sext), kCIInputMaskImageKey: smallMask,
         ])
-        return lensBlur(subject, radius: rs, extent: ext).composited(over: background).cropped(to: ext)
+        return up(lensBlur(subject, radius: rs, extent: sext)).composited(over: background).cropped(to: ext)
     }
 
     // MARK: 스타 필터

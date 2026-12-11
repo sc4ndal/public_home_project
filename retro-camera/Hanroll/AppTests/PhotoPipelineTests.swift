@@ -167,6 +167,24 @@ final class LensEffectTests: XCTestCase {
         XCTAssertLessThan(spread(out, x: 10..<60, y: 10..<390), 0.08, "배경은 흐려져야 한다")
     }
 
+    func testPreviewDepthAtQuarterResolutionMatchesFullResolution() {
+        // 0.3.1: 프리뷰는 흐림을 1/4 해상도에서 만들어 키운다. 피사체는 원래 해상도 그대로, 배경은 같은 만큼 흐려야 한다.
+        let input = checkerboard()
+        let layer = DepthLayer(mask: centerMask(), subjectRadiusPx: 0, backgroundRadiusPx: 12)
+        let full = FilterPipeline.applyDepth(input, layer, extent: ext)
+        let quarter = FilterPipeline.applyDepth(input, layer, extent: ext, workScale: 0.25)
+        XCTAssertEqual(quarter.extent, ext)
+        let q = red(quarter)
+        XCTAssertGreaterThan(spread(q, x: 130..<270, y: 130..<270), 0.4, "피사체는 선명해야 한다")
+        XCTAssertLessThan(spread(q, x: 10..<60, y: 10..<390), 0.1, "배경은 흐려져야 한다")
+        let f = red(full)
+        XCTAssertEqual(at(q, 30, 200), at(f, 30, 200), accuracy: 0.08)
+
+        let behind = DepthLayer(mask: centerMask(), subjectRadiusPx: 8, backgroundRadiusPx: 0)
+        let qb = red(FilterPipeline.applyDepth(input, behind, extent: ext, workScale: 0.25))
+        XCTAssertLessThan(spread(qb, x: 140..<260, y: 140..<260), 0.12, "피사체 흐림도 저해상도에서 유지")
+    }
+
     func testDepthCanBlurSubjectWhenFocusIsBehindIt() {
         let input = checkerboard()
         let layer = DepthLayer(mask: centerMask(), subjectRadiusPx: 8, backgroundRadiusPx: 0)

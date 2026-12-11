@@ -105,6 +105,15 @@ struct ViewfinderView: View {
                                 .padding(4)
                                 .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 4))
                         }
+                        if let depth = depthBadge {
+                            Text(depth)
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(Theme.simulated)
+                                .lineLimit(1)
+                                .padding(4)
+                                .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 4))
+                                .accessibilityLabel("가상 조리개 심도: \(depth)")
+                        }
                         Spacer()
                         Text(model.aspect.rawValue)
                             .font(.caption2.monospacedDigit())
@@ -123,6 +132,16 @@ struct ViewfinderView: View {
         }
         .aspectRatio(1 / model.aspect.longOverShort, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+
+    /// 가상 조리개가 실제로 흐림을 만들고 있는지 보여 준다(흐림이 보일 수 없는 조합이면 숨김).
+    private var depthBadge: String? {
+        guard model.depthEffectPossible, model.longExposureRun == nil else { return nil }
+        let f = formatF(model.exposure.virtualAperture)
+        guard let p = model.depthPlan else { return "\(f) · 피사체 찾는 중" }
+        let blur = String(format: "%.1f%%", max(p.backgroundBlur, p.subjectBlur) * 100)
+        let distance = p.subjectDistance < 10 ? String(format: "%.1fm", p.subjectDistance) : "멀리"
+        return "\(f) · 흐림 \(blur) · \(distance)"
     }
 
     @ViewBuilder private var overlayMessage: some View {
