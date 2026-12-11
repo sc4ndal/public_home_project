@@ -1,4 +1,6 @@
-import type { DetectParams, Point, WallMask } from "./types";
+import { markDoors, type DoorShape } from "./doors";
+import { detectOutlineWalls, guessCmPx, lineMask } from "./outline";
+import type { DetectParams, Point, WallMask, WallStyle } from "./types";
 
 /**
  * 평면도 이미지에서 벽을 찾는다.
@@ -7,15 +9,19 @@ import type { DetectParams, Point, WallMask } from "./types";
  * 1) 어둡고 색이 거의 없는 칸을 벽 후보로 고른 뒤
  * 2) 정해진 두께보다 얇은 선(글자, 치수선, 문 열림 궤적, 가구 테두리)을 열림 연산으로 지우고
  * 3) 남은 작은 덩어리(굵은 글자 등)를 버린다.
- * 4) 축척을 알면, 벽 틈을 가로지르는 얇은 선을 창문으로 표시한다 (markWindows).
+ * 4) 축척을 알면, 벽 틈을 가로지르는 얇은 선을 창문으로 표시하고 (markWindows)
+ *    열림 궤적(1/4 원)이 그려진 벽 틈은 문으로 돌려준다 (markDoors).
+ *
+ * 벽을 칠하지 않고 얇은 선 두 줄로 그린 도면은 위 방법으로 찾을 수 없어 두 줄 벽 찾기(outline.ts)를 함께 돌린다.
+ * style 이 auto 면 두 줄 벽 찾기가 칠한 벽보다 더 많은 벽을 새로 찾았을 때 둘을 합쳐 쓴다.
  */
-export function detectWalls(
+export function detectPlan(
   rgba: Uint8ClampedArray,
   width: number,
   height: number,
   params: DetectParams,
   cmPx: number | null,
-): Uint8Array {
+): { mask: Uint8Array; doors: DoorShape[]; style: Exclude<WallStyle, "auto"> } {
   const n = width * height;
   const candidate = new Uint8Array(n);
   const maxChroma = params.maxSaturation * 255;
@@ -35,8 +41,41 @@ export function detectWalls(
 
   const minArea = cmPx ? Math.max(4, Math.round(250 / (cmPx * cmPx))) : 30;
   const walls = removeSmallComponents(opened, width, height, minArea);
-  if (cmPx) markWindows(walls, candidate, width, height, cmPx);
-  return walls;
+
+  let style: Exclude<WallStyle, "auto"> = "filled";
+  let dark = candidate;
+  const wanted = params.style ?? "auto";
+  if (wanted !== "filled") {
+    const lines = lineMask(rgba, width, height, params);
+    const outline = detectOutlineWalls(lines, width, height, cmPx ?? guessCmPx(width, height));
+    let filledCount = 0;
+    let added = 0;
+    for (let i = 0; i < n; i++) {
+      filledCount += walls[i];
+      if (outline[i] && !walls[i]) added++;
+    }
+    if (wanted === "outline" || added > filledCount) {
+      for (let i = 0; i < n; i++) walls[i] |= outline[i];
+      style = "outline";
+      dark = lines;
+    }
+  }
+
+  if (!cmPx) return { mask: walls, doors: [], style };
+  const doors = markDoors(walls, dark, width, height, cmPx);
+  markWindows(walls, dark, width, height, cmPx);
+  // 창문으로 잡힌 틈은 문이 아니다
+  const isWindow = (p: Point) => walls[Math.round(p.y) * width + Math.round(p.x)] === WINDOW;
+  return {
+    mask: walls,
+    doors: doors.filter((d) => !isWindow({ x: (d.hinge.x + d.end.x) / 2, y: (d.hinge.y + d.end.y) / 2 })),
+    style,
+  };
+}
+
+/** 벽 마스크만 (테스트·간단한 용도) */
+export function detectWalls(rgba: Uint8ClampedArray, width: number, height: number, params: DetectParams, cmPx: number | null) {
+  return detectPlan(rgba, width, height, params, cmPx).mask;
 }
 
 /** 마스크 칸 값 */

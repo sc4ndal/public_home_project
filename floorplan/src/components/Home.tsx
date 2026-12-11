@@ -4,7 +4,7 @@ import { CATALOG } from "../lib/catalog";
 import { detectInBackground } from "../lib/detect-client";
 import { createFurniture, newId } from "../lib/furniture";
 import { ACCEPT_TYPES, MAX_UPLOAD_BYTES, prepareImage, readPixels, samplePlanImage, thumbnail, type PreparedImage } from "../lib/image";
-import { SAMPLE_CALIBRATION, SAMPLE_FURNITURE } from "../lib/sample-plan";
+import { SAMPLE_AREA, SAMPLE_CALIBRATION, SAMPLE_FURNITURE } from "../lib/sample-plan";
 import { cmPerPx } from "../lib/scale";
 import {
   ImportError,
@@ -24,9 +24,9 @@ async function createProject(
   name: string,
   opts: { calibration?: Calibration; furniture?: Furniture[] } = {},
 ): Promise<Project> {
-  const data = opts.calibration
+  const detected = opts.calibration
     ? await detectInBackground(readPixels(prep.bitmap), prep.width, prep.height, DEFAULT_DETECT, cmPerPx(opts.calibration))
-    : new Uint8Array(prep.width * prep.height);
+    : { mask: new Uint8Array(prep.width * prep.height), doors: [] };
   const now = Date.now();
   const project: Project = {
     id: newId(),
@@ -38,7 +38,8 @@ async function createProject(
     height: prep.height,
     calibration: opts.calibration ?? null,
     detect: DEFAULT_DETECT,
-    mask: { width: prep.width, height: prep.height, data },
+    mask: { width: prep.width, height: prep.height, data: detected.mask },
+    doors: detected.doors,
     wallHeight: DEFAULT_WALL_HEIGHT,
     windowSill: DEFAULT_WINDOW_SILL,
     furniture: opts.furniture ?? [],
@@ -89,11 +90,11 @@ export function Home({ onOpen }: { onOpen: (id: string) => void }) {
   const onSample = () =>
     run("샘플을 만드는 중…", async () => {
       const prep = await samplePlanImage();
-      const furniture = SAMPLE_FURNITURE.flatMap(([itemName, x, y, rotation]) => {
+      const furniture = SAMPLE_FURNITURE.flatMap(([itemName, x, y, rotation, patch]) => {
         const item = CATALOG.find((c) => c.name === itemName);
-        return item ? [{ ...createFurniture(item, { x, y }), rotation }] : [];
+        return item ? [{ ...createFurniture(item, { x, y }), rotation, ...patch }] : [];
       });
-      const p = await createProject(prep, "샘플 아파트 (방 3개)", { calibration: SAMPLE_CALIBRATION, furniture });
+      const p = await createProject(prep, `샘플 아파트 (방 3개·욕실 2개, ${SAMPLE_AREA}㎡)`, { calibration: SAMPLE_CALIBRATION, furniture });
       prep.bitmap.close();
       onOpen(p.id);
     });

@@ -89,12 +89,21 @@ test("샘플: 가구가 놓인 도면을 3D로 보고 걸어 본다", async ({ p
   await expect(page).toHaveURL(/#\/p\/[0-9a-f-]{36}$/);
   await expect(page.getByRole("button", { name: /가구/, exact: false }).and(page.locator("[aria-current=step]"))).toBeVisible();
   await expect.poll(() => wallCells(page)).toBeGreaterThan(10000);
-  await expect(page.getByText(/놓은 가구 18개/)).toBeVisible();
+  await expect(page.getByText(/놓은 가구 51개/)).toBeVisible();
   await expect(page.getByText(/겹침/)).toHaveCount(0);
 
   await page.getByRole("button", { name: "3D로 보기" }).click();
   await expect(page.getByTestId("viewer-3d").locator("canvas")).toBeVisible();
   await page.waitForTimeout(2200); // 벽이 솟는 시작 장면
+
+  // 문 9개: F 로 모두 열고 다시 닫는다. 버튼으로도 연다
+  await expect(page.getByText("문 9개 · 열림 0")).toBeVisible();
+  await page.keyboard.press("f");
+  await expect(page.getByText("문 9개 · 열림 9")).toBeVisible();
+  await page.keyboard.press("f");
+  await expect(page.getByText("문 9개 · 열림 0")).toBeVisible();
+  await page.getByRole("button", { name: "모든 문 열기" }).click();
+  await expect(page.getByText("문 9개 · 열림 9")).toBeVisible();
 
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "사진 저장" }).click();
@@ -130,7 +139,7 @@ test("3D 화면에서 가구를 끌어 옮기고 고리를 끌어 돌린다", as
   const errors = watchErrors(page);
   await page.goto("/");
   await page.getByRole("button", { name: "샘플로 해보기" }).click();
-  await expect(page.getByText(/놓은 가구 18개/)).toBeVisible();
+  await expect(page.getByText(/놓은 가구 51개/)).toBeVisible();
   // 가구 단계에서 고른 가구는 3D 로 가도 선택된 채로 남는다
   await page.locator("ul button", { hasText: "싱글 침대" }).first().click();
   await page.getByRole("navigation", { name: "단계" }).getByRole("button", { name: /3D/ }).click();
@@ -221,6 +230,8 @@ test("사진 올리기 → 축척 → 벽 고치기 → 가구 → 되돌리기 
   const windows = await windowCells(page);
   expect(windows).toBeGreaterThan(3_500);
   expect(windows).toBeLessThan(4_500);
+  // 열림 궤적이 그려진 가운데 벽 틈은 문으로 잡힌다
+  await expect(page.getByTestId("plan")).toHaveAttribute("data-door-count", "1");
 
   // 문 틈을 벽으로 막는다
   await page.getByRole("radio", { name: "벽" }).click();
@@ -265,7 +276,7 @@ test("파일로 내보내고 다시 가져온다. 형식이 틀리거나 SVG 이
   const errors = watchErrors(page);
   await page.goto("/");
   await page.getByRole("button", { name: "샘플로 해보기" }).click();
-  await expect(page.getByText(/놓은 가구 18개/)).toBeVisible();
+  await expect(page.getByText(/놓은 가구 51개/)).toBeVisible();
 
   await page.getByRole("button", { name: "더보기" }).click();
   const download = page.waitForEvent("download");
@@ -273,7 +284,8 @@ test("파일로 내보내고 다시 가져온다. 형식이 틀리거나 SVG 이
   const exported = await readFile((await (await download).path())!, "utf8");
   const json = JSON.parse(exported);
   expect(json.app).toBe("floorplan");
-  expect(json.furniture).toHaveLength(18);
+  expect(json.furniture).toHaveLength(51);
+  expect(json.doors).toHaveLength(9); // 샘플의 문도 함께 나간다
   expect(typeof json.windows).toBe("string"); // 샘플의 창문도 함께 나간다
   expect(json.windowSill).toBe(90);
 
@@ -289,7 +301,7 @@ test("파일로 내보내고 다시 가져온다. 형식이 틀리거나 SVG 이
 
   await input.setInputFiles({ name: "ok.floorplan.json", mimeType: "application/json", buffer: Buffer.from(exported) });
   await expect(page).toHaveURL(/#\/p\//);
-  await expect(page.getByText(/놓은 가구 18개/)).toBeVisible();
+  await expect(page.getByText(/놓은 가구 51개/)).toBeVisible();
   await page.getByRole("button", { name: "목록으로" }).click();
   await expect(page.getByRole("listitem").filter({ hasText: "샘플 아파트" })).toHaveCount(2);
   testInfo.annotations.push({ type: "note", description: "export/import ok" });
