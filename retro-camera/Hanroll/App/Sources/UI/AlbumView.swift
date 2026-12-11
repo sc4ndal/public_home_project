@@ -213,7 +213,7 @@ struct PhotoDetailView: View {
         if let ref = s.lens.reference { rows.append(("참고 렌즈", ref)) }
         if let ref = s.film.reference { rows.append(("참고 필름", ref)) }
         rows += [
-            ("비율 · 크기", "\(s.aspect.rawValue) · \(rec.pixelWidth)×\(rec.pixelHeight)"),
+            ("비율 · 크기", "\(s.aspect == .panorama ? "파노라마 65:24" : s.aspect.rawValue) · \(rec.pixelWidth)×\(rec.pixelHeight)"),
             ("노출 모드", s.mode.label),
             ("센서 ISO · 셔터", "\(formatISO(s.sensorISO)) · \(ExposureMath.shutterLabel(s.shutter))"),
             ("노출 보정", formatEV(s.bias) + " EV"),
@@ -233,6 +233,20 @@ struct PhotoDetailView: View {
                 rows.append(("ND 필터", "\(nd.label) · 흐름이 거의 없어 한 장으로 찍음"))
             }
         }
+        if let bulb = s.bulbSeconds {
+            rows.append(("벌브", String(format: "%.1f초 누름", bulb) + (s.stackedFrames.map { " · 프레임 \($0)장" } ?? "")))
+        }
+        if let c = s.composite {
+            rows.append((c.label, c == .halfFrame ? "반쪽 두 장을 한 컷에" : "두 번 노광한 한 컷(밝기 반씩)"))
+        }
+        if let f = s.bwFilter, f != .none {
+            rows.append(("흑백 색 필터", f.label + (s.mode == .manual ? " · 수동이라 그만큼 어둡게" : " · 측광 보정")))
+        }
+        if let p = s.pushPull, p != 0 {
+            rows.append(("증감 현상", "\(PushPull.label(p)) · EI \(Int(PushPull.exposureIndex(filmISO: s.film.iso, stops: p)))"))
+        }
+        if let t = s.selfTimer { rows.append(("셀프 타이머", "\(t)초")) }
+        if let d = s.dateStamp { rows.append(("날짜 각인", d)) }
         if let k = s.sceneKelvin, let balance = s.film.balanceKelvin, (s.film.castStrength ?? 0) > 0 {
             rows.append(("광원", "약 \(Int((k / 100).rounded()) * 100)K (필름 \(Int(balance))K)"))
         }

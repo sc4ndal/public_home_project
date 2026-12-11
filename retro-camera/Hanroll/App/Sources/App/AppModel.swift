@@ -74,6 +74,22 @@ final class AppModel: ObservableObject {
     @Published var gridEnabled: Bool { didSet { defaults.set(gridEnabled, forKey: Keys.grid) } }
     /// 렌즈 앞 ND 필터. 셔터가 2^스톱배 길어진 것처럼 프레임을 모아 평균한다(장노출).
     @Published var ndFilter: NDFilter { didSet { defaults.set(ndFilter.rawValue, forKey: Keys.ndFilter) } }
+    /// 셀프 타이머(2·10초). 앱을 다시 켜도 유지한다.
+    @Published var selfTimer: SelfTimer { didSet { defaults.set(selfTimer.rawValue, forKey: Keys.selfTimer) } }
+    /// 데이트백처럼 사진 오른쪽 아래에 날짜를 찍는다.
+    @Published var dateStampEnabled: Bool { didSet { defaults.set(dateStampEnabled, forKey: Keys.dateStamp) } }
+    /// 흑백 색 필터(흑백 필름에서만 적용)
+    @Published var bwFilter: BWFilter { didSet { defaults.set(bwFilter.rawValue, forKey: Keys.bwFilter); refreshPreview() } }
+    /// 증감 현상(스톱, -1…+2)
+    @Published var pushPull: Int { didSet { defaults.set(pushPull, forKey: Keys.pushPull); refreshPreview() } }
+    /// 두 번 찍어 한 컷(다중 노출·하프 프레임). 앱을 다시 켜면 꺼진다.
+    @Published var compositeMode: FrameComposite? { didSet { compositeModeChanged(from: oldValue) } }
+    /// 벌브: 셔터를 누르고 있는 동안 노광. 앱을 다시 켜면 꺼진다.
+    @Published var bulbEnabled = false { didSet { if bulbEnabled { selfTimerCountdown = nil; timerToken = nil } } }
+    /// 셀프 타이머 남은 초(세는 중일 때)
+    @Published private(set) var selfTimerCountdown: Int?
+    /// 다중 노출·하프 프레임의 첫 장을 찍어 두었는지
+    @Published private(set) var hasHeldFrame = false
     /// 진행 중인 장노출(화면 진행 표시용)
     @Published private(set) var longExposureRun: LongExposureRun?
     /// 프리뷰에서 지금 적용 중인 심도 계획(피사체를 못 찾았거나 흐림이 없으면 nil)
@@ -102,6 +118,11 @@ final class AppModel: ObservableObject {
     /// 카메라 프레임을 장노출 스태커에도 넘긴다.
     private let frameTap = FrameTap()
     private var pendingLongExposure: PendingLongExposure?
+    private var timerToken: UUID?
+    /// 다중 노출·하프 프레임의 첫 장
+    private var heldFrame: PhotoProcessor.HeldFrame? { didSet { hasHeldFrame = heldFrame != nil } }
+    /// 첫 장을 처리 중(두 번째 셔터를 막는다)
+    private var firstFrameInFlight = false
 
     private enum Keys {
         static let look = "sel.look", backLens = "sel.lens", frontLens = "sel.lens.front", aspect = "sel.aspect"
@@ -109,6 +130,7 @@ final class AppModel: ObservableObject {
         static let legacyFilm = "sel.film"
         static let favorites = "favorites", savePhotos = "savePhotos"
         static let lensFilter = "sel.lensFilter", grid = "view.grid", ndFilter = "sel.ndFilter"
+        static let selfTimer = "sel.selfTimer", dateStamp = "sel.dateStamp", bwFilter = "sel.bwFilter", pushPull = "sel.pushPull"
     }
 
     init(camera: CameraService, photos: PhotosSaving, store: AlbumStore?, catalog: Catalog, defaults: UserDefaults = .standard) {
@@ -133,6 +155,10 @@ final class AppModel: ObservableObject {
         lensFilter = defaults.string(forKey: Keys.lensFilter).flatMap(LensFilter.init(rawValue:)) ?? .none
         gridEnabled = defaults.bool(forKey: Keys.grid)
         ndFilter = defaults.string(forKey: Keys.ndFilter).flatMap(NDFilter.init(rawValue:)) ?? .none
+        selfTimer = SelfTimer(rawValue: defaults.integer(forKey: Keys.selfTimer)) ?? .off
+        dateStampEnabled = defaults.bool(forKey: Keys.dateStamp)
+        bwFilter = defaults.string(forKey: Keys.bwFilter).flatMap(BWFilter.init(rawValue:)) ?? .none
+        pushPull = PushPull.clamped(defaults.integer(forKey: Keys.pushPull))
         // 사진 앱 저장은 기본 켜짐(사용자 결정). 사용자가 끈 적이 있으면 그 값을 따른다.
         photosChoiceUnset = defaults.object(forKey: Keys.savePhotos) == nil
         savePhotosEnabled = (defaults.object(forKey: Keys.savePhotos) as? Bool) ?? true
@@ -178,6 +204,15 @@ final class AppModel: ObservableObject {
         cameraAuthorization == .authorized && sessionState == .running && store != nil
             && (inFlightCaptures < AppModel.maxInFlightCaptures || longExposureRun != nil)
     }
+
+    /// 뷰파인더·크롭 비율. 하프 프레임은 반쪽(4:3)을 보여 준다.
+    var captureAspect: AspectRatio { compositeMode == .halfFrame ? FrameComposite.halfAspect : aspect }
+
+    /// 흑백 색 필터가 지금 필름에 적용되는지
+    var bwFilterActive: Bool { bwFilter != .none && film.isMonochrome }
+
+    /// 증감 현상을 반영한 사용 감도(EI)
+    var exposureIndex: Double { PushPull.exposureIndex(filmISO: film.iso, stops: pushPull) }
 
     // MARK: 생명주기
 
@@ -232,6 +267,7 @@ final class AppModel: ObservableObject {
     }
 
     func deactivate() {
+        if selfTimerCountdown != nil { timerToken = nil; selfTimerCountdown = nil }
         camera.stop()
         motion.stop()
     }
@@ -475,12 +511,13 @@ final class AppModel: ObservableObject {
     }
 
     func refreshPreview() {
-        renderer.update(PreviewState(body: body, lens: lens, film: film, aspect: aspect,
+        renderer.update(PreviewState(body: body, lens: lens, film: film, aspect: captureAspect,
                                      virtualAperture: exposure.virtualAperture,
                                      renderEV: plan.renderEV, previewSeed: previewSeed,
                                      focusPeaking: manualFocusPosition != nil,
                                      lensFilter: lensFilter, sceneKelvin: meter?.whiteBalanceKelvin,
-                                     depth: depthInputs))
+                                     depth: depthInputs, bwFilter: bwFilter,
+                                     filterCompensated: plan.mode != .manual, pushPull: pushPull))
     }
 
     /// 가상 조리개 흐림이 보일 만한지(가까운 인물 0.5m 기준 배경 흐림이 대각선의 0.2% 이상). 아니면 피사체 분리를 하지 않는다.
@@ -515,7 +552,7 @@ final class AppModel: ObservableObject {
         let buffer = frameSize == .zero ? CGSize(width: 3, height: 4) : frameSize
         let bufferSize = Size2(Double(buffer.width), Double(buffer.height))
         return ViewfinderGeometry(viewSize: Size2(Double(viewSize.width), Double(viewSize.height)),
-                                  bufferSize: bufferSize, crop: aspect.normalizedCrop(in: bufferSize),
+                                  bufferSize: bufferSize, crop: captureAspect.normalizedCrop(in: bufferSize),
                                   rotation: CameraConstants.previewRotation, mirrored: position == .front)
     }
 
@@ -581,22 +618,45 @@ final class AppModel: ObservableObject {
             finishLongExposure(early: true)
             return
         }
-        guard store != nil else { post(.error, "앱 앨범 저장소가 없어 촬영할 수 없어요."); return }
-        guard sessionState == .running else { post(.warning, "카메라가 준비되지 않았어요."); return }
-        guard inFlightCaptures < AppModel.maxInFlightCaptures else {
-            Haptics.warning()
+        // 셀프 타이머를 세는 중에 다시 누르면 취소
+        if selfTimerCountdown != nil {
+            cancelSelfTimer()
             return
         }
-        inFlightCaptures += 1
-        Haptics.shutter()
+        // 벌브는 누르고 있는 동안만 노광한다(bulbPress·bulbRelease).
+        guard !bulbEnabled, readyToShoot() else { return }
+        if selfTimer != .off {
+            startSelfTimer()
+            return
+        }
+        fire()
+    }
 
-        // 셔터 시점의 설정을 불변 스냅샷으로 고정
+    /// 지금 찍을 수 있는지 확인하고, 아니면 이유를 알린다.
+    private func readyToShoot() -> Bool {
+        guard store != nil else { post(.error, "앱 앨범 저장소가 없어 촬영할 수 없어요."); return false }
+        guard sessionState == .running else { post(.warning, "카메라가 준비되지 않았어요."); return false }
+        guard inFlightCaptures < AppModel.maxInFlightCaptures else {
+            Haptics.warning()
+            return false
+        }
+        if compositeMode != nil, firstFrameInFlight {
+            Haptics.warning()
+            post(.info, "첫 장을 처리하고 있어요. 잠시 후 두 번째를 찍어 주세요.")
+            return false
+        }
+        return true
+    }
+
+    /// 셔터 시점의 설정을 불변 스냅샷으로 고정
+    private func makeSnapshot() -> CaptureSnapshot {
         let currentPlan = plan
         var sensorISO = meter?.iso ?? 0
         var shutterSeconds = meter?.duration ?? 0
         if case let .custom(d, i) = currentPlan.device { sensorISO = i; shutterSeconds = d }
-        let snapshot = CaptureSnapshot(
-            body: body, lens: lens, film: film, aspect: aspect, mode: currentPlan.mode,
+        return CaptureSnapshot(
+            body: body, lens: lens, film: film,
+            aspect: compositeMode == .halfFrame ? .threeTwo : aspect, mode: currentPlan.mode,
             sensorISO: sensorISO, shutter: shutterSeconds,
             bias: currentPlan.biasEnabled ? exposure.bias : 0,
             virtualAperture: exposure.virtualAperture, renderEV: currentPlan.renderEV,
@@ -610,27 +670,163 @@ final class AppModel: ObservableObject {
             lensPosition: manualFocusPosition ?? meter?.lensPosition,
             manualFocus: manualFocusPosition != nil,
             minimumFocusMM: capabilities.focus.minimumFocusDistanceMM.map(Double.init),
-            ndFilter: ndFilter == .none ? nil : ndFilter)
+            ndFilter: ndFilter == .none ? nil : ndFilter,
+            dateStamp: dateStampEnabled ? DateStamp.text(for: Date()) : nil,
+            bwFilter: bwFilterActive ? bwFilter : nil,
+            pushPull: pushPull == 0 ? nil : pushPull,
+            composite: compositeMode,
+            selfTimer: selfTimer == .off || bulbEnabled ? nil : selfTimer.seconds)
+    }
+
+    /// 이번 셔터가 다중 노출·하프 프레임의 몇 번째 장인지 정한다.
+    private func nextRole() -> CaptureRole {
+        guard compositeMode != nil else { return .single }
+        if let held = heldFrame { return .second(held) }
+        firstFrameInFlight = true
+        return .first
+    }
+
+    /// 실제로 찍는다(타이머가 끝났거나 바로 찍을 때).
+    private func fire() {
+        inFlightCaptures += 1
+        Haptics.shutter()
+        let snapshot = makeSnapshot()
         let wantsPhotos = savePhotosEnabled
+        let role = nextRole()
         if let longPlan = longExposurePlan, longPlan.isStacked {
-            startLongExposure(longPlan, snapshot: snapshot, wantsPhotos: wantsPhotos)
+            startLongExposure(longPlan, snapshot: snapshot, wantsPhotos: wantsPhotos, role: role, bulb: false)
             return
         }
         var custom = false
-        if case .custom = currentPlan.device { custom = true }
+        if case .custom = plan.device { custom = true }
         let request = CaptureRequest(flash: flash, orientation: orientation, customExposure: custom)
 
         camera.capture(request) { [weak self] result in
             guard let self else { return }
             self.processingQueue.async {
-                self.finishCapture(result, snapshot: snapshot, wantsPhotos: wantsPhotos)
+                self.finishCapture(result, snapshot: snapshot, wantsPhotos: wantsPhotos, role: role)
             }
         }
     }
 
+    // MARK: 셀프 타이머
+
+    private func startSelfTimer() {
+        let token = UUID()
+        timerToken = token
+        selfTimerCountdown = selfTimer.seconds
+        Haptics.tick()
+        SoundEffects.shared.play(.dial)
+        scheduleTimerTick(token)
+    }
+
+    private func scheduleTimerTick(_ token: UUID) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, self.timerToken == token, let left = self.selfTimerCountdown else { return }
+            if left <= 1 {
+                self.timerToken = nil
+                self.selfTimerCountdown = nil
+                if self.readyToShoot() { self.fire() }
+                return
+            }
+            self.selfTimerCountdown = left - 1
+            Haptics.tick()
+            SoundEffects.shared.play(.dial)
+            self.scheduleTimerTick(token)
+        }
+    }
+
+    func cancelSelfTimer() {
+        guard selfTimerCountdown != nil else { return }
+        timerToken = nil
+        selfTimerCountdown = nil
+        Haptics.warning()
+        post(.info, "셀프 타이머를 취소했어요.")
+    }
+
+    // MARK: 다중 노출·하프 프레임
+
+    private func compositeModeChanged(from old: FrameComposite?) {
+        guard old != compositeMode else { return }
+        if heldFrame != nil {
+            heldFrame = nil
+            post(.info, "찍어 둔 첫 장을 버렸어요. 컷은 사용되지 않았어요.")
+        }
+        refreshPreview()
+    }
+
+    /// 찍어 둔 첫 장을 버린다(컷은 쓰지 않는다).
+    func discardHeldFrame() {
+        guard heldFrame != nil else { return }
+        heldFrame = nil
+        Haptics.warning()
+        post(.info, "첫 장을 버렸어요. 컷은 사용되지 않았어요.")
+    }
+
+    // MARK: 벌브
+
+    /// 셔터를 누르는 순간: 프레임을 모으기 시작한다.
+    func bulbPress() {
+        guard bulbEnabled, longExposureRun == nil, readyToShoot() else { return }
+        inFlightCaptures += 1
+        Haptics.shutter()
+        let snapshot = makeSnapshot()
+        let frame = currentShutter ?? meter?.duration ?? 1.0 / 60
+        startLongExposure(Bulb.plan(frameShutter: frame), snapshot: snapshot, wantsPhotos: savePhotosEnabled,
+                          role: nextRole(), bulb: true)
+    }
+
+    /// 셔터를 떼는 순간: 거기까지 모은 빛으로 사진을 만든다.
+    func bulbRelease() {
+        guard pendingLongExposure?.bulb == true else { return }
+        finishLongExposure(early: true)
+    }
+
+    /// 벌브로 이 시간이면 프리뷰와 같은 밝기(초)
+    var bulbCorrectSeconds: Double {
+        Bulb.correctSeconds(frameShutter: currentShutter ?? meter?.duration ?? 1.0 / 60, ndStops: ndFilter.stops)
+    }
+
+    // MARK: 존 포커스
+
+    func setZoneFocus(_ zone: ZoneFocus) {
+        guard capabilities.focus.manualLensPosition else {
+            post(.info, "이 카메라는 수동 초점을 지원하지 않아요.")
+            return
+        }
+        Haptics.tick()
+        setManualFocus(zone.lensPosition(minimumFocusMM: capabilities.focus.minimumFocusDistanceMM.map(Double.init)))
+    }
+
     /// processingQueue(직렬)에서 실행: 처리 → 앱 내부 저장. 저장 성공 시에만 컷이 소모된다.
-    private func finishCapture(_ result: Result<CapturedPhoto, Error>, snapshot: CaptureSnapshot, wantsPhotos: Bool) {
+    private func finishCapture(_ result: Result<CapturedPhoto, Error>, snapshot: CaptureSnapshot, wantsPhotos: Bool,
+                               role: CaptureRole = .single) {
         guard let store else { return }
+        if case .first = role {
+            // 첫 장은 처리하지 않고 들고 있다가 두 번째와 합친다.
+            DispatchQueue.main.async {
+                self.inFlightCaptures -= 1
+                self.firstFrameInFlight = false
+                switch result {
+                case .success(let photo):
+                    // 그사이 모드를 바꿨으면 버린다.
+                    guard self.compositeMode == snapshot.composite, self.compositeMode != nil else { return }
+                    var snap = snapshot
+                    if let iso = photo.actualISO, iso.isFinite, iso > 0 { snap.sensorISO = iso }
+                    if let d = photo.actualDuration, d.isFinite, d > 0 { snap.shutter = d }
+                    self.heldFrame = PhotoProcessor.HeldFrame(photo: photo, snapshot: snap)
+                    SoundEffects.shared.play(.focus)
+                    let next = snapshot.composite == .halfFrame ? "오른쪽(또는 아래) 반쪽" : "겹칠 장면"
+                    self.post(.info, "첫 장을 찍었어요. \(next)을 찍으면 한 컷이 돼요.")
+                case .failure(let error):
+                    Haptics.error()
+                    self.post(.error, "첫 장을 찍지 못했어요. 다시 찍어 주세요. (\(error.localizedDescription))")
+                }
+            }
+            return
+        }
+        var held: PhotoProcessor.HeldFrame?
+        if case .second(let h) = role { held = h }
         let outcome: Result<PhotoRecord, Error>
         switch result {
         case .failure(let e):
@@ -639,8 +835,9 @@ final class AppModel: ObservableObject {
             var snap = snapshot
             if let iso = photo.actualISO, iso.isFinite, iso > 0 { snap.sensorISO = iso }
             if let d = photo.actualDuration, d.isFinite, d > 0 { snap.shutter = d }
+            if held == nil { snap.composite = nil }
             do {
-                let processed = try PhotoProcessor.process(photo, snapshot: snap)
+                let processed = try PhotoProcessor.process(photo, snapshot: snap, held: held)
                 // 피사체를 분리해 실제로 흐렸으면 그 계획을 사진 정보에 남긴다(깊이 센서 없이 추정한 거리).
                 snap.depthOfField = processed.depthOfField
                 let record = try store.commit(imageData: processed.data, fileExtension: processed.fileExtension,
@@ -655,6 +852,7 @@ final class AppModel: ObservableObject {
             self.inFlightCaptures -= 1
             switch outcome {
             case .success(let record):
+                if held != nil { self.heldFrame = nil }
                 self.reloadAlbum()
                 SoundEffects.shared.play(.wind)
                 if record.cut == RollCounter.cutsPerRoll {
@@ -665,7 +863,8 @@ final class AppModel: ObservableObject {
                 }
             case .failure(let error):
                 Haptics.error()
-                self.post(.error, "사진을 저장하지 못했어요. 컷은 사용되지 않았어요. 다시 찍어 주세요. (\(error.localizedDescription))")
+                let keep = held != nil ? " 첫 장은 그대로 있어요." : ""
+                self.post(.error, "사진을 저장하지 못했어요. 컷은 사용되지 않았어요. 다시 찍어 주세요.\(keep) (\(error.localizedDescription))")
             }
         }
     }
@@ -678,13 +877,15 @@ final class AppModel: ObservableObject {
         return LongExposure.plan(sensorShutter: currentShutter ?? meter?.duration ?? 1.0 / 60, filter: ndFilter)
     }
 
-    private func startLongExposure(_ p: LongExposure.Plan, snapshot: CaptureSnapshot, wantsPhotos: Bool) {
+    private func startLongExposure(_ p: LongExposure.Plan, snapshot: CaptureSnapshot, wantsPhotos: Bool,
+                                   role: CaptureRole, bulb: Bool) {
         let stacker = LongExposureStacker()
         let start = Date()
         let job = PendingLongExposure(token: UUID(), stacker: stacker, snapshot: snapshot, wantsPhotos: wantsPhotos,
-                                      orientation: orientation, plan: p, startedAt: start)
+                                      orientation: orientation, plan: p, startedAt: start, role: role, bulb: bulb)
         pendingLongExposure = job
-        longExposureRun = LongExposureRun(filter: ndFilter, seconds: p.seconds, startedAt: start)
+        longExposureRun = LongExposureRun(filter: ndFilter, seconds: p.seconds, startedAt: start,
+                                          bulbCorrectSeconds: bulb ? bulbCorrectSeconds : nil)
         frameTap.set { frame in stacker.add(frame) }
         DispatchQueue.main.asyncAfter(deadline: .now() + p.seconds) { [weak self] in
             guard let self, self.pendingLongExposure?.token == job.token else { return }
@@ -706,16 +907,26 @@ final class AppModel: ObservableObject {
             var snap = job.snapshot
             snap.stackedFrames = frames
             snap.frameShutter = job.plan.frameShutter
+            if job.bulb { snap.bulbSeconds = seconds }
             let result: Result<CapturedPhoto, Error>
-            if let image, frames >= 2,
-               let data = LongExposureStacker.encode(LongExposureStacker.upright(image, orientation: job.orientation),
-                                                     iso: iso, seconds: seconds) {
-                result = .success(CapturedPhoto(data: data, actualISO: iso > 0 ? iso : nil, actualDuration: seconds))
+            if var image, frames >= 2 {
+                if job.bulb {
+                    // 벌브: 평균은 한 프레임 노출이므로, 누른 시간만큼 쌓인 빛으로 밝기를 올린다(ND는 그만큼 뺀다).
+                    let ev = Bulb.gainEV(heldSeconds: seconds, frameShutter: job.plan.frameShutter,
+                                         ndStops: job.snapshot.ndFilter?.stops ?? 0)
+                    image = image.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: ev])
+                }
+                if let data = LongExposureStacker.encode(LongExposureStacker.upright(image, orientation: job.orientation),
+                                                         iso: iso, seconds: seconds) {
+                    result = .success(CapturedPhoto(data: data, actualISO: iso > 0 ? iso : nil, actualDuration: seconds))
+                } else {
+                    result = .failure(LongExposureError.notEnoughFrames)
+                }
             } else {
-                result = .failure(LongExposureError.notEnoughFrames)
+                result = .failure(job.bulb ? LongExposureError.bulbTooShort : LongExposureError.notEnoughFrames)
             }
             self.processingQueue.async {
-                self.finishCapture(result, snapshot: snap, wantsPhotos: job.wantsPhotos)
+                self.finishCapture(result, snapshot: snap, wantsPhotos: job.wantsPhotos, role: job.role)
             }
         }
     }
@@ -728,6 +939,7 @@ final class AppModel: ObservableObject {
         frameTap.set(nil)
         job.stacker.finish { _, _, _ in }
         inFlightCaptures -= 1
+        if case .first = job.role { firstFrameInFlight = false }
         Haptics.warning()
         post(.info, message)
     }
@@ -889,6 +1101,17 @@ struct LongExposureRun: Equatable {
     var filter: NDFilter
     var seconds: Double
     var startedAt: Date
+    /// 벌브면 적정 노출 시간(초). 누른 시간과 비교해 보여 준다.
+    var bulbCorrectSeconds: Double?
+}
+
+/// 다중 노출·하프 프레임에서 이번 셔터의 역할
+enum CaptureRole {
+    case single
+    /// 첫 장: 처리하지 않고 들고 있는다.
+    case first
+    /// 두 번째: 첫 장과 합쳐 한 컷으로 저장한다.
+    case second(PhotoProcessor.HeldFrame)
 }
 
 /// 장노출 한 장의 촬영 정보
@@ -900,10 +1123,18 @@ private struct PendingLongExposure {
     var orientation: PhysicalOrientation
     var plan: LongExposure.Plan
     var startedAt: Date
+    var role: CaptureRole
+    var bulb: Bool
 }
 
 enum LongExposureError: LocalizedError {
     case notEnoughFrames
+    case bulbTooShort
 
-    var errorDescription: String? { "장노출 프레임을 충분히 받지 못했어요." }
+    var errorDescription: String? {
+        switch self {
+        case .notEnoughFrames: return "장노출 프레임을 충분히 받지 못했어요."
+        case .bulbTooShort: return "벌브는 셔터를 누르고 있는 동안 노광해요. 조금 더 길게 눌러 주세요."
+        }
+    }
 }

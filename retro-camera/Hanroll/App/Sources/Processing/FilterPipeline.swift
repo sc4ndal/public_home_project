@@ -34,19 +34,27 @@ enum FilterPipeline {
     enum Quality {
         /// 결과 사진: 모든 효과를 풀 품질로
         case full
-        /// 라이브 프리뷰: 같은 레시피, 프레임 유지를 위해 일부 효과를 줄일 수 있음
-        case preview(reduced: Bool)
+        /// 라이브 프리뷰: 같은 레시피, 프레임 유지를 위해 일부 효과를 줄일 수 있음.
+        /// depthScale: 심도 흐림을 이 배율로 줄인 해상도에서 계산(흐린 배경은 작게 만들어 키워도 같다).
+        case preview(reduced: Bool, depthScale: CGFloat = 1)
     }
 
-    static func apply(_ input: CIImage, recipe r: FilterRecipe, depth: DepthLayer? = nil, quality: Quality = .full) -> CIImage {
+    /// light: 렌즈를 지난 뒤 필름에 더해지는 빛(날짜 각인 LED 등, 선형 RGB). 필름 단계의 번짐·입자를 같이 받는다.
+    static func apply(_ input: CIImage, recipe r: FilterRecipe, depth: DepthLayer? = nil, quality: Quality = .full,
+                      light: CIImage? = nil) -> CIImage {
         let ext = input.extent
         guard ext.width > 0, ext.height > 0, ext.width.isFinite, ext.height.isFinite else { return input }
         var reduced = false
         var preview = false
-        if case .preview(let flag) = quality { reduced = flag; preview = true }
+        var depthScale: CGFloat = 1
+        if case .preview(let flag, let scale) = quality { reduced = flag; preview = true; depthScale = scale }
 
         var img = applyBody(input, r)
-        img = applyLens(img, r, depth: depth, extent: ext, reduced: reduced, preview: preview)
+        img = applyLens(img, r, depth: depth, extent: ext, reduced: reduced, preview: preview, depthScale: depthScale)
+        if let light {
+            img = light.cropped(to: ext).applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: img])
+                .settingAlphaOne(in: ext)
+        }
         img = applyFilm(img, r, extent: ext, reduced: reduced)
         return img.cropped(to: ext)
     }
@@ -55,6 +63,14 @@ enum FilterPipeline {
 
     static func applyBody(_ input: CIImage, _ r: FilterRecipe) -> CIImage {
         var img = input
+        // 흑백 색 필터: 렌즈 앞 유리라 가장 먼저. 선형 RGB를 필터 투과율로 가중한 흑백으로 바꾼다.
+        if let w = r.monoWeights, w.count == 3 {
+            let row = CIVector(x: w[0], y: w[1], z: w[2], w: 0)
+            img = img.applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": row, "inputGVector": row, "inputBVector": row,
+                "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 1), "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+            ])
+        }
         if abs(r.exposureEV) > 0.001 {
             img = img.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: r.exposureEV])
         }
@@ -83,14 +99,14 @@ enum FilterPipeline {
     // MARK: 렌즈
 
     static func applyLens(_ input: CIImage, _ r: FilterRecipe, depth: DepthLayer?, extent ext: CGRect,
-                          reduced: Bool, preview: Bool) -> CIImage {
+                          reduced: Bool, preview: Bool, depthScale: CGFloat = 1) -> CIImage {
         var img = input
         let center = CIVector(x: ext.midX, y: ext.midY)
         let halfDiagonal = hypot(ext.width, ext.height) / 2
 
-        // 1) 심도: 피사체를 분리해 얇은 렌즈 공식 크기만큼 흐린다.
-        if let depth, depth.isVisible, !reduced {
-            img = applyDepth(img, depth, extent: ext)
+        // 1) 심도: 피사체를 분리해 얇은 렌즈 공식 크기만큼 흐린다. 프리뷰가 느려져도 끄지 않는다(가상 f의 주된 효과).
+        if let depth, depth.isVisible {
+            img = applyDepth(img, depth, extent: ext, workScale: depthScale)
         }
 
         // 2) 스타 필터: 렌즈 앞 격자가 점광원을 빛줄기로 퍼뜨린다.
@@ -222,10 +238,27 @@ enum FilterPipeline {
             .cropped(to: ext)
     }
 
-    static func applyDepth(_ input: CIImage, _ d: DepthLayer, extent ext: CGRect) -> CIImage {
+    /// workScale < 1이면 흐린 상을 줄인 해상도에서 만들어 키운다(프리뷰). 선명한 피사체와 마스크 경계는 원래 해상도.
+    static func applyDepth(_ input: CIImage, _ d: DepthLayer, extent ext: CGRect, workScale: CGFloat = 1) -> CIImage {
         let mask = d.mask.cropped(to: ext)
-        let rb = d.backgroundRadiusPx, rs = d.subjectRadiusPx
-        var background = rb >= 0.5 ? holeFilledBlur(input, hole: mask, radius: rb, extent: ext) : input
+        let s = min(max(workScale, 0.05), 1)
+        func down(_ img: CIImage) -> CIImage {
+            guard s < 1 else { return img.cropped(to: ext) }
+            return img.cropped(to: ext)
+                .transformed(by: CGAffineTransform(translationX: -ext.minX, y: -ext.minY))
+                .applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: s, kCIInputAspectRatioKey: 1])
+        }
+        func up(_ img: CIImage) -> CIImage {
+            guard s < 1 else { return img }
+            return img.clampedToExtent()
+                .transformed(by: CGAffineTransform(scaleX: 1 / s, y: 1 / s)
+                    .concatenating(CGAffineTransform(translationX: ext.minX, y: ext.minY)))
+                .cropped(to: ext)
+        }
+        let small = down(input), smallMask = down(mask)
+        let sext = s < 1 ? CGRect(x: 0, y: 0, width: floor(ext.width * s), height: floor(ext.height * s)) : ext
+        let rb = d.backgroundRadiusPx * Double(s), rs = d.subjectRadiusPx * Double(s)
+        var background = rb >= 0.5 ? up(holeFilledBlur(small, hole: smallMask, radius: rb, extent: sext)) : input
         guard rs >= 0.5 else {
             // 선명한 피사체를 흐린 배경 위에
             return input.applyingFilter("CIBlendWithMask", parameters: [
@@ -233,14 +266,14 @@ enum FilterPipeline {
             ]).cropped(to: ext)
         }
         // 초점이 피사체 뒤에 있으면 피사체도 흐린다: 피사체 자리를 배경으로 채운 뒤 흐린 피사체를 얹는다.
-        let fill = rb >= rs ? background : holeFilledBlur(input, hole: mask, radius: rs, extent: ext)
+        let fill = rb >= rs ? background : up(holeFilledBlur(small, hole: smallMask, radius: rs, extent: sext))
         background = fill.applyingFilter("CIBlendWithMask", parameters: [
             kCIInputBackgroundImageKey: background, kCIInputMaskImageKey: mask,
         ])
-        let subject = input.applyingFilter("CIBlendWithMask", parameters: [
-            kCIInputBackgroundImageKey: CIImage(color: .clear).cropped(to: ext), kCIInputMaskImageKey: mask,
+        let subject = small.applyingFilter("CIBlendWithMask", parameters: [
+            kCIInputBackgroundImageKey: CIImage(color: .clear).cropped(to: sext), kCIInputMaskImageKey: smallMask,
         ])
-        return lensBlur(subject, radius: rs, extent: ext).composited(over: background).cropped(to: ext)
+        return up(lensBlur(subject, radius: rs, extent: sext)).composited(over: background).cropped(to: ext)
     }
 
     // MARK: 스타 필터
@@ -266,17 +299,39 @@ enum FilterPipeline {
                 "inputBiasVector": CIVector(x: bias, y: bias, z: bias, w: 1),
             ]
         }
-        // 1) 밝은 부분: 채널별 (x − 0.8) / 0.2, 0–1
-        let hi = src.applyingFilter("CIColorMatrix", parameters: opaque([5, 5, 5], bias: -4))
+        func multiply(_ a: CIImage, _ b: CIImage) -> CIImage {
+            a.applyingFilter("CIMultiplyCompositing", parameters: [kCIInputBackgroundImageKey: b]).cropped(to: wext)
+        }
+        // 1) 광원 심: 세 채널이 모두 거의 포화된 곳만(가장 낮은 채널이 선형 0.88 = 화면 밝기 0.95 → 0, 1 → 1).
+        //    채널별로 보면 진한 색(빨간 간판·노란 꽃처럼 한 채널만 1)이 모두 광원으로 잡혀 빛줄기가 너무 많아진다.
+        let core = src.applyingFilter("CIMinimumComponent")
+            .applyingFilter("CIColorMatrix", parameters: opaque([1 / 0.12, 1 / 0.12, 1 / 0.12], bias: -0.88 / 0.12))
             .applyingFilter("CIColorClamp")
-        // 2) 점광원만: 넓게 밝은 곳(하늘 등)은 주변 평균도 밝으므로 눌러 준다. hi × (1 − 1.2 × 주변 평균)
-        let local = hi.clampedToExtent()
-            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 0.015 * short])
+        // 2) 점광원만: 가까운 주변이 밝으면(하늘·흰 벽처럼 넓게 밝음), 먼 주변에 하이라이트가 많으면
+        //    (물 반짝임·반사처럼 촘촘함) 누른다. core × (1 − 2 × 가까운 평균) × (1 − 10 × 먼 평균)
+        func isolation(radius: Double, strength k: Double) -> CIImage {
+            core.clampedToExtent()
+                .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: radius])
+                .cropped(to: wext)
+                .applyingFilter("CIColorMatrix", parameters: opaque([-k, -k, -k], bias: 1))
+                .applyingFilter("CIColorClamp")
+        }
+        let isolated = multiply(isolation(radius: 0.015 * short, strength: 2),
+                                isolation(radius: 0.06 * short, strength: 10))
+        // 3) 빛줄기 색: 광원 둘레의 색을 가장 밝은 채널이 1이 되게 맞춘다(흰 심의 빨간 신호등 → 빨간 줄기).
+        let halo = src.clampedToExtent()
+            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: max(1, 0.006 * short)])
             .cropped(to: wext)
-        let suppress = local.applyingFilter("CIColorMatrix", parameters: opaque([-1.2, -1.2, -1.2], bias: 1))
+        let brightest = halo.applyingFilter("CIMaximumComponent")
+            .applyingFilter("CIColorClamp", parameters: [
+                "inputMinComponents": CIVector(x: 0.02, y: 0.02, z: 0.02, w: 1),
+                "inputMaxComponents": CIVector(x: 1, y: 1, z: 1, w: 1),
+            ])
+        // CIDivideBlendMode: 배경 ÷ 입력
+        let tint = brightest.applyingFilter("CIDivideBlendMode", parameters: [kCIInputBackgroundImageKey: halo])
             .applyingFilter("CIColorClamp")
-        let peaks = suppress.applyingFilter("CIMultiplyCompositing", parameters: [kCIInputBackgroundImageKey: hi])
-            .clampedToExtent()
+            .settingAlphaOne(in: wext)
+        let peaks = multiply(multiply(core, isolated), tint).clampedToExtent()
 
         // 3) 방향마다 길이 L, L/2, L/4 … 를 겹쳐 끝으로 갈수록 가늘어지는 빛줄기. 세기는 광원 크기(짧은 변 비율)에 비례.
         let gain = 120.0

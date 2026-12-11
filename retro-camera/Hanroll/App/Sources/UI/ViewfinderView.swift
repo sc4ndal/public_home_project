@@ -105,8 +105,17 @@ struct ViewfinderView: View {
                                 .padding(4)
                                 .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 4))
                         }
+                        if let depth = depthBadge {
+                            Text(depth)
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(Theme.simulated)
+                                .lineLimit(1)
+                                .padding(4)
+                                .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 4))
+                                .accessibilityLabel("가상 조리개 심도: \(depth)")
+                        }
                         Spacer()
-                        Text(model.aspect.rawValue)
+                        Text(model.compositeMode == .halfFrame ? "하프" : model.aspect.label)
                             .font(.caption2.monospacedDigit())
                             .padding(4)
                             .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 4))
@@ -114,6 +123,25 @@ struct ViewfinderView: View {
                 }
                 .padding(8)
                 .foregroundStyle(.white)
+                if model.dateStampEnabled {
+                    DateStampPreview(shortSide: min(geo.size.width, geo.size.height))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        .allowsHitTesting(false)
+                }
+                if model.compositeMode != nil {
+                    CompositeBadge()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .padding(.top, 34)
+                }
+                if let left = model.selfTimerCountdown {
+                    Text("\(left)")
+                        .font(.system(size: 96, weight: .heavy, design: .rounded).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .shadow(radius: 6)
+                        .contentTransition(.numericText())
+                        .allowsHitTesting(false)
+                        .accessibilityLabel("셀프 타이머 \(left)초")
+                }
                 if let run = model.longExposureRun {
                     LongExposureOverlay(run: run) { model.cancelLongExposure() }
                 }
@@ -121,8 +149,18 @@ struct ViewfinderView: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
-        .aspectRatio(1 / model.aspect.longOverShort, contentMode: .fit)
+        .aspectRatio(1 / model.captureAspect.longOverShort, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+
+    /// 가상 조리개가 실제로 흐림을 만들고 있는지 보여 준다(흐림이 보일 수 없는 조합이면 숨김).
+    private var depthBadge: String? {
+        guard model.depthEffectPossible, model.longExposureRun == nil else { return nil }
+        let f = formatF(model.exposure.virtualAperture)
+        guard let p = model.depthPlan else { return "\(f) · 피사체 찾는 중" }
+        let blur = String(format: "%.1f%%", max(p.backgroundBlur, p.subjectBlur) * 100)
+        let distance = p.subjectDistance < 10 ? String(format: "%.1fm", p.subjectDistance) : "멀리"
+        return "\(f) · 흐림 \(blur) · \(distance)"
     }
 
     @ViewBuilder private var overlayMessage: some View {
@@ -199,20 +237,35 @@ struct LongExposureOverlay: View {
     let run: LongExposureRun
     let cancel: () -> Void
 
+    private var title: String {
+        guard run.bulbCorrectSeconds != nil else { return "\(run.filter.shortLabel) 장노출" }
+        return run.filter == .none ? "벌브" : "벌브 · \(run.filter.shortLabel)"
+    }
+
     var body: some View {
         TimelineView(.periodic(from: run.startedAt, by: 0.1)) { context in
             let elapsed = min(max(context.date.timeIntervalSince(run.startedAt), 0), run.seconds)
             VStack(spacing: 8) {
-                Text("\(run.filter.shortLabel) 장노출")
+                Text(title)
                     .font(.caption.weight(.bold))
                 ProgressView(value: elapsed, total: max(run.seconds, 0.01))
                     .tint(Theme.accent)
                     .frame(width: 160)
-                Text(String(format: "%.1f / %.1f초", elapsed, run.seconds))
-                    .font(.caption.monospacedDigit())
-                Text("움직이지 마세요 · 셔터를 다시 누르면 여기서 끝내요")
-                    .font(.caption2)
-                    .multilineTextAlignment(.center)
+                if let correct = run.bulbCorrectSeconds {
+                    // 누른 시간 대비 적정 노출: + 밝게, − 어둡게
+                    let ev = Bulb.gainEV(heldSeconds: max(elapsed, 1.0 / 30), frameShutter: correct, ndStops: 0)
+                    Text(String(format: "%.1f초 · 적정 %@ · %+.1f스톱", elapsed, ExposureMath.shutterLabel(correct), ev))
+                        .font(.caption.monospacedDigit())
+                    Text("움직이지 마세요 · 셔터를 떼면 끝나요(최대 \(Int(Bulb.maxSeconds))초)")
+                        .font(.caption2)
+                        .multilineTextAlignment(.center)
+                } else {
+                    Text(String(format: "%.1f / %.1f초", elapsed, run.seconds))
+                        .font(.caption.monospacedDigit())
+                    Text("움직이지 마세요 · 셔터를 다시 누르면 여기서 끝내요")
+                        .font(.caption2)
+                        .multilineTextAlignment(.center)
+                }
                 Button("취소", action: cancel)
                     .font(.caption.weight(.semibold))
                     .buttonStyle(.bordered)
@@ -224,5 +277,48 @@ struct LongExposureOverlay: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("장노출 \(Int(elapsed))초, 전체 \(Int(run.seconds.rounded()))초")
         }
+    }
+}
+
+/// 날짜 각인 미리보기(뷰파인더에만). 실제 사진에서는 필름 앞 빛으로 더해져 번짐·입자를 받는다.
+struct DateStampPreview: View {
+    var shortSide: CGFloat
+    @State private var now = Date()
+
+    var body: some View {
+        let height = shortSide * CGFloat(DateStamp.heightFraction)
+        let c = DateStamp.linearColor
+        Text(DateStamp.text(for: now))
+            .font(.custom(DateStampRenderer.lcdFontName, size: height * 1.45))
+            .foregroundStyle(Color(.sRGBLinear, red: c[0], green: c[1], blue: c[2]))
+            .shadow(color: Color(.sRGBLinear, red: c[0], green: c[1], blue: c[2]).opacity(0.8), radius: height * 0.25)
+            .padding(.trailing, shortSide * CGFloat(DateStamp.marginFraction))
+            .padding(.bottom, shortSide * CGFloat(DateStamp.marginFraction))
+            .accessibilityHidden(true)
+            .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { now = $0 }
+    }
+}
+
+/// 다중 노출·하프 프레임 진행 표시와 첫 장 버리기
+struct CompositeBadge: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        let mode = model.compositeMode ?? .multipleExposure
+        HStack(spacing: 6) {
+            Image(systemName: mode == .halfFrame ? "rectangle.split.2x1" : "square.on.square")
+            Text("\(mode.label) · \(model.hasHeldFrame ? "2" : "1")/2")
+                .monospacedDigit()
+            if model.hasHeldFrame {
+                Button { model.discardHeldFrame() } label: {
+                    Image(systemName: "xmark.circle.fill")
+                }
+                .accessibilityLabel("첫 장 버리기")
+            }
+        }
+        .font(.caption.weight(.semibold))
+        .padding(.horizontal, 8).padding(.vertical, 4)
+        .background(.black.opacity(0.55), in: Capsule())
+        .foregroundStyle(.white)
     }
 }

@@ -167,6 +167,24 @@ final class LensEffectTests: XCTestCase {
         XCTAssertLessThan(spread(out, x: 10..<60, y: 10..<390), 0.08, "배경은 흐려져야 한다")
     }
 
+    func testPreviewDepthAtQuarterResolutionMatchesFullResolution() {
+        // 0.3.1: 프리뷰는 흐림을 1/4 해상도에서 만들어 키운다. 피사체는 원래 해상도 그대로, 배경은 같은 만큼 흐려야 한다.
+        let input = checkerboard()
+        let layer = DepthLayer(mask: centerMask(), subjectRadiusPx: 0, backgroundRadiusPx: 12)
+        let full = FilterPipeline.applyDepth(input, layer, extent: ext)
+        let quarter = FilterPipeline.applyDepth(input, layer, extent: ext, workScale: 0.25)
+        XCTAssertEqual(quarter.extent, ext)
+        let q = red(quarter)
+        XCTAssertGreaterThan(spread(q, x: 130..<270, y: 130..<270), 0.4, "피사체는 선명해야 한다")
+        XCTAssertLessThan(spread(q, x: 10..<60, y: 10..<390), 0.1, "배경은 흐려져야 한다")
+        let f = red(full)
+        XCTAssertEqual(at(q, 30, 200), at(f, 30, 200), accuracy: 0.08)
+
+        let behind = DepthLayer(mask: centerMask(), subjectRadiusPx: 8, backgroundRadiusPx: 0)
+        let qb = red(FilterPipeline.applyDepth(input, behind, extent: ext, workScale: 0.25))
+        XCTAssertLessThan(spread(qb, x: 140..<260, y: 140..<260), 0.12, "피사체 흐림도 저해상도에서 유지")
+    }
+
     func testDepthCanBlurSubjectWhenFocusIsBehindIt() {
         let input = checkerboard()
         let layer = DepthLayer(mask: centerMask(), subjectRadiusPx: 8, backgroundRadiusPx: 0)
@@ -218,6 +236,49 @@ final class LensEffectTests: XCTestCase {
         let horizontal = max(peak(out, 220, 200), peak(out, 180, 200))
         XCTAssertGreaterThan(vertical, 0.05)
         XCTAssertGreaterThan(vertical, horizontal * 3)
+    }
+
+    /// 진한 색(한 채널만 포화)은 광원이 아니다. 예전에는 채널별로 판정해 빨강·노랑 점에서도 빛줄기가 났다.
+    func testStarIgnoresSaturatedColors() throws {
+        var r = try neutralRecipe()
+        r.starLineAngles = LensFilter.star8.lineAnglesDegrees
+        r.starLengthPx = 40
+        var scene = CIImage(color: .black).cropped(to: ext)
+        for (i, c) in [CIColor(red: 1, green: 0, blue: 0), CIColor(red: 1, green: 1, blue: 0),
+                       CIColor(red: 1, green: 0, blue: 1)].enumerated() {
+            scene = CIImage(color: c).cropped(to: CGRect(x: 99 + i * 100, y: 199, width: 3, height: 3)).composited(over: scene)
+        }
+        let out = red(FilterPipeline.applyStar(scene, r, extent: ext, workScale: 1, steps: 4))
+        for x in [100, 200, 300] {
+            XCTAssertLessThan(peak(out, x + 20, 220), 0.005, "x=\(x) 대각선")
+            XCTAssertLessThan(peak(out, x, 225), 0.005, "x=\(x) 세로")
+        }
+    }
+
+    /// 넓게 밝은 곳(흰 벽)과 촘촘한 하이라이트 무리(물 반짝임)는 별을 거의 만들지 않는다.
+    func testStarSuppressesLargeAndDenseHighlights() throws {
+        var r = try neutralRecipe()
+        r.starLineAngles = LensFilter.star4.lineAnglesDegrees
+        r.starLengthPx = 40
+        func addedLight(_ scene: CIImage) -> Float {
+            let a = red(scene), b = red(FilterPipeline.applyStar(scene, r, extent: ext, workScale: 1, steps: 4))
+            return zip(a, b).reduce(0) { $0 + max(0, $1.1 - $1.0) }
+        }
+        let single = addedLight(pointLight())
+        XCTAssertGreaterThan(single, 1)
+        // 6px 간격 3×3 점 121개(물 반짝임)
+        var glitter = CIImage(color: .black).cropped(to: ext)
+        for j in 0..<11 { for i in 0..<11 {
+            glitter = CIImage(color: .white).cropped(to: CGRect(x: 169 + i * 6, y: 169 + j * 6, width: 3, height: 3))
+                .composited(over: glitter)
+        } }
+        XCTAssertLessThan(addedLight(glitter) / 121, single * 0.1, "점 하나당 빛줄기가 외딴 점의 10% 미만")
+        // 100×100 흰 사각형(벽·하늘)
+        let wall = CIImage(color: .white).cropped(to: CGRect(x: 150, y: 150, width: 100, height: 100))
+            .composited(over: CIImage(color: .black).cropped(to: ext))
+        let out = red(FilterPipeline.applyStar(wall, r, extent: ext, workScale: 1, steps: 4))
+        XCTAssertLessThan(peak(out, 270, 270), 0.02, "모서리 바깥 대각선")
+        XCTAssertLessThan(peak(out, 130, 130), 0.02, "모서리 바깥 대각선")
     }
 
     func testStarLeavesSceneWithoutHighlightsAlone() throws {

@@ -18,6 +18,11 @@ struct PreviewState: Equatable {
     var sceneKelvin: Double?
     /// 가상 조리개 심도 입력. nil이면 피사체 분리를 하지 않는다.
     var depth: PreviewDepthInputs?
+    /// 흑백 색 필터와 측광 보정 여부(수동 노출이면 보정 없음)
+    var bwFilter: BWFilter = .none
+    var filterCompensated = true
+    /// 증감 현상(스톱)
+    var pushPull = 0
 }
 
 /// 프리뷰 심도 계산에 쓰는 촬영 정보
@@ -64,7 +69,8 @@ enum PreviewComposer {
     static func recipe(_ s: PreviewState, shortSide: Double) -> FilterRecipe {
         FilterRecipe.compose(body: s.body, lens: s.lens, film: s.film, virtualAperture: s.virtualAperture,
                              renderEV: s.renderEV, shortSidePx: shortSide, seed: s.previewSeed,
-                             lensFilter: s.lensFilter, sceneKelvin: s.sceneKelvin)
+                             lensFilter: s.lensFilter, sceneKelvin: s.sceneKelvin,
+                             bwFilter: s.bwFilter, filterCompensated: s.filterCompensated, pushPull: s.pushPull)
     }
 }
 
@@ -93,10 +99,16 @@ final class PreviewRenderer: NSObject, MTKViewDelegate {
     private var lastPlan: DepthOfField.Plan?
 
     private var frameCount = 0
+    /// 카메라가 보낸 프레임 수(비디오 큐에서 센다, lock으로 보호)
+    private var deliveredCount = 0
     private var fpsWindowStart = Date()
     private var slowSeconds = 0
-    /// 성능이 낮으면 무거운 효과를 줄인다.
+    private var reducedSince: Date?
+    private var reductions = 0
+    /// 성능이 낮으면 무거운 효과(글로·주변부 소프트·할레이션)를 줄인다. 심도는 줄이지 않는다(저해상도로 계산).
     private(set) var reducedQuality = false
+    /// 프리뷰 심도 흐림을 계산하는 짧은 변 길이(px). 흐린 배경은 작게 만들어 키워도 차이가 없다.
+    static let depthWorkShortSide: CGFloat = 360
 
     override init() {
         commandQueue = SharedCI.metalDevice?.makeCommandQueue()
@@ -119,6 +131,7 @@ final class PreviewRenderer: NSObject, MTKViewDelegate {
         lock.lock()
         latestFrame = frame
         hasNewFrame = true
+        deliveredCount += 1
         lock.unlock()
     }
 
@@ -157,7 +170,9 @@ final class PreviewRenderer: NSObject, MTKViewDelegate {
         let fullDiagonal = Double(hypot(frame.extent.width, frame.extent.height)
                                   * PreviewComposer.scale(frame: frame.extent.size, aspect: s.aspect, target: target))
         let depth = depthLayer(for: image, state: s, fullDiagonalPx: fullDiagonal)
-        image = FilterPipeline.apply(image, recipe: recipe, depth: depth, quality: .preview(reduced: reducedQuality))
+        let depthScale = min(1, PreviewRenderer.depthWorkShortSide / max(1, min(target.width, target.height)))
+        image = FilterPipeline.apply(image, recipe: recipe, depth: depth,
+                                     quality: .preview(reduced: reducedQuality, depthScale: depthScale))
         if s.focusPeaking { image = FilterPipeline.focusPeaking(image) }
 
         let destination = CIRenderDestination(width: Int(target.width), height: Int(target.height),
@@ -176,7 +191,7 @@ final class PreviewRenderer: NSObject, MTKViewDelegate {
 
     /// 최근 피사체 분리 결과로 심도 입력을 만든다. 필요하면 다음 분리를 예약한다(메인 스레드).
     private func depthLayer(for image: CIImage, state s: PreviewState, fullDiagonalPx: Double) -> DepthLayer? {
-        guard let inputs = s.depth, !reducedQuality else {
+        guard let inputs = s.depth else {
             subject = nil
             publish(nil)
             return nil
@@ -222,14 +237,26 @@ final class PreviewRenderer: NSObject, MTKViewDelegate {
 
     private func countFrame() {
         frameCount += 1
-        let elapsed = Date().timeIntervalSince(fpsWindowStart)
+        let now = Date()
+        let elapsed = now.timeIntervalSince(fpsWindowStart)
         guard elapsed >= 1 else { return }
+        lock.lock()
+        let delivered = deliveredCount
+        deliveredCount = 0
+        lock.unlock()
         let fps = Double(frameCount) / elapsed
+        let drawnShare = delivered > 0 ? Double(frameCount) / Double(delivered) : 1
         frameCount = 0
-        fpsWindowStart = Date()
+        fpsWindowStart = now
         onFPS?(fps)
-        // 2초 연속 24fps 미만이면 무거운 효과(주변부 블러·할레이션·글로·심도)를 끈다. 프레임이 없어서 낮은 경우는 제외.
-        if fps < 24, fps > 1 { slowSeconds += 1 } else { slowSeconds = 0 }
-        if slowSeconds >= 2 { reducedQuality = true }
+        let next = PreviewQualityGovernor.step(
+            .init(reduced: reducedQuality, slowSeconds: slowSeconds,
+                  reducedFor: reducedSince.map { now.timeIntervalSince($0) } ?? 0, reductions: reductions),
+            drawnShare: drawnShare, deliveredPerSecond: Double(delivered) / elapsed)
+        if next.reduced && !reducedQuality { reducedSince = now }
+        if !next.reduced { reducedSince = nil }
+        reducedQuality = next.reduced
+        slowSeconds = next.slowSeconds
+        reductions = next.reductions
     }
 }

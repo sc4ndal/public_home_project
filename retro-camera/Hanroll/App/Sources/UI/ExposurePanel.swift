@@ -141,12 +141,46 @@ struct ExposurePanel: View {
             }
             .accessibilityLabel("가상 조리개 최대 개방")
         case .focus:
-            pill("AF", on: model.manualFocusPosition == nil, enabled: model.capabilities.focus.manualLensPosition) {
-                model.setManualFocus(model.manualFocusPosition == nil ? 0.5 : nil)
-                Haptics.tick()
+            // 자동 초점 / 존 포커스(인물·단체·풍경) / 수동 다이얼
+            let enabled = model.capabilities.focus.manualLensPosition
+            let zone = currentZone
+            Menu {
+                Button { model.setManualFocus(nil); Haptics.tick() } label: { Label("자동 초점", systemImage: "viewfinder") }
+                Section("존 포커스") {
+                    ForEach(ZoneFocus.allCases) { z in
+                        Button { model.setZoneFocus(z) } label: { Label(z.label, systemImage: z.symbol) }
+                    }
+                }
+                Button { model.setManualFocus(model.manualFocusPosition ?? 0.5); Haptics.tick() } label: {
+                    Label("수동 (다이얼)", systemImage: "dial.low")
+                }
+            } label: {
+                Group {
+                    if let zone {
+                        Image(systemName: zone.symbol).font(.caption.weight(.bold))
+                    } else {
+                        Text(model.manualFocusPosition == nil ? "AF" : "MF").font(.caption.weight(.bold))
+                    }
+                }
+                .foregroundStyle(model.manualFocusPosition == nil || zone != nil ? Color.black : Color.white)
+                .frame(width: 44, height: 34)
+                .background(model.manualFocusPosition == nil || zone != nil ? Theme.accent : Color.white.opacity(0.1),
+                            in: RoundedRectangle(cornerRadius: 8))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
             }
-            .accessibilityLabel(model.manualFocusPosition == nil ? "수동 초점으로" : "자동 초점으로")
+            .disabled(!enabled)
+            .opacity(enabled ? 1 : 0.4)
+            .accessibilityLabel("초점 방식")
+            .accessibilityValue(zone?.label ?? (model.manualFocusPosition == nil ? "자동" : "수동"))
         }
+    }
+
+    /// 지금 수동 초점이 존 포커스 눈금 중 하나에 맞아 있으면 그 존
+    private var currentZone: ZoneFocus? {
+        guard let lp = model.manualFocusPosition else { return nil }
+        let minMM = model.capabilities.focus.minimumFocusDistanceMM.map(Double.init)
+        return ZoneFocus.allCases.first { abs($0.lensPosition(minimumFocusMM: minMM) - lp) < 0.002 }
     }
 
     private func pill(_ title: String, on: Bool, enabled: Bool, action: @escaping () -> Void) -> some View {
@@ -327,7 +361,10 @@ struct ExposurePanel: View {
             return "사람·사물을 찾으면 배경을 흐려요 · 조이면 감광·글로가 줄어요\(manualNote)"
         case .focus:
             guard model.capabilities.focus.manualLensPosition else { return "이 카메라는 수동 초점을 지원하지 않아요" }
-            if model.manualFocusPosition == nil { return "자동 초점 · 화면을 탭해 초점을 맞춰요. 다이얼을 끌면 수동 초점" }
+            if model.manualFocusPosition == nil { return "자동 초점 · 화면을 탭해 맞춰요 · 왼쪽 AF 버튼에 존 포커스(인물·단체·풍경)" }
+            if let zone = currentZone {
+                return "존 포커스 \(zone.label) · 거리는 렌즈 위치로 추정한 값이에요"
+            }
             if let mm = model.capabilities.focus.minimumFocusDistanceMM {
                 return "수동 초점 · 빨간 윤곽은 사진에 안 들어가요 · 최소 약 \(mm / 10)cm"
             }
