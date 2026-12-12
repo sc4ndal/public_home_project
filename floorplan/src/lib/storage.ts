@@ -141,7 +141,7 @@ const exportSchema = z.object({
     threshold: z.number().min(0).max(255),
     maxSaturation: z.number().min(0).max(1),
     minThicknessCm: z.number().min(0).max(100),
-    style: z.enum(["auto", "filled", "outline"]).optional(),
+    style: z.enum(["auto", "filled", "outline", "lines"]).optional(),
   }),
   mask: z.string().regex(/^[A-Za-z0-9+/]*=*$/),
   /** 창문 칸 (없으면 창문 없음) */

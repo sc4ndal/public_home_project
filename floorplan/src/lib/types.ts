@@ -20,7 +20,8 @@ export type DetectParams = {
 };
 
 /** filled: 벽을 칠한 도면, outline: 벽을 얇은 선 두 줄로 그린 도면 */
-export type WallStyle = "auto" | "filled" | "outline";
+/** filled: 칠한 벽, outline: 두 줄 벽 (outline.ts), lines: 실제보다 얇은 한 줄·붙은 두 줄 선 벽 (linewalls.ts) */
+export type WallStyle = "auto" | "filled" | "outline" | "lines";
 
 export type Furniture = {
   id: string;

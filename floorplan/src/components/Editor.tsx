@@ -7,7 +7,7 @@ import { createFurniture, findConflicts, findFreePlace, newId, snapToWall } from
 import { downloadBlob, readPixels, safeFileName } from "../lib/image";
 import { cmPerPx } from "../lib/scale";
 import { deleteProject, getProject, saveProject, storageMode, toExportFile } from "../lib/storage";
-import type { DetectParams, Furniture, Point, Project } from "../lib/types";
+import type { DetectParams, Furniture, Point, Project, WallStyle } from "../lib/types";
 import { countWalls, integral, paintWall, thicknessToPx, WINDOW, type Cell } from "../lib/walls";
 import { PlanCanvas, type PlanCanvasHandle, type Tool } from "./PlanCanvas";
 import { Catalog, Inspector, PanelTitle, PlacedList, ScalePanel, WallsPanel } from "./panels";
@@ -122,7 +122,7 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
   // 벽
   // -------------------------------------------------------------------------
   /** 마지막 자동 찾기에서 실제로 쓴 벽 찾기 방식 */
-  const [usedStyle, setUsedStyle] = useState<"filled" | "outline" | null>(null);
+  const [usedStyle, setUsedStyle] = useState<Exclude<WallStyle, "auto"> | null>(null);
   const runDetect = useCallback(
     async (params: DetectParams, withHistory = true) => {
       const p = latest.current.project;

@@ -1,4 +1,5 @@
-import { markDoors, type DoorShape } from "./doors";
+import { cutArcDoors, markDoors, type DoorShape } from "./doors";
+import { detectLineWalls, networkCoverage } from "./linewalls";
 import { detectOutlineWalls, guessCmPx, lineMask } from "./outline";
 import type { DetectParams, Point, WallMask, WallStyle } from "./types";
 
@@ -14,7 +15,12 @@ import type { DetectParams, Point, WallMask, WallStyle } from "./types";
  *
  * 벽을 칠하지 않고 얇은 선 두 줄로 그린 도면은 위 방법으로 찾을 수 없어 두 줄 벽 찾기(outline.ts)를 함께 돌린다.
  * style 이 auto 면 두 줄 벽 찾기가 칠한 벽보다 더 많은 벽을 새로 찾았을 때 둘을 합쳐 쓴다.
+ *
+ * 해상도가 낮은 광고 도면은 벽을 실제보다 훨씬 얇은 선으로 그려 두 방법 모두 놓친다. 그래서 가는 선 벽 찾기(linewalls.ts)로
+ * 도면의 긴 직선 그물을 따로 구해 두고, 칠한 벽·두 줄 벽이 그 그물을 LINES_COVER 만큼도 덮지 못하면 가는 선 벽을 쓴다.
  */
+const LINES_COVER = 0.5;
+
 export function detectPlan(
   rgba: Uint8ClampedArray,
   width: number,
@@ -44,17 +50,35 @@ export function detectPlan(
 
   let style: Exclude<WallStyle, "auto"> = "filled";
   let dark = candidate;
+  /** 가는 선 벽일 때 벽 선 그물 (문 찾기에 쓴다) */
+  let network: Uint8Array | null = null;
   const wanted = params.style ?? "auto";
-  if (wanted !== "filled") {
+  if (wanted === "lines") {
     const lines = lineMask(rgba, width, height, params);
-    const outline = detectOutlineWalls(lines, width, height, cmPx ?? guessCmPx(width, height));
+    const thin = detectLineWalls(rgba, lines, width, height, cmPx ?? guessCmPx(width, height));
+    for (let i = 0; i < n; i++) walls[i] |= thin.walls[i];
+    style = "lines";
+    dark = thin.marks;
+    network = thin.network;
+  } else if (wanted !== "filled") {
+    const scale = cmPx ?? guessCmPx(width, height);
+    const lines = lineMask(rgba, width, height, params);
+    const outline = detectOutlineWalls(lines, width, height, scale);
     let filledCount = 0;
     let added = 0;
     for (let i = 0; i < n; i++) {
       filledCount += walls[i];
       if (outline[i] && !walls[i]) added++;
     }
-    if (wanted === "outline" || added > filledCount) {
+    const thin = wanted === "auto" ? detectLineWalls(rgba, lines, width, height, scale) : null;
+    const known = thin ? new Uint8Array(n) : null;
+    if (known) for (let i = 0; i < n; i++) known[i] = walls[i] | outline[i];
+    if (thin && known && networkCoverage(thin.network, known, width, height, Math.max(2, Math.round(3 / scale))) < LINES_COVER) {
+      for (let i = 0; i < n; i++) walls[i] |= thin.walls[i];
+      style = "lines";
+      dark = thin.marks;
+      network = thin.network;
+    } else if (wanted === "outline" || added > filledCount) {
       for (let i = 0; i < n; i++) walls[i] |= outline[i];
       style = "outline";
       dark = lines;
@@ -62,13 +86,23 @@ export function detectPlan(
   }
 
   if (!cmPx) return { mask: walls, doors: [], style };
-  const doors = markDoors(walls, dark, width, height, cmPx);
-  markWindows(walls, dark, width, height, cmPx);
-  // 창문으로 잡힌 틈은 문이 아니다
+  // 가는 선 벽은 문 자리에도 선이 이어져 있다. 궤적으로 문 자리를 찾아 벽 틈으로 만든다
+  const arcDoors = network ? cutArcDoors(walls, network, dark, width, height, cmPx) : [];
+  // 가는 선 벽은 얇게 잡히므로 벽 끝 두께를 더 좁게 본다 (가구 상자 옆면을 벽 끝으로 보지 않게)
+  const maxThickCm = network ? THIN_WALL_MAX_THICK_CM : WALL_MAX_THICK_CM;
+  const gapDoors = markDoors(walls, dark, width, height, cmPx, { maxThickCm, strict: network !== null });
+  markWindows(walls, dark, width, height, cmPx, maxThickCm);
+  const midOf = (d: DoorShape) => ({ x: (d.hinge.x + d.end.x) / 2, y: (d.hinge.y + d.end.y) / 2 });
+  // 창문으로 잡힌 틈은 문이 아니다. 궤적으로 이미 찾은 문 자리도 다시 넣지 않는다
   const isWindow = (p: Point) => walls[Math.round(p.y) * width + Math.round(p.x)] === WINDOW;
+  const isArcDoor = (p: Point) =>
+    arcDoors.some((d) => {
+      const m = midOf(d);
+      return Math.hypot(m.x - p.x, m.y - p.y) < Math.hypot(d.end.x - d.hinge.x, d.end.y - d.hinge.y) / 2;
+    });
   return {
     mask: walls,
-    doors: doors.filter((d) => !isWindow({ x: (d.hinge.x + d.end.x) / 2, y: (d.hinge.y + d.end.y) / 2 })),
+    doors: [...arcDoors, ...gapDoors.filter((d) => !isWindow(midOf(d)) && !isArcDoor(midOf(d)))],
     style,
   };
 }
@@ -87,18 +121,23 @@ export type Cell = typeof EMPTY | typeof WALL | typeof WINDOW;
 const WINDOW_MIN_CM = 40;
 const WINDOW_MAX_CM = 600;
 const WALL_MAX_THICK_CM = 60;
+/** 가는 선 벽의 벽 끝 두께 상한 */
+const THIN_WALL_MAX_THICK_CM = 40;
+/** 창문 띠 안에서 선이 차지하는 비율 상한 */
+const WINDOW_MAX_FILL = 0.85;
 
 /**
  * 창문 찾기. 평면도의 창문은 벽과 벽 사이 틈에, 벽 방향으로 그은 얇은 선(유리·창틀)으로 그린다.
  * - 벽 끝과 벽 끝 사이 틈(40cm~6m)을 얇은 선이 틈 길이의 80% 이상 가로지르고
- * - 적어도 한쪽 끝이 같은 방향으로 놓인 벽의 끝면(두께 60cm 이하)이면
+ * - 적어도 한쪽 끝이 같은 방향으로 놓인 벽의 끝면(두께 60cm 이하, 가는 선 벽은 40cm 이하)이면
  * 그 벽 두께만큼의 띠를 창문(WINDOW)으로 칠한다. 수평·수직 창문만 찾는다.
+ * 띠가 선으로 거의 꽉 차 있으면 유리 선이 아니라 칠한 면이라 뺀다.
  * 문은 문짝 선이 벽과 수직이라, 방을 가로지르는 선(싱크대 등)은 양 끝이 수직 벽이라 걸러진다.
  */
-export function markWindows(walls: Uint8Array, dark: Uint8Array, width: number, height: number, cmPx: number) {
+export function markWindows(walls: Uint8Array, dark: Uint8Array, width: number, height: number, cmPx: number, maxThickCm = WALL_MAX_THICK_CM) {
   const minLen = WINDOW_MIN_CM / cmPx;
   const maxLen = WINDOW_MAX_CM / cmPx;
-  const maxThick = WALL_MAX_THICK_CM / cmPx;
+  const maxThick = maxThickCm / cmPx;
   const marks: { horizontal: boolean; u0: number; u1: number; v0: number; v1: number }[] = [];
 
   for (const horizontal of [true, false]) {
@@ -138,10 +177,16 @@ export function markWindows(walls: Uint8Array, dark: Uint8Array, width: number, 
         const v0 = leftAligned && rightAligned ? Math.max(la, ra) : leftAligned ? la : ra;
         const v1 = leftAligned && rightAligned ? Math.min(lb, rb) : leftAligned ? lb : rb;
         if (v1 - v0 < 2) continue;
-        // 틈 안쪽이 대부분 비어 있어야 한다
+        // 틈 안쪽이 대부분 비어 있어야 한다. 선으로 꽉 찬 틈은 유리 선이 아니라 칠한 면(수납장 등)이다
         let blocked = 0;
-        for (let t = v0; t < v1; t++) for (let k = u0; k < u1; k++) blocked += isWall(k, t) ? 1 : 0;
-        if (blocked > (v1 - v0) * len * 0.1) continue;
+        let filled = 0;
+        for (let t = v0; t < v1; t++)
+          for (let k = u0; k < u1; k++) {
+            blocked += isWall(k, t) ? 1 : 0;
+            filled += dark[idx(k, t)];
+          }
+        const area = (v1 - v0) * len;
+        if (blocked > area * 0.1 || filled > area * WINDOW_MAX_FILL) continue;
         marks.push({ horizontal, u0, u1, v0, v1 });
       }
     }

@@ -2,9 +2,11 @@ import { AppWindow, ArrowLeftRight, ArrowUpDown, BrickWall, Brush, Copy, DoorOpe
 import { useState } from "react";
 import { CATALOG, CATEGORIES, COLOR_SWATCHES, SIZE_LIMITS, type CatalogItem, type Category } from "../lib/catalog";
 import { formatMeters, isPlausibleScale, planSizeMeters } from "../lib/scale";
-import type { DetectParams, Door, Furniture, Point } from "../lib/types";
+import type { DetectParams, Door, Furniture, Point, WallStyle } from "../lib/types";
 import type { Tool } from "./PlanCanvas";
 import { Button, NumberField, Notice, Segmented, Slider, cn } from "./ui";
+
+const STYLE_NAMES: Record<Exclude<WallStyle, "auto">, string> = { filled: "칠한 벽", outline: "두 줄 선", lines: "가는 선" };
 
 export function PanelTitle({ step, title, children }: { step: number; title: string; children?: React.ReactNode }) {
   return (
@@ -142,7 +144,7 @@ export function WallsPanel({
   detect: DetectParams;
   onDetect: (d: DetectParams) => void;
   detecting: boolean;
-  usedStyle: "filled" | "outline" | null;
+  usedStyle: Exclude<WallStyle, "auto"> | null;
   manualEdits: boolean;
   onRedetect: () => void;
   onNext: () => void;
@@ -230,11 +232,13 @@ export function WallsPanel({
                   { value: "auto", label: "자동" },
                   { value: "filled", label: "칠한 벽" },
                   { value: "outline", label: "두 줄 선" },
+                  { value: "lines", label: "가는 선" },
                 ]}
               />
               <p className="mt-1.5 text-[13px] text-ink-3">
-                벽을 진하게 칠한 도면은 칠한 벽, 벽을 얇은 선 두 줄로 그린 도면(일본·CAD 도면)은 두 줄 선이에요.
-                {style === "auto" && usedStyle && ` 지금은 ${usedStyle === "outline" ? "두 줄 선" : "칠한 벽"}으로 찾았어요.`}
+                벽을 진하게 칠한 도면은 칠한 벽, 벽을 얇은 선 두 줄로 그린 도면(일본·CAD 도면)은 두 줄 선이에요. 작은 광고
+                사진처럼 벽이 글자만큼 가는 선이면 가는 선을 고르세요.
+                {style === "auto" && usedStyle && ` 지금은 ${STYLE_NAMES[usedStyle]}으로 찾았어요.`}
               </p>
             </div>
             <Slider
