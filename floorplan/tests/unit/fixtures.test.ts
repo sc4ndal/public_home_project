@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findFixtures } from "../../src/lib/fixtures";
+import { clearTubRims, findBathtubs, findFixtures } from "../../src/lib/fixtures";
 import { placeAutoTubs, touched } from "../../src/lib/furniture";
 import type { Furniture, Rect } from "../../src/lib/types";
 import { WALL } from "../../src/lib/walls";
@@ -18,7 +18,7 @@ const H = 700;
 const BG = 245;
 const LINE = 110;
 
-function plan(opts: { tatami?: boolean } = {}) {
+function plan(opts: { tatami?: boolean; dashed?: boolean } = {}) {
   const tatami = opts.tatami ?? true;
   const rgba = new Uint8ClampedArray(W * H * 4).fill(BG);
   const mask = new Uint8Array(W * H);
@@ -78,22 +78,31 @@ function plan(opts: { tatami?: boolean } = {}) {
   wall(400, 404, 412, 668);
 
   if (tatami) {
+    // 점선이면 다다미 경계선을 일점쇄선(40cm 선, 3cm 틈, 8cm 점)으로 긋는다 (천장 높이 표시 같은 점선 네모)
+    const seamH = (x0: number, x1: number, y: number) => {
+      if (!opts.dashed) return hline(x0, x1, y);
+      for (let x = x0; x < x1; x += 54) hline(x, Math.min(x1, x + 40), y), hline(Math.min(x1, x + 43), Math.min(x1, x + 51), y);
+    };
+    const seamV = (x: number, y0: number, y1: number) => {
+      if (!opts.dashed) return vline(x, y0, y1);
+      for (let y = y0; y < y1; y += 54) vline(x, y, Math.min(y1, y + 40)), vline(x, Math.min(y1, y + 43), Math.min(y1, y + 51));
+    };
     // A: 6帖 (반 장 90cm 칸 3×4)
     const ax = 32;
     const ay = 32;
-    vline(ax + 90, ay + 90, ay + 270);
-    vline(ax + 180, ay, ay + 360);
-    hline(ax, ax + 180, ay + 90);
-    hline(ax + 180, ax + 270, ay + 180);
-    hline(ax, ax + 180, ay + 270);
+    seamV(ax + 90, ay + 90, ay + 270);
+    seamV(ax + 180, ay, ay + 360);
+    seamH(ax, ax + 180, ay + 90);
+    seamH(ax + 180, ax + 270, ay + 180);
+    seamH(ax, ax + 180, ay + 270);
     label(120, 170, 220, 250);
     // D: 4.5帖 (3×3, 가운데 반 장)
     const dx = 314;
     const dy = 32;
-    hline(dx, dx + 180, dy + 90);
-    vline(dx + 180, dy, dy + 180);
-    hline(dx + 90, dx + 270, dy + 180);
-    vline(dx + 90, dy + 90, dy + 270);
+    seamH(dx, dx + 180, dy + 90);
+    seamV(dx + 180, dy, dy + 180);
+    seamH(dx + 90, dx + 270, dy + 180);
+    seamV(dx + 90, dy + 90, dy + 270);
     label(dx + 100, dy + 110, dx + 172, dy + 160);
   }
   // B: 나뭇결 마루
@@ -167,6 +176,11 @@ describe("다다미와 욕조 찾기", () => {
     for (let y = t.y; y < t.y + t.h; y++) for (let x = t.x; x < t.x + t.w; x++) expect(mask[y * W + x]).toBe(0);
   });
 
+  it("점선으로 나뉜 방(양실의 천장 높이 표시 등)에는 다다미를 깔지 않는다", () => {
+    const dashed = plan({ dashed: true });
+    expect(findFixtures(dashed.rgba, dashed.mask, W, H, 1).tatami).toHaveLength(0);
+  });
+
   it("다다미 선이 없는 같은 도면에서는 다다미를 찾지 않는다", () => {
     const bare = plan({ tatami: false });
     expect(findFixtures(bare.rgba, bare.mask, W, H, 1).tatami).toHaveLength(0);
@@ -174,6 +188,101 @@ describe("다다미와 욕조 찾기", () => {
 
   it("축척을 모르면 아무것도 찾지 않는다", () => {
     expect(findFixtures(rgba, mask, W, H, 0)).toEqual({ tatami: [], tubs: [] });
+  });
+});
+
+/** 작은 시험 도면 (1px = 1cm): 바깥 벽 12cm, 선은 ink 밝기로 굵기 2. lined 면 벽을 두 줄 선으로 그린다 */
+function sketch(w: number, h: number, lined = false) {
+  const rgba = new Uint8ClampedArray(w * h * 4).fill(BG);
+  const mask = new Uint8Array(w * h);
+  const put = (x: number, y: number, v: number) => {
+    x = Math.round(x);
+    y = Math.round(y);
+    if (x < 0 || y < 0 || x >= w || y >= h) return;
+    const p = (y * w + x) * 4;
+    rgba[p] = rgba[p + 1] = rgba[p + 2] = v;
+  };
+  const fill = (x0: number, y0: number, x1: number, y1: number, v: number) => {
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) put(x, y, v);
+  };
+  const wall = (x0: number, y0: number, x1: number, y1: number) => {
+    fill(x0, y0, x1, y1, 40);
+    if (lined) fill(x0 + 2, y0 + 2, x1 - 2, y1 - 2, BG);
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) mask[y * w + x] = WALL;
+  };
+  const rounded = (x0: number, y0: number, x1: number, y1: number, r: number, ink: number) => {
+    fill(x0 + r, y0 - 1, x1 - r, y0 + 1, ink);
+    fill(x0 + r, y1 - 1, x1 - r, y1 + 1, ink);
+    fill(x0 - 1, y0 + r, x0 + 1, y1 - r, ink);
+    fill(x1 - 1, y0 + r, x1 + 1, y1 - r, ink);
+    for (const [cx, cy, from] of [
+      [x0 + r, y0 + r, 180],
+      [x1 - r, y0 + r, 270],
+      [x1 - r, y1 - r, 0],
+      [x0 + r, y1 - r, 90],
+    ])
+      for (let d = from; d <= from + 90; d += 1) {
+        const a = (d * Math.PI) / 180;
+        for (const k of [-0.5, 0.5]) put(cx + (r + k) * Math.cos(a), cy + (r + k) * Math.sin(a), ink);
+      }
+  };
+  wall(0, 0, w, 12);
+  wall(0, h - 12, w, h);
+  wall(0, 0, 12, h);
+  wall(w - 12, 0, w, h);
+  return { rgba, mask, fill, wall, rounded };
+}
+
+describe("흐린 욕조와 테두리 벽", () => {
+  it("연회색으로 흐리게 그린 욕조(유닛 욕실)도 찾는다", () => {
+    const s = sketch(300, 260);
+    const ink = BG - 18; // 기본 선 기준(30)보다 옅다
+    s.rounded(20, 20, 180, 95, 4, ink); // 바깥 테두리
+    s.rounded(28, 28, 172, 87, 15, ink); // 물 담는 곳
+    expect(findBathtubs(s.rgba, s.mask, 300, 260, 1)).toHaveLength(0);
+    const { tubs } = findFixtures(s.rgba, s.mask, 300, 260, 1);
+    expect(tubs).toHaveLength(1);
+    expect(Math.abs(tubs[0].x - 20)).toBeLessThanOrEqual(4);
+    expect(Math.abs(tubs[0].x + tubs[0].w - 181)).toBeLessThanOrEqual(4);
+  });
+
+  it("조리대 끝의 개수대는 욕조 크기여도 욕조로 보지 않는다 (앞 선이 옆으로 계속 간다)", () => {
+    const s = sketch(300, 260);
+    s.fill(12, 76, 288, 78, LINE); // 조리대 앞 선
+    s.rounded(205, 22, 280, 70, 12, LINE); // 개수대 (오른쪽 벽 옆)
+    expect(findFixtures(s.rgba, s.mask, 300, 260, 1).tubs).toHaveLength(0);
+  });
+
+  it("욕조 앞 테두리를 벽으로 잡았으면 그 벽만 지우고 욕실 벽은 남긴다", () => {
+    const s = sketch(184, 300);
+    s.wall(12, 186, 172, 193); // 욕조 앞 테두리 선을 벽으로 잡은 띠
+    s.rounded(20, 200, 164, 280, 15, LINE); // 물 담는 곳 (벽에서 8cm 안)
+    const { tubs } = findFixtures(s.rgba, s.mask, 184, 300, 1);
+    expect(tubs).toHaveLength(1);
+    const mask = s.mask.slice();
+    expect(clearTubRims(mask, 184, 300, tubs, 1)).toBeGreaterThan(0);
+    for (const x of [20, 90, 160]) expect(mask[189 * 184 + x]).toBe(0);
+    // 옆 벽과 바닥 쪽 바깥 벽은 그대로
+    expect(mask[189 * 184 + 6]).toBe(WALL);
+    expect(mask[189 * 184 + 177]).toBe(WALL);
+    expect(mask[294 * 184 + 90]).toBe(WALL);
+  });
+
+  it("틈 없이 벽에 박힌, 모서리가 조금만 둥근 욕조도 찾는다 (테두리를 모두 벽으로 잡은 도면)", () => {
+    const s = sketch(150, 296, true);
+    s.wall(12, 186, 138, 193);
+    s.rounded(13, 194, 137, 283, 9, LINE); // 선이 네 변 모두 벽에 붙어 있다
+    const { tubs } = findFixtures(s.rgba, s.mask, 150, 296, 1);
+    expect(tubs).toHaveLength(1);
+    const mask = s.mask.slice();
+    expect(clearTubRims(mask, 150, 296, tubs, 1)).toBeGreaterThan(0);
+    expect(mask[189 * 150 + 75]).toBe(0);
+  });
+
+  it("한쪽 긴 변이 트인 욕조 옆 벽은 지우지 않는다", () => {
+    const { rgba, mask } = plan();
+    const { tubs } = findFixtures(rgba, mask, W, H, 1);
+    expect(clearTubRims(mask.slice(), W, H, tubs, 1)).toBe(0);
   });
 });
 
