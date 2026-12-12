@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_DETECT } from "../../src/lib/types";
-import { findEntrance, pickWalkStart } from "../../src/lib/walk";
+import { findEntrance } from "../../src/lib/entrance";
+import { pickWalkStart } from "../../src/lib/walk";
 import { detectPlan, WALL } from "../../src/lib/walls";
 
 // 1px = 1cm 인 합성 도면. 판매 사이트 도면처럼 벽을 연한 회색(밝기 180)으로 칠했다. 문 궤적만 검은 선이다.

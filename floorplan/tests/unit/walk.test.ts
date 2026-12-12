@@ -3,7 +3,8 @@ import { CATALOG } from "../../src/lib/catalog";
 import { createFurniture } from "../../src/lib/furniture";
 import { SAMPLE_FURNITURE, SAMPLE_HEIGHT, SAMPLE_WIDTH, renderSampleBuffer, sampleDoors } from "../../src/lib/sample-plan";
 import { DEFAULT_DETECT } from "../../src/lib/types";
-import { findEntrance, pickWalkStart, solidMask } from "../../src/lib/walk";
+import { findEntrance } from "../../src/lib/entrance";
+import { pickWalkStart, solidMask } from "../../src/lib/walk";
 import { detectWalls } from "../../src/lib/walls";
 
 const item = (name: string) => CATALOG.find((c) => c.name === name)!;

@@ -1,4 +1,5 @@
 import { cutArcDoors, doorFrame, markDoors, type DoorShape } from "./doors";
+import { openEntranceStep } from "./entrance";
 import { detectLineWalls, networkCoverage } from "./linewalls";
 import { detectOutlineWalls, guessCmPx, lineMask } from "./outline";
 import type { DetectParams, Point, WallMask, WallStyle } from "./types";
@@ -140,12 +141,10 @@ export function detectPlan(
   // 문 자리에 그린 문턱·문틀 선도 창문 유리 선처럼 보인다. 열림 궤적이 있는 틈은 문이므로 창문을 걷어 낸다
   for (const d of gapDoors) clearWindow(walls, width, height, d);
   // 궤적으로 이미 찾은 문 자리는 다시 넣지 않는다
-  return {
-    mask: walls,
-    doors: [...arcDoors, ...gapDoors.filter((d) => !nearDoor(arcDoors, d))],
-    style,
-    threshold,
-  };
+  const doors = [...arcDoors, ...gapDoors.filter((d) => !nearDoor(arcDoors, d))];
+  // 선으로 그린 벽 도면은 현관 단차(上がり框) 선도 벽처럼 잡혀 현관이 갇힌다. 단차 선은 벽에서 뺀다
+  if (style !== "filled") openEntranceStep(walls, width, height, doors, cmPx);
+  return { mask: walls, doors, style, threshold };
 }
 
 /** d 의 가운데가 doors 중 하나의 가운데에서 그 문 폭 절반 안에 있는가 (같은 문 자리) */
