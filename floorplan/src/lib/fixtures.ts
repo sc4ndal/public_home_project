@@ -27,6 +27,10 @@ const WINDOW = 2;
 const LINE_R = 4;
 /** 바탕보다 이만큼 어두우면 선 */
 const LINE_DROP = 30;
+/** 흐린 욕조를 찾을 때 쓰는 더 낮은 기준 (연회색 선까지 선으로 본다) */
+const FAINT_DROP = 15;
+/** 끊긴 흐린 선을 이을 때 굵히는 반지름 (px) */
+const FAINT_GROW = 2;
 
 const MAT_LONG_MIN_CM = 130;
 const MAT_LONG_MAX_CM = 240;
@@ -145,13 +149,45 @@ function pass(src: Uint8Array, width: number, height: number, max: boolean, hori
 }
 
 /** 바탕보다 어두운 가는 선·글자 칸 (벽·창문 칸 포함) */
-export function darkLines(rgba: Uint8ClampedArray, mask: Uint8Array, width: number, height: number) {
+export function darkLines(rgba: Uint8ClampedArray, mask: Uint8Array, width: number, height: number, drop = LINE_DROP) {
   const n = width * height;
   const lum = luminance(rgba, n);
   const closed = filter(filter(lum, width, height, true), width, height, false);
   const dark = new Uint8Array(n);
-  for (let i = 0; i < n; i++) if (mask[i] === WALL || mask[i] === WINDOW || closed[i] - lum[i] >= LINE_DROP) dark[i] = 1;
+  for (let i = 0; i < n; i++) if (mask[i] === WALL || mask[i] === WINDOW || closed[i] - lum[i] >= drop) dark[i] = 1;
   return dark;
+}
+
+/** 선을 r 픽셀씩 굵힌다 (가로·세로 따로 훑는 정사각형 팽창) */
+function dilate(src: Uint8Array, width: number, height: number, r: number) {
+  const row = new Uint8Array(src.length);
+  for (let y = 0; y < height; y++) {
+    const o = y * width;
+    let last = -Infinity;
+    for (let x = 0; x < width; x++) {
+      if (src[o + x]) last = x;
+      if (x - last <= r) row[o + x] = 1;
+    }
+    last = Infinity;
+    for (let x = width - 1; x >= 0; x--) {
+      if (src[o + x]) last = x;
+      if (last - x <= r) row[o + x] = 1;
+    }
+  }
+  const out = new Uint8Array(src.length);
+  for (let x = 0; x < width; x++) {
+    let last = -Infinity;
+    for (let y = 0; y < height; y++) {
+      if (row[y * width + x]) last = y;
+      if (y - last <= r) out[y * width + x] = 1;
+    }
+    last = Infinity;
+    for (let y = height - 1; y >= 0; y--) {
+      if (row[y * width + x]) last = y;
+      if (last - y <= r) out[y * width + x] = 1;
+    }
+  }
+  return out;
 }
 
 /**
@@ -311,8 +347,17 @@ export function findFixtures(
   if (!(cmPx > 0)) return { tatami: [], tubs: [] };
   const dark = darkLines(rgba, mask, width, height);
   const tatami = findTatami(rgba, mask, width, height, cmPx, doors, dark);
-  const tubs = findBathtubs(rgba, mask, width, height, cmPx, dark).filter((t) => !tatami.some((m) => overlap(m, t) > 0));
-  return { tatami, tubs };
+  const tubs = findBathtubs(rgba, mask, width, height, cmPx, dark);
+  const add = (found: Rect[]) => {
+    for (const t of found) if (!tubs.some((u) => overlap(u, t) > 0)) tubs.push(t);
+  };
+  // 흐린 회색으로 그린 욕조(유닛 욕실 등)는 더 연한 선까지 보는 지도로 한 번 더 찾고,
+  // 번져서 군데군데 끊긴 타원은 그 선을 조금 굵혀 틈을 메운 뒤 또 찾는다
+  const faint = darkLines(rgba, mask, width, height, FAINT_DROP);
+  add(findBathtubs(rgba, mask, width, height, cmPx, faint));
+  // 굵힌 선은 벽 옆 칸까지 테두리처럼 보이게 하므로 둥근 욕조만 받는다
+  add(findBathtubs(rgba, mask, width, height, cmPx, dilate(faint, width, height, FAINT_GROW), true));
+  return { tatami, tubs: tubs.filter((t) => !tatami.some((m) => overlap(m, t) > 0)) };
 }
 
 /** 다다미방 하나: 방 네모와 다다미 한 장 한 장 */
@@ -386,7 +431,11 @@ export function findTatamiRooms(
       const fit = fitLayout(raw, mask, width, room, seed.long + LINE_R);
       if (!fit) continue;
       const mats = sameColor(rgba, raw, width, fit.mats, room);
-      if (mats.length >= MIN_MATS) found.push({ room, mats, score: fit.score });
+      if (mats.length < MIN_MATS) continue;
+      // 점선(천장 높이·수납 표시 등)으로 나뉜 칸은 다다미가 아니다. 다다미 경계는 이어진 선이다
+      const dashes = dashedSeams(raw, width, room, mats, cmPx);
+      if (dashes > DASH_MAX) continue;
+      found.push({ room, mats, score: fit.score });
     }
   }
   // 잘 맞는 방부터 고르되, 그 방을 품는 더 넓은 방이 거의 같은 점수면 넓은 방을 고른다 (방 안 다다미 선에서 자른 작은 방 대신)
@@ -402,6 +451,60 @@ export function findTatamiRooms(
     rooms.push({ room: pick.room, mats: pick.mats });
   }
   return rooms;
+}
+
+/** 다다미 사이 경계선 1m 마다 짧은 끊김(점선의 틈)이 이만큼 넘으면 점선이다 */
+const DASH_MAX = 2.2;
+/** 이 길이(cm)까지의 끊김을 점선의 틈으로 센다 (이름표에 가린 곳은 더 길다) */
+const DASH_GAP_CM = 6;
+
+/** 방 안쪽 다다미 경계선(방 가장자리 제외)에서 1m 마다 짧은 끊김 수 */
+function dashedSeams(dark: Uint8Array, width: number, room: Rect, mats: Rect[], cmPx: number) {
+  const height = dark.length / width;
+  const maxGap = Math.max(1, Math.round(DASH_GAP_CM / cmPx));
+  const near = (a: number, b: number) => Math.abs(a - b) <= LINE_R;
+  let gaps = 0;
+  let length = 0;
+  const on = (x: number, y: number, vertical: boolean) => {
+    for (let o = -1; o <= 1; o++) {
+      const px = vertical ? x + o : x;
+      const py = vertical ? y : y + o;
+      if (px >= 0 && py >= 0 && px < width && py < height && dark[py * width + px]) return true;
+    }
+    return false;
+  };
+  const seam = (at: number, from: number, to: number, vertical: boolean) => {
+    const a = Math.round(from + (to - from) * 0.1);
+    const b = Math.round(to - (to - from) * 0.1);
+    const hit = (line: number, k: number) => (vertical ? on(line, k, true) : on(k, line, false));
+    // 경계 자리는 선과 몇 픽셀 어긋날 수 있다: 가장 많이 겹치는 선으로 맞춘다
+    let best = at;
+    let most = -1;
+    for (let o = -LINE_R; o <= LINE_R; o++) {
+      let n = 0;
+      for (let k = a; k <= b; k++) if (hit(at + o, k)) n++;
+      if (n > most) (most = n), (best = at + o);
+    }
+    let run = 0;
+    let started = false;
+    for (let k = a; k <= b; k++) {
+      if (hit(best, k)) {
+        if (started && run > 0 && run <= maxGap) gaps++;
+        started = true;
+        run = 0;
+      } else run++;
+    }
+    length += b - a + 1;
+  };
+  for (const m of mats) {
+    const x1 = m.x + m.w;
+    const y1 = m.y + m.h;
+    if (!near(m.x, room.x)) seam(m.x, m.y, y1, true);
+    if (!near(x1, room.x + room.w)) seam(x1, m.y, y1, true);
+    if (!near(m.y, room.y)) seam(m.y, m.x, x1, false);
+    if (!near(y1, room.y + room.h)) seam(y1, m.x, x1, false);
+  }
+  return length ? (gaps / (length * cmPx)) * 100 : 0;
 }
 
 const area = (r: Rect) => r.w * r.h;
@@ -801,13 +904,28 @@ const CORNER_MEAN_MAX = 0.75;
 const CORNER_SQUARE = 0.9;
 /** 긴 두 변은 가운데 60% 구간에서 이 비율 넘게 바깥 네모에 닿아야 곧은 변이다 (변기·세면기 같은 타원은 탈락) */
 const SIDE_TOUCH_MIN = 0.7;
+const SIDE_TOUCH_SKEW = 0.5;
+const CORNER_INSET = 0.93;
+const CORNER_INSET_MEAN = 0.85;
+/** 테두리 선이 욕조 끝을 지나 이만큼 넘게 곧게 이어지면 부엌 조리대(개수대)다 */
+const COUNTER_RUN_CM = 25;
+/** 벽에서 이만큼(cm) 안의 선은 벽 가장자리나 유닛 욕실 테두리로 보고 조리대 선으로 치지 않는다 (조리대 앞 선은 벽에서 50cm 넘게 떨어져 있다) */
+const WALL_NEAR_CM = 15;
 /** 욕조 안쪽 선에서 바깥 테두리(또는 벽)까지 거리 상한 */
 const RIM_MAX_CM = 20;
 /** 이만큼 넘는 변이 테두리에 닿아야 욕조다 */
 const RIM_SIDES = 3;
 
 /** 도면에 그려진 욕조의 바깥 네모 (도면 픽셀) */
-export function findBathtubs(rgba: Uint8ClampedArray, mask: Uint8Array, width: number, height: number, cmPx: number, dark?: Uint8Array): Rect[] {
+export function findBathtubs(
+  rgba: Uint8ClampedArray,
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  cmPx: number,
+  dark?: Uint8Array,
+  roundOnly = false,
+): Rect[] {
   const d = dark ?? darkLines(rgba, mask, width, height);
   const c = labelCells(d, width, height);
   const px = (cm: number) => cm / cmPx;
@@ -825,11 +943,18 @@ export function findBathtubs(rgba: Uint8ClampedArray, mask: Uint8Array, width: n
     if (b.area < shape.area * 0.6) continue;
     const corners = cornerFill(shape.inside, w, h, Math.max(3, Math.round(short * CORNER_SHARE)));
     const touch = sideTouch(shape.inside, w, h, w >= h);
-    const rim = rimSides(d, width, height, b, Math.round(px(RIM_MAX_CM)));
-    if (touch.some((v) => v < SIDE_TOUCH_MIN) || rim.sides < RIM_SIDES) continue;
+    const rim = rimSides(d, mask, width, height, b, Math.round(px(RIM_MAX_CM)));
+    if (rim.sides < RIM_SIDES) continue;
     const rounded = corners.every((v) => v <= CORNER_FILL_MAX);
+    // 살짝 기울어진 흐린 욕조: 둥글고 네 변 모두 테두리가 있으면 한 변만 곧아도 된다
+    const straight = touch.every((v) => v >= SIDE_TOUCH_MIN) || (rounded && rim.sides === 4 && Math.max(...touch) >= SIDE_TOUCH_MIN && Math.min(...touch) >= SIDE_TOUCH_SKEW);
+    if (!straight) continue;
     const framed = rim.sides === 4 && corners.every((v) => v <= CORNER_SQUARE) && corners.reduce((a, v) => a + v, 0) / 4 <= CORNER_MEAN_MAX;
-    if (!rounded && !framed) continue;
+    // 틈 없이 벽에 박힌 욕조(테두리를 벽으로 잡은 도면): 네 변 모두 벽이면 모서리가 덜 둥글어도 된다
+    const inset = rim.walls === 4 && corners.every((v) => v <= CORNER_INSET) && corners.reduce((a, v) => a + v, 0) / 4 <= CORNER_INSET_MEAN;
+    if (!rounded && (roundOnly || (!framed && !inset))) continue;
+    // 한쪽이 트인 채 앞 선이 옆으로 계속 가면 조리대의 개수대다 (네 변이 다 막힌 욕조는 유닛 욕실 테두리와 겹쳐도 된다)
+    if (rim.sides < 4 && counterLine(d, mask, width, height, b, rim, Math.round(px(COUNTER_RUN_CM)), Math.round(px(WALL_NEAR_CM)))) continue;
     const box = offWalls(mask, width, height, b, { x: b.x0 - rim.l, y: b.y0 - rim.t, w: w + rim.l + rim.r, h: h + rim.t + rim.b });
     if (tubs.some((t) => overlap(t, box) > 0.3 * Math.min(area(t), area(box)))) continue;
     tubs.push(box);
@@ -866,6 +991,61 @@ function offWalls(mask: Uint8Array, width: number, height: number, b: CellBox, r
   let bottom = b.y1;
   while (bottom < y1 && !row(bottom + 1)) bottom++;
   return { x: left, y: top, w: right - left + 1, h: bottom - top + 1 };
+}
+
+/**
+ * 테두리 선(벽이 아닌 선)이 테두리 네모의 끝을 지나 maxRun 넘게 곧게 이어지는지.
+ * 욕조 테두리는 모서리에서 꺾이거나 벽에서 끝나지만, 개수대 앞 선은 조리대 선이라 옆으로 계속 간다.
+ */
+function counterLine(
+  dark: Uint8Array,
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  b: CellBox,
+  rim: { l: number; r: number; t: number; b: number; lines: (number | null)[] },
+  maxRun: number,
+  near: number,
+) {
+  const x0 = b.x0 - rim.l - 1;
+  const x1 = b.x1 + rim.r + 1;
+  const y0 = b.y0 - rim.t - 1;
+  const y1 = b.y1 + rim.b + 1;
+  // (x, y)에서 (dx, dy) 쪽으로 선이 이어지는 길이. 선과 수직으로 ±1 픽셀은 봐 주고, 2픽셀 끊김도 넘어간다
+  const run = (x: number, y: number, dx: number, dy: number) => {
+    let n = 0;
+    let gap = 0;
+    for (let k = 0; k <= maxRun + 3; k++) {
+      const xx = x + dx * k;
+      const yy = y + dy * k;
+      let on = false;
+      for (let o = -near; o <= near; o++) {
+        const px = xx + (dx ? 0 : o);
+        const py = yy + (dy ? 0 : o);
+        if (px < 0 || py < 0 || px >= width || py >= height) return n;
+        const i = py * width + px;
+        if (mask[i]) return n; // 벽에 닿거나 벽 가장자리를 따라가는 선
+        if (dark[i] && Math.abs(o) <= 1) on = true;
+      }
+      if (on) (n = k + 1), (gap = 0);
+      else if (++gap > 2) return n;
+    }
+    return n;
+  };
+  const [l, r, t, bt] = rim.lines;
+  const along = [
+    l !== null && [b.x0 - l, 0, 1] as const,
+    r !== null && [b.x1 + r, 0, 1] as const,
+    t !== null && [b.y0 - t, 1, 0] as const,
+    bt !== null && [b.y1 + bt, 1, 0] as const,
+  ];
+  for (const a of along) {
+    if (!a) continue;
+    const [at, dx] = a;
+    const longest = dx ? Math.max(run(x0, at, -1, 0), run(x1, at, 1, 0)) : Math.max(run(at, y0, 0, -1), run(at, y1, 0, 1));
+    if (longest > maxRun) return true;
+  }
+  return false;
 }
 
 /** 네 모서리 q×q 정사각형을 칸이 채운 비율 */
@@ -938,34 +1118,135 @@ function shapeMask(label: Int32Array, width: number, height: number, id: number,
  * 욕조 안쪽 칸의 네 변에서 바깥으로 나가며 안쪽 선을 지나 바깥 테두리 선(또는 벽)에 maxGap 안에 닿는지 본다.
  * 닿은 변 수와 변마다 바깥 테두리 바깥쪽 끝까지의 거리(닿지 않은 변은 닿은 변의 가운뎃값)를 돌려준다.
  */
-function rimSides(dark: Uint8Array, width: number, height: number, b: CellBox, maxGap: number) {
-  const reach = (x: number, y: number, dx: number, dy: number) => {
+function rimSides(dark: Uint8Array, mask: Uint8Array, width: number, height: number, b: CellBox, maxGap: number) {
+  type Reach = { out: number; line: number | null; wall: boolean };
+  const reach = (x: number, y: number, dx: number, dy: number): Reach | null => {
     let k = 0;
-    const at = () => {
+    const idx = () => {
       const xx = x + dx * k;
       const yy = y + dy * k;
-      return xx < 0 || yy < 0 || xx >= width || yy >= height ? -1 : dark[yy * width + xx];
+      return xx < 0 || yy < 0 || xx >= width || yy >= height ? -1 : yy * width + xx;
+    };
+    const at = () => {
+      const i = idx();
+      return i < 0 ? -1 : dark[i];
+    };
+    const wall = () => {
+      const i = idx();
+      return i >= 0 && mask[i] !== 0;
     };
     k = 1;
-    while (at() === 1 && k <= maxGap) k++; // 안쪽 선
+    // 안쪽 선이 틈 없이 벽에 붙어 있으면 그 벽이 테두리다 (테두리 선을 벽으로 잡은 도면)
+    const lined = at() === 1 && !wall();
+    while (at() === 1 && k <= maxGap) {
+      if (lined && wall()) return { out: k - 1, line: null, wall: true };
+      k++; // 안쪽 선
+    }
     while (at() === 0 && k <= maxGap) k++; // 테두리와의 틈
     if (at() !== 1 || k > maxGap) return null;
+    const from = k;
+    if (wall()) return { out: from - 1, line: null, wall: true }; // 틈 너머 벽: 벽 앞까지
     while (at() === 1 && k <= maxGap * 2) k++; // 테두리 선
-    return k - 1;
+    return { out: k - 1, line: Math.round((from + k - 1) / 2), wall: false };
   };
+  let walls = 0;
   const side = (dx: number, dy: number) => {
-    const got: number[] = [];
+    const got: Reach[] = [];
     for (const t of [0.3, 0.5, 0.7]) {
       const x = dx ? (dx > 0 ? b.x1 : b.x0) : Math.round(b.x0 + (b.x1 - b.x0) * t);
       const y = dy ? (dy > 0 ? b.y1 : b.y0) : Math.round(b.y0 + (b.y1 - b.y0) * t);
       const r = reach(x, y, dx, dy);
-      if (r !== null) got.push(r);
+      if (r) got.push(r);
     }
-    return got.length >= 2 ? median(got) : null;
+    if (got.length < 2) return null;
+    if (got.filter((r) => r.wall).length >= 2) walls++;
+    const lines = got.map((r) => r.line).filter((v): v is number => v !== null);
+    return { out: median(got.map((r) => r.out)), line: lines.length >= 2 ? median(lines) : null };
   };
   const s = [side(-1, 0), side(1, 0), side(0, -1), side(0, 1)];
-  const hit = s.filter((v): v is number => v !== null);
-  const fallback = hit.length ? median(hit) : 0;
-  const [l, r, t, bt] = s.map((v) => v ?? fallback);
-  return { sides: hit.length, l, r, t, b: bt };
+  const hit = s.filter((v) => v !== null);
+  const fallback = hit.length ? median(hit.map((v) => v.out)) : 0;
+  const [l, r, t, bt] = s.map((v) => v?.out ?? fallback);
+  return { sides: hit.length, walls, l, r, t, b: bt, lines: s.map((v) => v?.line ?? null) };
+}
+
+// ---------------------------------------------------------------------------
+// 욕조 테두리로 잘못 잡은 벽 지우기
+// ---------------------------------------------------------------------------
+
+/** 욕조 옆에서 이만큼(cm) 안에 붙은 벽 띠를 욕조 변의 벽으로 본다 */
+const RIM_WALL_GAP_CM = 8;
+/** 이보다 두꺼운(cm) 벽 띠는 진짜 벽이다 (욕조 테두리 선을 벽으로 잡으면 얇다) */
+const RIM_WALL_MAX_CM = 12;
+/** 벽 띠가 욕조 끝을 지나 이만큼(cm) 넘게 이어지면 진짜 벽이다 */
+const RIM_WALL_PAST_CM = 25;
+/** 지운 띠 너머로 이만큼(cm) 넘게 비어 있어야 씻는 곳 쪽이다 */
+const RIM_WALL_OPEN_CM = 40;
+/** 벽 띠로 볼 한 줄의 벽 비율 */
+const RIM_WALL_SHARE = 0.8;
+
+/**
+ * 테두리 선을 벽으로 잡은 욕조의 앞 벽을 지운다 (mask 를 바꾼다).
+ *
+ * 욕조는 긴 변 하나로 드나들어야 하므로 긴 두 변이 모두 벽에 막혀 있을 수 없다.
+ * 둘 다 막혀 있으면, 얇고 욕조 길이만큼만 뻗었으며 너머가 넓게 빈 쪽(씻는 곳)의 벽 띠가
+ * 욕조 테두리 선이다. 그 띠를 욕조 길이 구간에서만 지운다. 지운 벽 칸 수를 돌려준다.
+ */
+export function clearTubRims(mask: Uint8Array, width: number, height: number, tubs: Rect[], cmPx: number): number {
+  if (!(cmPx > 0)) return 0;
+  const px = (cm: number) => Math.max(1, Math.round(cm / cmPx));
+  let cleared = 0;
+  for (const t of tubs) {
+    const horizontal = t.w >= t.h;
+    // 긴 변 두 쪽: 줄(row 또는 column) 방향으로 바깥을 본다
+    const span = horizontal ? [t.x, t.x + t.w - 1] : [t.y, t.y + t.h - 1];
+    const edges = horizontal ? [t.y - 1, t.y + t.h] : [t.x - 1, t.x + t.w];
+    const limit = horizontal ? height : width;
+    const at = (line: number, k: number) => (horizontal ? line * width + k : k * width + line);
+    const share = (line: number) => {
+      if (line < 0 || line >= limit) return 0;
+      let n = 0;
+      for (let k = span[0]; k <= span[1]; k++) if (mask[at(line, k)] === WALL) n++;
+      return n / (span[1] - span[0] + 1);
+    };
+    const sides = [-1, 1].map((dir, s) => {
+      let line = edges[s];
+      const gapEnd = line + dir * px(RIM_WALL_GAP_CM);
+      while (line !== gapEnd && line >= 0 && line < limit && share(line) < RIM_WALL_SHARE) line += dir;
+      if (share(line) < RIM_WALL_SHARE) return null;
+      const from = line;
+      while (line >= 0 && line < limit && share(line) >= RIM_WALL_SHARE) line += dir;
+      const to = line - dir;
+      const thick = Math.abs(to - from) + 1;
+      // 띠 너머 빈 거리 (욕조 길이 1/4·1/2·3/4 자리의 가운뎃값)
+      const open = median(
+        [0.25, 0.5, 0.75].map((f) => {
+          const k = Math.round(span[0] + (span[1] - span[0]) * f);
+          let d = 0;
+          for (let l = line; l >= 0 && l < limit && d < px(RIM_WALL_OPEN_CM) + 1; l += dir, d++) if (mask[at(l, k)]) break;
+          return d;
+        }),
+      );
+      // 띠 가운데 줄을 따라 욕조 끝 너머로 이어지는 벽 길이
+      const mid = Math.round((from + to) / 2);
+      let lo = span[0];
+      while (lo > 0 && mask[at(mid, lo - 1)]) lo--;
+      let hi = span[1];
+      while (hi < (horizontal ? width : height) - 1 && mask[at(mid, hi + 1)]) hi++;
+      const past = Math.max(span[0] - lo, hi - span[1]);
+      return { from, to, thick, open, past };
+    });
+    if (!sides[0] || !sides[1]) continue; // 한쪽이 트여 있으면 그대로
+    const pick = sides
+      .filter((s) => s !== null && s.thick <= px(RIM_WALL_MAX_CM) && s.past <= px(RIM_WALL_PAST_CM) && s.open > px(RIM_WALL_OPEN_CM))
+      .sort((a, b) => b!.open - a!.open)[0];
+    if (!pick) continue;
+    const [a, b] = pick.from < pick.to ? [pick.from, pick.to] : [pick.to, pick.from];
+    for (let line = a; line <= b; line++)
+      for (let k = span[0]; k <= span[1]; k++) {
+        const i = at(line, k);
+        if (mask[i] === WALL) (mask[i] = 0), cleared++;
+      }
+  }
+  return cleared;
 }
