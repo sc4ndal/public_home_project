@@ -1,6 +1,9 @@
 /** 화면 좌표가 아닌 도면 이미지의 픽셀 좌표 */
 export type Point = { x: number; y: number };
 
+/** 도면 이미지 픽셀 네모 (x, y 는 왼쪽 위) */
+export type Rect = { x: number; y: number; w: number; h: number };
+
 export type Calibration = {
   a: Point;
   b: Point;
@@ -41,6 +44,8 @@ export type Furniture = {
   elevation?: number;
   /** "wall": 벽에 붙여 쓰는 물건 (끌어다 놓으면 가까운 벽에 붙는다) */
   mount?: "wall";
+  /** 도면의 욕조 표시를 보고 자동으로 놓았다. 옮기거나 고치면 없어지고, 남아 있으면 벽을 다시 찾을 때 새로 놓는다 */
+  auto?: true;
 };
 
 /**
@@ -81,6 +86,8 @@ export type Project = {
   windowSill: number;
   furniture: Furniture[];
   doors: Door[];
+  /** 도면에서 찾은 다다미 한 장 한 장. 3D 바닥에 다다미를 깐다 */
+  tatami: Rect[];
   thumbnail: string;
 };
 

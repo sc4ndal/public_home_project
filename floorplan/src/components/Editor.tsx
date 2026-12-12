@@ -3,7 +3,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { CatalogItem } from "../lib/catalog";
 import { detectInBackground } from "../lib/detect-client";
 import { flipHinge, flipSide, makeDoorShape } from "../lib/doors";
-import { createFurniture, findConflicts, findFreePlace, newId, snapToWall } from "../lib/furniture";
+import { createFurniture, findConflicts, findFreePlace, newId, placeAutoTubs, snapToWall, touched } from "../lib/furniture";
 import { downloadBlob, readPixels, safeFileName } from "../lib/image";
 import { cmPerPx } from "../lib/scale";
 import { deleteProject, getProject, saveProject, storageMode, toExportFile } from "../lib/storage";
@@ -132,8 +132,13 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
       setDetecting(true);
       try {
         pixels.current ??= readPixels(bitmap);
-        const { mask: data, doors, style, threshold } = await detectInBackground(pixels.current, p.width, p.height, params, cmPerPx(p.calibration));
-        update((cur) => ({ ...cur, detect: params, mask: { width: cur.width, height: cur.height, data }, doors }), withHistory ? undefined : false);
+        const cm = cmPerPx(p.calibration);
+        const { mask: data, doors, style, threshold, tatami, tubs } = await detectInBackground(pixels.current, p.width, p.height, params, cm);
+        update((cur) => {
+          const mask = { width: cur.width, height: cur.height, data };
+          // 자동으로 놓고 손대지 않은 욕조는 새로 찾은 자리로 바꾼다
+          return { ...cur, detect: params, mask, doors, tatami, furniture: placeAutoTubs(cur.furniture, tubs, mask, cm) };
+        }, withHistory ? undefined : false);
         setUsedStyle(style);
         setUsedThreshold(threshold);
         setSelectedDoorId(null);
@@ -213,7 +218,7 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
   };
 
   const patchFurniture = (fid: string, patch: Partial<Furniture>, historyKey?: string | false) =>
-    update((p) => ({ ...p, furniture: p.furniture.map((f) => (f.id === fid ? { ...f, ...patch } : f)) }), historyKey);
+    update((p) => ({ ...p, furniture: p.furniture.map((f) => (f.id === fid ? touched({ ...f, ...patch }) : f)) }), historyKey);
 
   const onMove = (fid: string, x: number, y: number, done: boolean) => {
     if (!dragging.current) {
@@ -263,7 +268,7 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
   const duplicateSelected = () => {
     const src = project?.furniture.find((f) => f.id === selectedId);
     if (!src || !cmPx) return;
-    const copy = { ...src, id: newId(), x: src.x + 30 / cmPx, y: src.y + 30 / cmPx };
+    const copy = { ...touched(src), id: newId(), x: src.x + 30 / cmPx, y: src.y + 30 / cmPx };
     update((p) => ({ ...p, furniture: [...p.furniture, copy] }));
     setSelectedId(copy.id);
   };
@@ -485,6 +490,7 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
               hasWindows={windowCells > 0}
               furniture={project.furniture}
               doors={project.doors}
+              tatami={project.tatami}
               name={project.name}
               onWallHeight={(cm) => update((p) => ({ ...p, wallHeight: cm }), "wall-height")}
               onWindowSill={(cm) => update((p) => ({ ...p, windowSill: cm }), "window-sill")}
@@ -602,6 +608,9 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
                   onRedetect={() => void runDetect(project.detect)}
                   onNext={() => goto("furnish")}
                   doorCount={project.doors.length}
+                  tatamiCount={project.tatami.length}
+                  tubCount={project.furniture.filter((f) => f.auto).length}
+                  onClearTatami={() => update((p) => ({ ...p, tatami: [] }))}
                   selectedDoor={project.doors.find((d) => d.id === selectedDoorId) ?? null}
                   onDoorFlipSide={() => patchDoor(flipSide)}
                   onDoorFlipHinge={() => patchDoor(flipHinge)}

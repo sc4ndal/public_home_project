@@ -10,10 +10,11 @@ import { packMask, unpackMask } from "./walls";
 const DB_NAME = "floorplan";
 const STORE = "projects";
 
-/** 저장 형식. windowSill·mask.windows 는 창문 기능 전에, doors 는 문 기능 전에 저장한 작업에는 없다 */
-type StoredProject = Omit<Project, "mask" | "windowSill" | "doors"> & {
+/** 저장 형식. windowSill·mask.windows 는 창문 기능 전에, doors 는 문 기능 전에, tatami 는 다다미 기능 전에 저장한 작업에는 없다 */
+type StoredProject = Omit<Project, "mask" | "windowSill" | "doors" | "tatami"> & {
   windowSill?: number;
   doors?: Project["doors"];
+  tatami?: Project["tatami"];
   mask: { width: number; height: number; bits: Uint8Array; windows?: Uint8Array | null };
 };
 
@@ -60,6 +61,7 @@ function fromStored(s: StoredProject): Project {
     ...s,
     windowSill: s.windowSill ?? DEFAULT_WINDOW_SILL,
     doors: s.doors ?? [],
+    tatami: s.tatami ?? [],
     mask: { width, height, data: unpackMask(bits, windows, width * height) },
   };
 }
@@ -122,6 +124,8 @@ export async function deleteProject(id: string) {
 export const EXPORT_VERSION = 1;
 export const MAX_IMPORT_BYTES = 40 * 1024 * 1024;
 const MAX_SIDE = 4096;
+/** 다다미 장 수 상한 (큰 집도 몇십 장이다) */
+const MAX_TATAMI = 500;
 
 // CSP 가 eval 을 막으므로 zod 의 new Function 최적화(와 그 탐지 시도)를 끈다
 z.config({ jitless: true });
@@ -162,6 +166,7 @@ const exportSchema = z.object({
         color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
         elevation: z.number().finite().min(0).max(SIZE_LIMITS.max).optional(),
         mount: z.literal("wall").optional(),
+        auto: z.literal(true).optional(),
       }),
     )
     .max(500),
@@ -176,6 +181,11 @@ const exportSchema = z.object({
       }),
     )
     .max(300)
+    .optional(),
+  /** 다다미 한 장 한 장 (없으면 다다미 없음) */
+  tatami: z
+    .array(z.object({ x: z.number().finite(), y: z.number().finite(), w: z.number().finite().positive(), h: z.number().finite().positive() }))
+    .max(MAX_TATAMI)
     .optional(),
 });
 
@@ -215,7 +225,7 @@ export async function toExportFile(p: Project): Promise<ExportFile> {
     ...packedForExport(p.mask.data),
     wallHeight: p.wallHeight,
     windowSill: p.windowSill,
-    furniture: p.furniture.map(({ type, name, x, y, rotation, w, d, h, color, elevation, mount }) => ({
+    furniture: p.furniture.map(({ type, name, x, y, rotation, w, d, h, color, elevation, mount, auto }) => ({
       type,
       name,
       x,
@@ -227,8 +237,10 @@ export async function toExportFile(p: Project): Promise<ExportFile> {
       color,
       ...(elevation ? { elevation } : {}),
       ...(mount ? { mount } : {}),
+      ...(auto ? { auto } : {}),
     })),
     doors: p.doors.map(({ hinge, end, side, thickness }) => ({ hinge, end, side, thickness })),
+    tatami: p.tatami.map(({ x, y, w, h }) => ({ x, y, w, h })),
   };
 }
 
@@ -274,5 +286,7 @@ export function parseExportFile(text: string): Omit<Project, "id" | "createdAt" 
       .filter((d) => [d.hinge, d.end].every((p) => p.x >= 0 && p.y >= 0 && p.x <= f.width && p.y <= f.height))
       .filter((d) => Math.hypot(d.end.x - d.hinge.x, d.end.y - d.hinge.y) >= 1)
       .map((d) => ({ ...d, id: crypto.randomUUID() })),
+    // 도면 밖으로 나가는 다다미는 버린다
+    tatami: (f.tatami ?? []).filter((t) => t.x >= 0 && t.y >= 0 && t.x + t.w <= f.width && t.y + t.h <= f.height),
   };
 }
