@@ -681,7 +681,8 @@ export class Viewer {
     this.applyFov();
     if (mode === "walk") {
       this.controls.enabled = false;
-      const start = pickWalkStart(this.input.mask, this.input.furniture, this.input.cmPx);
+      // 현관문을 찾으면 그 안쪽에서 시작한다
+      const start = pickWalkStart(this.input.mask, this.input.furniture, this.input.cmPx, this.input.doors);
       const p = this.toWorld(start.x, start.y);
       this.camera.position.set(p.x, EYE, p.z);
       // 카메라 정면 (-sin yaw, -cos yaw) 이 도면 방향 (dirX, dirY) 가 되도록

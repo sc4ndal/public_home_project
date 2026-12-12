@@ -119,6 +119,7 @@ export function WallsPanel({
   onDetect,
   detecting,
   usedStyle,
+  usedThreshold,
   manualEdits,
   onRedetect,
   onNext,
@@ -145,12 +146,16 @@ export function WallsPanel({
   onDetect: (d: DetectParams) => void;
   detecting: boolean;
   usedStyle: Exclude<WallStyle, "auto"> | null;
+  /** 자동이 실제로 쓴 어두운 정도 (연한 회색 벽 도면이면 슬라이더 값보다 높다) */
+  usedThreshold: number | null;
   manualEdits: boolean;
   onRedetect: () => void;
   onNext: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const style = detect.style ?? "auto";
+  /** 자동이 슬라이더와 다른 어두운 정도를 골랐으면 그 값 */
+  const autoThreshold = style === "auto" && usedThreshold !== null && usedThreshold !== detect.threshold ? usedThreshold : null;
   return (
     <div>
       <PanelTitle step={2} title="벽 확인하고 고치기">
@@ -238,7 +243,7 @@ export function WallsPanel({
               <p className="mt-1.5 text-[13px] text-ink-3">
                 벽을 진하게 칠한 도면은 칠한 벽, 벽을 얇은 선 두 줄로 그린 도면(일본·CAD 도면)은 두 줄 선이에요. 작은 광고
                 사진처럼 벽이 글자만큼 가는 선이면 가는 선을 고르세요.
-                {style === "auto" && usedStyle && ` 지금은 ${STYLE_NAMES[usedStyle]}으로 찾았어요.`}
+                {style === "auto" && usedStyle && ` 지금은 ${STYLE_NAMES[usedStyle]}${autoThreshold ? `(어두운 정도 ${autoThreshold})` : ""}으로 찾았어요.`}
               </p>
             </div>
             <Slider
@@ -247,7 +252,11 @@ export function WallsPanel({
               min={30}
               max={230}
               onChange={(v) => onDetect({ ...detect, threshold: v })}
-              hint="벽이 덜 잡히면 올리고, 글자까지 잡히면 내려요."
+              hint={
+                autoThreshold
+                  ? `자동은 벽을 연한 회색으로 칠한 도면이라 ${autoThreshold}로 올려 찾았어요. 이 값 그대로 쓰려면 벽 모양을 칠한 벽으로 고르세요.`
+                  : "벽이 덜 잡히면 올리고, 글자까지 잡히면 내려요."
+              }
             />
             <Slider
               label="최소 벽 두께"

@@ -123,6 +123,8 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
   // -------------------------------------------------------------------------
   /** 마지막 자동 찾기에서 실제로 쓴 벽 찾기 방식 */
   const [usedStyle, setUsedStyle] = useState<Exclude<WallStyle, "auto"> | null>(null);
+  /** 마지막 자동 찾기에서 실제로 쓴 어두운 정도 */
+  const [usedThreshold, setUsedThreshold] = useState<number | null>(null);
   const runDetect = useCallback(
     async (params: DetectParams, withHistory = true) => {
       const p = latest.current.project;
@@ -130,9 +132,10 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
       setDetecting(true);
       try {
         pixels.current ??= readPixels(bitmap);
-        const { mask: data, doors, style } = await detectInBackground(pixels.current, p.width, p.height, params, cmPerPx(p.calibration));
+        const { mask: data, doors, style, threshold } = await detectInBackground(pixels.current, p.width, p.height, params, cmPerPx(p.calibration));
         update((cur) => ({ ...cur, detect: params, mask: { width: cur.width, height: cur.height, data }, doors }), withHistory ? undefined : false);
         setUsedStyle(style);
+        setUsedThreshold(threshold);
         setSelectedDoorId(null);
         bumpMask();
         setManualEdits(false);
@@ -594,6 +597,7 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
                   onDetect={onDetectParams}
                   detecting={detecting}
                   usedStyle={usedStyle}
+                  usedThreshold={usedThreshold}
                   manualEdits={manualEdits}
                   onRedetect={() => void runDetect(project.detect)}
                   onNext={() => goto("furnish")}
