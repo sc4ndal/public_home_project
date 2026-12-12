@@ -2,7 +2,7 @@ import { FileUp, ImagePlus, Sparkles, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CATALOG } from "../lib/catalog";
 import { detectInBackground } from "../lib/detect-client";
-import { createFurniture, newId } from "../lib/furniture";
+import { createFurniture, newId, placeAutoTubs } from "../lib/furniture";
 import { ACCEPT_TYPES, MAX_UPLOAD_BYTES, prepareImage, readPixels, samplePlanImage, thumbnail, type PreparedImage } from "../lib/image";
 import { SAMPLE_AREA, SAMPLE_CALIBRATION, SAMPLE_FURNITURE } from "../lib/sample-plan";
 import { cmPerPx } from "../lib/scale";
@@ -24,9 +24,11 @@ async function createProject(
   name: string,
   opts: { calibration?: Calibration; furniture?: Furniture[] } = {},
 ): Promise<Project> {
-  const detected = opts.calibration
-    ? await detectInBackground(readPixels(prep.bitmap), prep.width, prep.height, DEFAULT_DETECT, cmPerPx(opts.calibration))
-    : { mask: new Uint8Array(prep.width * prep.height), doors: [] };
+  const cmPx = opts.calibration ? cmPerPx(opts.calibration) : null;
+  const detected = cmPx
+    ? await detectInBackground(readPixels(prep.bitmap), prep.width, prep.height, DEFAULT_DETECT, cmPx)
+    : { mask: new Uint8Array(prep.width * prep.height), doors: [], tatami: [], tubs: [] };
+  const mask = { width: prep.width, height: prep.height, data: detected.mask };
   const now = Date.now();
   const project: Project = {
     id: newId(),
@@ -38,11 +40,13 @@ async function createProject(
     height: prep.height,
     calibration: opts.calibration ?? null,
     detect: DEFAULT_DETECT,
-    mask: { width: prep.width, height: prep.height, data: detected.mask },
+    mask,
     doors: detected.doors,
+    tatami: detected.tatami,
     wallHeight: DEFAULT_WALL_HEIGHT,
     windowSill: DEFAULT_WINDOW_SILL,
-    furniture: opts.furniture ?? [],
+    // 가구를 정해 주지 않았으면 도면의 욕조 표시 자리에 욕조를 놓는다
+    furniture: opts.furniture ?? placeAutoTubs([], detected.tubs, mask, cmPx),
     thumbnail: thumbnail(prep.bitmap),
   };
   await saveProject(project);

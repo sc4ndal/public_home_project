@@ -2,7 +2,7 @@ import { cutArcDoors, doorFrame, markDoors, type DoorShape } from "./doors";
 import { openEntranceStep } from "./entrance";
 import { detectLineWalls, networkCoverage } from "./linewalls";
 import { detectOutlineWalls, guessCmPx, lineMask } from "./outline";
-import type { DetectParams, Point, WallMask, WallStyle } from "./types";
+import type { DetectParams, Point, Rect, WallMask, WallStyle } from "./types";
 
 /**
  * 평면도 이미지에서 벽을 찾는다.
@@ -407,7 +407,7 @@ export function removeSmallComponents(src: Uint8Array, width: number, _height: n
   return out;
 }
 
-export type Rect = { x: number; y: number; w: number; h: number };
+export type { Rect };
 
 /** 벽 칸을 겹치지 않는 직사각형 묶음으로 바꾼다. 3D 벽 상자를 만들 때 쓴다. */
 export function mergeRects(mask: WallMask, only?: Cell): Rect[] {

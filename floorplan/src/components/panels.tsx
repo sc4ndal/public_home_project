@@ -128,7 +128,14 @@ export function WallsPanel({
   onDoorFlipSide,
   onDoorFlipHinge,
   onDoorDelete,
+  tatamiCount,
+  tubCount,
+  onClearTatami,
 }: {
+  /** 찾은 다다미 장 수, 자동으로 놓은 욕조 수 */
+  tatamiCount: number;
+  tubCount: number;
+  onClearTatami: () => void;
   doorCount: number;
   selectedDoor: Door | null;
   onDoorFlipSide: () => void;
@@ -215,6 +222,21 @@ export function WallsPanel({
         <span className="text-[14px] font-medium">벽·창문 표시</span>
         <input type="checkbox" checked={showWalls} onChange={(e) => onShowWalls(e.target.checked)} className="size-5 accent-[var(--color-accent)]" />
       </label>
+
+      {(tatamiCount > 0 || tubCount > 0) && (
+        <div role="status" className="mt-2 flex items-center justify-between gap-2 rounded-xl bg-accent-soft px-3 py-2 text-[13px] leading-snug text-accent-ink">
+          <span>
+            {/* 마지막 낱말이 '개'(받침 없음)면 '를', '장'이면 '을' */}
+            도면에서 {[tatamiCount > 0 && `다다미 ${tatamiCount}장`, tubCount > 0 && `욕조 ${tubCount}개`].filter(Boolean).join(", ")}
+            {tubCount > 0 ? "를" : "을"} 찾아 3D에 놓았어요.
+          </span>
+          {tatamiCount > 0 && (
+            <Button size="sm" onClick={onClearTatami} className="shrink-0">
+              다다미 빼기
+            </Button>
+          )}
+        </div>
+      )}
 
       <div className="mt-2 rounded-xl border border-line">
         <button

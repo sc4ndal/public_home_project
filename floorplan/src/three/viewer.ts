@@ -18,6 +18,8 @@ export type ViewerInput = {
   windowSill: number;
   furniture: Furniture[];
   doors: Door[];
+  /** 다다미 한 장 한 장 (도면 픽셀). 바닥 그림 위에 다다미를 그린다 */
+  tatami?: Rect[];
 };
 
 export type ViewMode = "orbit" | "walk";
@@ -227,7 +229,9 @@ export class Viewer {
     const canvas = document.createElement("canvas");
     canvas.width = input.width;
     canvas.height = input.height;
-    canvas.getContext("2d")!.drawImage(input.image, 0, 0, input.width, input.height);
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(input.image, 0, 0, input.width, input.height);
+    paintTatami(ctx, input.tatami ?? [], input.cmPx);
     this.floorTexture = new THREE.CanvasTexture(canvas);
     this.floorTexture.colorSpace = THREE.SRGBColorSpace;
     this.floorTexture.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
@@ -1234,4 +1238,58 @@ function boxGeometry(boxes: Box[], h: number) {
     return g;
   };
   return { side: make(side, sideN), top: make(top, topN) };
+}
+
+/** 다다미 색: 골풀 돗자리, 가장자리 천(헤리), 이음매 */
+const TATAMI_FACE = ["#d3c98f", "#cbc287"];
+const TATAMI_WEAVE = "rgba(110, 98, 52, 0.22)";
+const TATAMI_HERI = "#2f362c";
+const TATAMI_SEAM = "rgba(60, 52, 30, 0.55)";
+/** 헤리 폭, 돗자리 줄 간격 cm */
+const HERI_CM = 3;
+const WEAVE_CM = 2;
+
+/**
+ * 바닥 그림의 다다미 자리에 다다미를 그린다.
+ * 골풀 줄은 짧은 변과 나란히, 헤리(검은 천)는 긴 두 변을 따라 그린다. 이웃한 장은 결 방향이 달라 밝기가 조금 다르다.
+ */
+function paintTatami(ctx: CanvasRenderingContext2D, mats: Rect[], cmPx: number) {
+  if (!mats.length || !(cmPx > 0)) return;
+  const heri = Math.max(1, HERI_CM / cmPx);
+  const step = Math.max(2, WEAVE_CM / cmPx);
+  mats.forEach((m, k) => {
+    const long = Math.max(m.w, m.h);
+    const short = Math.min(m.w, m.h);
+    // 반 장(정사각형)도 한쪽 두 변에 헤리를 둔다
+    const horizontal = m.w >= m.h;
+    ctx.save();
+    ctx.fillStyle = TATAMI_FACE[k % 2];
+    ctx.fillRect(m.x, m.y, m.w, m.h);
+    ctx.strokeStyle = TATAMI_WEAVE;
+    ctx.lineWidth = Math.max(0.6, step * 0.25);
+    ctx.beginPath();
+    for (let t = step; t < long; t += step) {
+      if (horizontal) {
+        ctx.moveTo(m.x + t, m.y);
+        ctx.lineTo(m.x + t, m.y + m.h);
+      } else {
+        ctx.moveTo(m.x, m.y + t);
+        ctx.lineTo(m.x + m.w, m.y + t);
+      }
+    }
+    ctx.stroke();
+    ctx.fillStyle = TATAMI_HERI;
+    const band = Math.min(heri, short / 6);
+    if (horizontal) {
+      ctx.fillRect(m.x, m.y, m.w, band);
+      ctx.fillRect(m.x, m.y + m.h - band, m.w, band);
+    } else {
+      ctx.fillRect(m.x, m.y, band, m.h);
+      ctx.fillRect(m.x + m.w - band, m.y, band, m.h);
+    }
+    ctx.strokeStyle = TATAMI_SEAM;
+    ctx.lineWidth = Math.max(0.8, 0.4 / cmPx);
+    ctx.strokeRect(m.x, m.y, m.w, m.h);
+    ctx.restore();
+  });
 }

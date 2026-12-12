@@ -1,11 +1,10 @@
 import type { DetectRequest, DetectResponse } from "../workers/detect.worker";
-import type { DoorShape } from "./doors";
-import type { DetectParams, Door, WallStyle } from "./types";
-import { detectPlan } from "./walls";
+import { analyzePlan, type PlanAnalysis } from "./analyze";
+import type { DetectParams, Door } from "./types";
 
 let worker: Worker | null = null;
 let seq = 0;
-type Raw = { mask: Uint8Array; doors: DoorShape[]; style: Exclude<WallStyle, "auto">; threshold: number };
+type Raw = PlanAnalysis;
 const pending = new Map<number, (r: Raw) => void>();
 
 function getWorker() {
@@ -13,8 +12,9 @@ function getWorker() {
   try {
     worker = new Worker(new URL("../workers/detect.worker.ts", import.meta.url), { type: "module" });
     worker.onmessage = (e: MessageEvent<DetectResponse>) => {
-      pending.get(e.data.id)?.(e.data);
-      pending.delete(e.data.id);
+      const { id, ...result } = e.data;
+      pending.get(id)?.(result);
+      pending.delete(id);
     };
   } catch {
     worker = null;
@@ -22,20 +22,19 @@ function getWorker() {
   return worker;
 }
 
-/**
- * style: 실제로 쓴 벽 찾기 방식 (자동일 때 어느 쪽을 골랐는지).
- * threshold: 실제로 쓴 어두운 정도 (자동일 때 연한 회색 벽에 맞춰 올렸을 수 있다)
- */
-export type DetectResult = { mask: Uint8Array; doors: Door[]; style: Exclude<WallStyle, "auto">; threshold: number };
+/** 찾은 결과. 문에는 id 를 붙인다 */
+export type DetectResult = Omit<PlanAnalysis, "doors"> & { doors: Door[] };
 
 const withIds = (r: Raw): DetectResult => ({
   mask: r.mask,
   doors: r.doors.map((d) => ({ ...d, id: crypto.randomUUID() })),
   style: r.style,
   threshold: r.threshold,
+  tatami: r.tatami,
+  tubs: r.tubs,
 });
 
-/** 별도 스레드에서 벽(과 창문·문)을 찾는다. 워커를 쓸 수 없으면 이 스레드에서 계산한다. */
+/** 별도 스레드에서 벽(과 창문·문, 다다미·욕조)을 찾는다. 워커를 쓸 수 없으면 이 스레드에서 계산한다. */
 export function detectInBackground(
   pixels: Uint8ClampedArray,
   width: number,
@@ -44,7 +43,7 @@ export function detectInBackground(
   cmPx: number | null,
 ): Promise<DetectResult> {
   const w = getWorker();
-  if (!w) return Promise.resolve(withIds(detectPlan(pixels, width, height, params, cmPx)));
+  if (!w) return Promise.resolve(withIds(analyzePlan(pixels, width, height, params, cmPx)));
   const id = ++seq;
   return new Promise((resolve) => {
     pending.set(id, (r) => resolve(withIds(r)));
