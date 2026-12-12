@@ -6,8 +6,10 @@ name: Pages
 #   /lotto/    ← lotto/site/       (로또 6/45 번호 연구소, 매주 새 회차 자동 반영)
 #   /hanroll/  ← retro-camera/site/ (한롤 소개와 설치 안내)
 #   /floorplan/ ← floorplan/dist/  (평면도 꾸미기, Vite 로 빌드)
-# PR 에서는 빌드만 해 본다 (배포는 기본 브랜치에서만). floorplan PR 이 자동 병합되면 floorplan.yml 이
-# 이 워크플로를 실행해 배포한다 (skip_lotto_fetch=true: 로또 새 회차 받기는 건너뜀).
+# PR 에서는 빌드만 해 본다 (배포는 기본 브랜치에서만). 기본 브랜치로 가는 PR 은 빌드와 함께 도는 다른 검사
+# (floorplan.yml 등)까지 모두 통과하면 자동으로 스쿼시 병합하고, 이 워크플로를 기본 브랜치에서 다시 실행해 배포한다
+# (skip_lotto_fetch=true: 로또 새 회차 받기는 건너뜀). 워크플로가 만든 병합은 push 이벤트를 일으키지 않기 때문이다.
+# 각 페이지의 index.html 에는 보안 정책(CSP) meta 와 끼워 넣기 방지 스크립트(frame-guard.js)가 들어 있어야 한다.
 on:
   schedule:
     # 추첨은 토요일 20:35 KST. 결과가 확실히 올라온 뒤인 일요일 03:37 KST(= 토요일 18:37 UTC)에 주 1회 받는다.
@@ -117,6 +119,11 @@ jobs:
           # 한 사이트라도 빠지면 배포하지 않는다 (나중 배포가 사이트 전체를 덮어쓰므로)
           for f in index.html lotto/index.html hanroll/index.html floorplan/index.html; do
             test -s "_site/$f" || { echo "::error::_site/$f 가 없습니다"; exit 1; }
+            # 보안 정책이 빠진 페이지는 배포하지 않는다 (floorplan 은 빌드할 때 vite.config.ts 가 넣는다)
+            grep -q 'http-equiv="Content-Security-Policy"' "_site/$f" || { echo "::error::_site/$f 에 보안 정책(CSP)이 없습니다"; exit 1; }
+          done
+          for f in frame-guard.js lotto/js/frame-guard.js hanroll/frame-guard.js; do
+            cmp -s pages/frame-guard.js "_site/$f" || { echo "::error::_site/$f 가 pages/frame-guard.js 와 다릅니다"; exit 1; }
           done
 
       - uses: actions/configure-pages@v5
@@ -139,3 +146,43 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # 이름을 automerge 로 둔다: 병합 스크립트가 이 이름의 작업은 검사 대상에서 뺀다
+  automerge:
+    needs: [build]
+    if: >-
+      github.event_name == 'pull_request'
+      && github.event.pull_request.base.ref == github.event.repository.default_branch
+      && !github.event.pull_request.draft
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write # 검사 결과 읽기, 병합 뒤 이 워크플로 실행
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: 모든 검사가 통과했으면 기본 브랜치로 스쿼시 병합
+        id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        # floorplan.yml 에도 automerge 작업이 있어, 두 워크플로 중 나중에 끝나는 쪽이 병합한다
+        run: .github/scripts/automerge.sh
+
+      - name: 병합했으면 GitHub Pages 배포 실행
+        if: steps.merge.outputs.merged == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          gh api -X POST "repos/$REPO/actions/workflows/pages.yml/dispatches" \
+            -f ref="$BASE" -F 'inputs[skip_lotto_fetch]=true'
+          echo "::notice::pages.yml 배포를 시작했습니다 ($BASE)"

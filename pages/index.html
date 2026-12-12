@@ -2,6 +2,9 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8">
+  <!-- 보안 정책(CSP). GitHub Pages 는 응답 헤더를 바꿀 수 없어 meta 로 넣는다. 끼워 넣기(클릭재킹)는 frame-guard.js 가 막는다 -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <script src="frame-guard.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>public_home_project</title>
   <meta name="description" content="sc4ndal/public_home_project 저장소에서 공개하는 작업 모음: 로또 6/45 번호 연구소, 한롤 필름 카메라 앱, 평면도 꾸미기">
