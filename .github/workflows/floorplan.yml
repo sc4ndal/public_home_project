@@ -94,25 +94,22 @@ jobs:
           sparse-checkout: .github/scripts
 
       - name: 모든 검사가 통과했으면 기본 브랜치로 스쿼시 병합
+        id: merge
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          WAIT_SECONDS: '600' # pages.yml 빌드에는 automerge 작업이 없어 여기서 끝나길 기다린다
+        # pages.yml 에도 automerge 작업이 있어, 두 워크플로 중 나중에 끝나는 쪽이 병합한다
         run: .github/scripts/automerge.sh
 
-      - name: 병합됐으면 GitHub Pages 배포 실행
+      - name: 병합했으면 GitHub Pages 배포 실행
+        if: steps.merge.outputs.merged == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
           BASE: ${{ github.event.repository.default_branch }}
         run: |
-          if [ "$(gh api "repos/$REPO/pulls/$PR" --jq .merged)" != true ]; then
-            echo "병합되지 않아 배포하지 않습니다."
-            exit 0
-          fi
           gh api -X POST "repos/$REPO/actions/workflows/pages.yml/dispatches" \
             -f ref="$BASE" -F 'inputs[skip_lotto_fetch]=true'
           echo "::notice::pages.yml 배포를 시작했습니다 ($BASE)"

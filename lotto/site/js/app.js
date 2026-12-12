@@ -547,4 +547,5 @@ async function main() {
   watchReport();
 }
 
-main();
+// 다른 사이트 안(iframe)에서는 frame-guard.js 가 화면을 가리므로 그리지 않는다
+if (!document.documentElement.hasAttribute('data-framed')) main();

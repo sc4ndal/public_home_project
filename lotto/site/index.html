@@ -2,6 +2,9 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8">
+  <!-- 보안 정책(CSP). GitHub Pages 는 응답 헤더를 바꿀 수 없어 meta 로 넣는다. 끼워 넣기(클릭재킹)는 js/frame-guard.js 가 막는다 -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'self'; object-src 'none'">
+  <script src="js/frame-guard.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>로또 6/45 번호 연구소</title>
   <meta name="description" content="동행복권 로또 6/45 역대 당첨번호 통계로 다음 회차 번호 6개와 보너스 번호를 골라 보는 사이트">
