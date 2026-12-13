@@ -1,11 +1,12 @@
 import { useCallback, useRef, useState } from "react";
-import type { Calibration, DetectParams, Door, Furniture, Project, Rect } from "../lib/types";
+import type { AreaMark, Calibration, DetectParams, Door, Furniture, Project, Rect } from "../lib/types";
 import { packMask, unpackMask } from "../lib/walls";
 
 type Snapshot = {
   furniture: Furniture[];
   doors: Door[];
   tatami: Rect[];
+  areaMarks: AreaMark[];
   calibration: Calibration | null;
   detect: DetectParams;
   wallHeight: number;
@@ -35,6 +36,7 @@ export function useHistory() {
       furniture: p.furniture,
       doors: p.doors,
       tatami: p.tatami,
+      areaMarks: p.areaMarks,
       calibration: p.calibration,
       detect: p.detect,
       wallHeight: p.wallHeight,
@@ -65,6 +67,7 @@ export function useHistory() {
     furniture: s.furniture,
     doors: s.doors,
     tatami: s.tatami,
+    areaMarks: s.areaMarks,
     calibration: s.calibration,
     detect: s.detect,
     wallHeight: s.wallHeight,

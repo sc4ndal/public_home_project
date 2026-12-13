@@ -1,11 +1,11 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { distToSegment, doorFrame } from "../lib/doors";
-import type { Door, Furniture, WallMask } from "../lib/types";
+import type { AreaMark, Door, Furniture, WallMask } from "../lib/types";
 import { findInnerDoor, pickWalkStart } from "../lib/walk";
 import { integral, mergeRects, WALL, WINDOW, type Rect } from "../lib/walls";
 import { DOOR_TOP, WINDOW_TOP } from "../lib/types";
-import { paintWalkFloor } from "./floor";
+import { findAreas, findRails, paintWalkFloor } from "./floor";
 import { buildFurniture, disposeGroup, disposeMaterials } from "./models";
 
 export type ViewerInput = {
@@ -21,6 +21,8 @@ export type ViewerInput = {
   doors: Door[];
   /** 다다미 한 장 한 장 (도면 픽셀). 바닥 그림 위에 다다미를 그린다 */
   tatami?: Rect[];
+  /** 손으로 정한 집 안·집 밖 */
+  areaMarks?: AreaMark[];
 };
 
 export type ViewMode = "orbit" | "walk";
@@ -110,8 +112,13 @@ const WALK_LAMP_DECAY = 1.3;
 /** 걸어볼 때 아래(바닥·벽에서 되비친 빛) 색. 천장이 회색으로 가라앉지 않게 밝게 둔다 */
 const WALK_GROUND = "#eee8de";
 const ORBIT_GROUND = "#d6cfc2";
+const ORBIT_BACKGROUND = "#e8e6e1";
+/** 걸어볼 때 천장 없는 집 밖(발코니)과 창 너머로 보이는 하늘 */
+const WALK_SKY = "#d3e4f0";
 const WALL_TOP = "#3b3b3e";
 const SILL_TOP = "#e4e0d8";
+/** 발코니 난간(집 밖에만 닿은 벽) 높이 (m) */
+const PARAPET_H = 1.1;
 const GLASS_COLOR = "#bfe0ee";
 const FRAME_COLOR = "#fbfaf7";
 const GLASS_HALF = 0.008; // 유리 두께의 반 (m)
@@ -154,6 +161,12 @@ export class Viewer {
   private glass = new THREE.Group();
   private railLow = new THREE.Group();
   private railHigh = new THREE.Group();
+  /** 발코니 난간: 집 밖에만 닿은 벽을 난간 높이로 세운다 */
+  private parapet = new THREE.Group();
+  /** 천장을 덮지 않을 칸 (집 밖과 난간 위). 집 밖을 가리지 못했으면 null */
+  private sky: Uint8Array | null = null;
+  /** 난간 칸 */
+  private rails: Uint8Array | null = null;
   private ownMaterials = new Set<THREE.Material>();
   private windowSill: number;
   private furniture = new THREE.Group();
@@ -237,7 +250,7 @@ export class Viewer {
     this.renderer.domElement.setAttribute("aria-label", "3D 평면도");
     container.appendChild(this.renderer.domElement);
 
-    this.scene.background = new THREE.Color("#e8e6e1");
+    this.scene.background = new THREE.Color(ORBIT_BACKGROUND);
     const span = Math.max(this.planW, this.planD);
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.05, span * 10 + 50);
 
@@ -268,9 +281,15 @@ export class Viewer {
     floor.receiveShadow = true;
     this.scene.add(floor);
 
+    // 집 밖(시멘트 바닥, 천장 없음)과 발코니 난간
+    const { outside } = findAreas(input.mask, input.cmPx, input.doors, input.areaMarks ?? []);
+    if (outside) {
+      this.rails = findRails(input.mask, outside, input.cmPx);
+      this.sky = outside.map((v, i) => v | this.rails![i]);
+    }
     this.buildWalls();
     this.buildDoors();
-    this.scene.add(this.walls, this.baseboard, this.sill, this.lintel, this.glass, this.railLow, this.railHigh, this.doorGroup);
+    this.scene.add(this.walls, this.parapet, this.baseboard, this.sill, this.lintel, this.glass, this.railLow, this.railHigh, this.doorGroup);
     this.updateFurniture(input.furniture);
     this.scene.add(this.furniture);
 
@@ -317,7 +336,10 @@ export class Viewer {
    * 창문 자리는 아래 벽(창턱), 위 벽(인방), 유리와 창틀로 나눠 만들고 높이는 applyHeights 에서 정한다.
    */
   private buildWalls() {
-    const { mask } = this.input;
+    // 난간 칸은 벽·창문에서 빼고 따로 낮게 세운다
+    const rails = this.rails;
+    const full = this.input.mask;
+    const mask = rails ? { ...full, data: full.data.map((v, i) => (rails[i] ? 0 : v)) } : full;
     const toBox = (r: Rect): Box => ({
       x0: (r.x - this.center.x) * this.mPerPx,
       x1: (r.x + r.w - this.center.x) * this.mPerPx,
@@ -341,12 +363,18 @@ export class Viewer {
     // 높이 1 로 만들고 그룹 크기로 늘인다
     const wallBoxes = mergeRects(mask, WALL).map(toBox);
     const walls = boxGeometry(wallBoxes, 1);
-    if (wallBoxes.length) {
+    const railBoxes = rails ? mergeRects({ ...full, data: rails }, WALL).map(toBox) : [];
+    if (railBoxes.length) {
+      const g = boxGeometry(railBoxes, 1);
+      this.parapet.add(mesh(g.side, side), mesh(g.top, material(SILL_TOP)));
+    }
+    const all = [...wallBoxes, ...railBoxes];
+    if (all.length) {
       this.bounds = {
-        x0: Math.min(...wallBoxes.map((b) => b.x0)),
-        x1: Math.max(...wallBoxes.map((b) => b.x1)),
-        z0: Math.min(...wallBoxes.map((b) => b.z0)),
-        z1: Math.max(...wallBoxes.map((b) => b.z1)),
+        x0: Math.min(...all.map((b) => b.x0)),
+        x1: Math.max(...all.map((b) => b.x1)),
+        z0: Math.min(...all.map((b) => b.z0)),
+        z1: Math.max(...all.map((b) => b.z1)),
       };
     } else {
       this.bounds = { x0: -this.planW / 2, x1: this.planW / 2, z0: -this.planD / 2, z1: this.planD / 2 };
@@ -594,6 +622,7 @@ export class Viewer {
     const roofed = walk && !this.cutaway;
     this.hemi.intensity = roofed ? 1.2 : 1.5;
     this.hemi.groundColor.set(roofed ? WALK_GROUND : ORBIT_GROUND);
+    (this.scene.background as THREE.Color).set(walk ? WALK_SKY : ORBIT_BACKGROUND);
     this.sun.intensity = roofed ? 0.35 : 2.2;
     this.lamp.intensity = roofed ? WALK_LAMP : 0;
     // 가까운 벽이 조명에 하얗게 타지 않게 밝은 곳을 눌러 준다 (색은 거의 그대로)
@@ -607,7 +636,16 @@ export class Viewer {
     const key = tubs.map((f) => `${Math.round(f.x)},${Math.round(f.y)}`).join(";");
     if (this.walkFloor?.key === key) return;
     const max = Math.min(4096, this.renderer.capabilities.maxTextureSize);
-    const { floor, indoor } = paintWalkFloor(mask, cmPx, doors, tubs, tatami ?? [], paintTatami, max);
+    const { floor, indoor } = paintWalkFloor({
+      mask,
+      cmPx,
+      doors,
+      furniture: tubs,
+      tatami: tatami ?? [],
+      sky: this.sky,
+      paintMats: paintTatami,
+      maxTexture: max,
+    });
     this.walkFloor?.texture.dispose();
     const texture = new THREE.CanvasTexture(floor);
     texture.colorSpace = THREE.SRGBColorSpace;
@@ -644,6 +682,7 @@ export class Viewer {
       g.position.y = y;
       g.scale.y = Math.max(0.001, height);
     };
+    place(this.parapet, 0, Math.min(PARAPET_H, H));
     place(this.sill, 0, sill);
     place(this.lintel, top, H - top);
     place(this.glass, sill, top - sill);

@@ -61,6 +61,12 @@ export type Door = {
   thickness: number;
 };
 
+/**
+ * 집 안·집 밖을 손으로 정한 자리. 이 점이 든 칸(벽·창문·닫힌 문으로 나뉜 곳)을 outside 면 집 밖(시멘트 바닥, 천장 없음),
+ * 아니면 집 안으로 본다. 자동으로 가린 집 밖보다 앞선다.
+ */
+export type AreaMark = { x: number; y: number; outside: boolean };
+
 /** 벽 마스크. 도면 이미지와 같은 크기이며 0 빈칸, 1 벽, 2 창문이다. */
 export type WallMask = {
   width: number;
@@ -88,6 +94,8 @@ export type Project = {
   doors: Door[];
   /** 도면에서 찾은 다다미 한 장 한 장. 3D 바닥에 다다미를 깐다 */
   tatami: Rect[];
+  /** 손으로 정한 집 안·집 밖 */
+  areaMarks: AreaMark[];
   thumbnail: string;
 };
 

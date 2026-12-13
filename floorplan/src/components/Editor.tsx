@@ -6,9 +6,10 @@ import { flipHinge, flipSide, makeDoorShape } from "../lib/doors";
 import { createFurniture, findConflicts, findFreePlace, newId, placeAutoTubs, snapToWall, touched } from "../lib/furniture";
 import { downloadBlob, readPixels, safeFileName } from "../lib/image";
 import { cmPerPx } from "../lib/scale";
-import { deleteProject, getProject, saveProject, storageMode, toExportFile } from "../lib/storage";
+import { deleteProject, getProject, MAX_AREA_MARKS, saveProject, storageMode, toExportFile } from "../lib/storage";
 import type { DetectParams, Furniture, Point, Project, WallStyle } from "../lib/types";
 import { countWalls, integral, paintWall, thicknessToPx, WINDOW, type Cell } from "../lib/walls";
+import { findAreas } from "../three/floor";
 import { PlanCanvas, type PlanCanvasHandle, type Tool } from "./PlanCanvas";
 import { Catalog, Inspector, PanelTitle, PlacedList, ScalePanel, WallsPanel } from "./panels";
 import { Button, IconButton, Notice, cn } from "./ui";
@@ -192,6 +193,31 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
     if (!selectedDoorId) return;
     update((p) => ({ ...p, doors: p.doors.flatMap((d) => (d.id === selectedDoorId ? (fn(d) ?? []) : [d])) }));
     setManualEdits(true);
+  };
+
+  // -------------------------------------------------------------------------
+  // 집 안·집 밖 (걸어볼 때 집 밖은 시멘트 바닥, 천장 없음)
+  // -------------------------------------------------------------------------
+  const areaMap = useMemo(
+    () => (project && cmPx && step === "walls" && wallTool === "area" ? findAreas(project.mask, cmPx, project.doors, project.areaMarks) : null),
+    // 벽 마스크는 제자리에서 고치므로 maskVersion 으로 바뀐 것을 안다
+    [project?.mask, maskVersion, project?.doors, project?.areaMarks, cmPx, step, wallTool],
+  );
+
+  const outsideCells = useMemo(() => areaMap?.outside?.reduce((n, v) => n + v, 0) ?? 0, [areaMap]);
+
+  /** 누른 칸의 집 안·집 밖을 바꾼다. 그 칸에 있던 표시는 지우고 새 표시 하나를 둔다 */
+  const onArea = (pt: Point) => {
+    const p = latest.current.project;
+    if (!p || !areaMap) return;
+    const region = areaMap.regionAt(pt.x, pt.y);
+    if (region < 0) return;
+    const x = Math.round(pt.x);
+    const y = Math.round(pt.y);
+    const outside = Boolean(areaMap.outside?.[y * p.width + x]);
+    const marks = p.areaMarks.filter((m) => areaMap.regionAt(m.x, m.y) !== region);
+    marks.push({ x, y, outside: !outside });
+    update((cur) => ({ ...cur, areaMarks: marks.slice(-MAX_AREA_MARKS) }));
   };
 
   // -------------------------------------------------------------------------
@@ -491,6 +517,7 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
               furniture={project.furniture}
               doors={project.doors}
               tatami={project.tatami}
+              areaMarks={project.areaMarks}
               name={project.name}
               onWallHeight={(cm) => update((p) => ({ ...p, wallHeight: cm }), "wall-height")}
               onWindowSill={(cm) => update((p) => ({ ...p, windowSill: cm }), "window-sill")}
@@ -513,6 +540,8 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
               data-wall-cells={wallCells}
               data-window-cells={windowCells}
               data-door-count={project.doors.length}
+              data-area-marks={project.areaMarks.length}
+              data-outside-cells={areaMap ? outsideCells : undefined}
             >
               <PlanCanvas
                 ref={canvas}
@@ -544,6 +573,9 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
                 onWall={onWall}
                 onDoor={onDoor}
                 onSelectDoor={setSelectedDoorId}
+                areas={areaMap ? (areaMap.outside ?? new Uint8Array(project.width * project.height)) : null}
+                areaMarks={project.areaMarks}
+                onArea={onArea}
                 onSelect={setSelectedId}
                 onMove={onMove}
                 onRotate={onRotate}
@@ -611,6 +643,9 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
                   tatamiCount={project.tatami.length}
                   tubCount={project.furniture.filter((f) => f.auto).length}
                   onClearTatami={() => update((p) => ({ ...p, tatami: [] }))}
+                  areaLeaked={areaMap?.leaked ?? false}
+                  areaMarkCount={project.areaMarks.length}
+                  onClearAreaMarks={() => update((p) => ({ ...p, areaMarks: [] }))}
                   selectedDoor={project.doors.find((d) => d.id === selectedDoorId) ?? null}
                   onDoorFlipSide={() => patchDoor(flipSide)}
                   onDoorFlipHinge={() => patchDoor(flipHinge)}

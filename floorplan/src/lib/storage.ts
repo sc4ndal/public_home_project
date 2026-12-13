@@ -10,11 +10,15 @@ import { packMask, unpackMask } from "./walls";
 const DB_NAME = "floorplan";
 const STORE = "projects";
 
-/** 저장 형식. windowSill·mask.windows 는 창문 기능 전에, doors 는 문 기능 전에, tatami 는 다다미 기능 전에 저장한 작업에는 없다 */
-type StoredProject = Omit<Project, "mask" | "windowSill" | "doors" | "tatami"> & {
+/**
+ * 저장 형식. windowSill·mask.windows 는 창문 기능 전에, doors 는 문 기능 전에, tatami 는 다다미 기능 전에,
+ * areaMarks 는 집 안·집 밖 고르기 전에 저장한 작업에는 없다
+ */
+type StoredProject = Omit<Project, "mask" | "windowSill" | "doors" | "tatami" | "areaMarks"> & {
   windowSill?: number;
   doors?: Project["doors"];
   tatami?: Project["tatami"];
+  areaMarks?: Project["areaMarks"];
   mask: { width: number; height: number; bits: Uint8Array; windows?: Uint8Array | null };
 };
 
@@ -62,6 +66,7 @@ function fromStored(s: StoredProject): Project {
     windowSill: s.windowSill ?? DEFAULT_WINDOW_SILL,
     doors: s.doors ?? [],
     tatami: s.tatami ?? [],
+    areaMarks: s.areaMarks ?? [],
     mask: { width, height, data: unpackMask(bits, windows, width * height) },
   };
 }
@@ -126,6 +131,8 @@ export const MAX_IMPORT_BYTES = 40 * 1024 * 1024;
 const MAX_SIDE = 4096;
 /** 다다미 장 수 상한 (큰 집도 몇십 장이다) */
 const MAX_TATAMI = 500;
+/** 집 안·집 밖 표시 수 상한 (칸마다 하나다) */
+export const MAX_AREA_MARKS = 300;
 
 // CSP 가 eval 을 막으므로 zod 의 new Function 최적화(와 그 탐지 시도)를 끈다
 z.config({ jitless: true });
@@ -187,6 +194,11 @@ const exportSchema = z.object({
     .array(z.object({ x: z.number().finite(), y: z.number().finite(), w: z.number().finite().positive(), h: z.number().finite().positive() }))
     .max(MAX_TATAMI)
     .optional(),
+  /** 손으로 정한 집 안·집 밖 (없으면 자동으로 가린 대로) */
+  areaMarks: z
+    .array(z.object({ x: z.number().finite(), y: z.number().finite(), outside: z.boolean() }))
+    .max(MAX_AREA_MARKS)
+    .optional(),
 });
 
 export type ExportFile = z.infer<typeof exportSchema>;
@@ -241,6 +253,7 @@ export async function toExportFile(p: Project): Promise<ExportFile> {
     })),
     doors: p.doors.map(({ hinge, end, side, thickness }) => ({ hinge, end, side, thickness })),
     tatami: p.tatami.map(({ x, y, w, h }) => ({ x, y, w, h })),
+    areaMarks: p.areaMarks.map(({ x, y, outside }) => ({ x, y, outside })),
   };
 }
 
@@ -288,5 +301,7 @@ export function parseExportFile(text: string): Omit<Project, "id" | "createdAt" 
       .map((d) => ({ ...d, id: crypto.randomUUID() })),
     // 도면 밖으로 나가는 다다미는 버린다
     tatami: (f.tatami ?? []).filter((t) => t.x >= 0 && t.y >= 0 && t.x + t.w <= f.width && t.y + t.h <= f.height),
+    // 도면 밖의 표시는 버린다
+    areaMarks: (f.areaMarks ?? []).filter((m) => m.x >= 0 && m.y >= 0 && m.x < f.width && m.y < f.height),
   };
 }
