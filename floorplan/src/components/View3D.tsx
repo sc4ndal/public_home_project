@@ -1,7 +1,7 @@
 import { Camera, DoorClosed, DoorOpen, Eye, Footprints, Maximize, Orbit, PanelTopClose, RotateCcw, RotateCw, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { downloadBlob, safeFileName } from "../lib/image";
-import type { Door, Furniture, Rect, WallMask } from "../lib/types";
+import type { AreaMark, Door, Furniture, Rect, WallMask } from "../lib/types";
 import { Viewer, type DoorsState, type SelectionScreen, type ViewMode } from "../three/viewer";
 import { Button, cn, IconButton, Segmented, Slider } from "./ui";
 
@@ -17,6 +17,7 @@ type Props = {
   furniture: Furniture[];
   doors: Door[];
   tatami: Rect[];
+  areaMarks: AreaMark[];
   name: string;
   onWallHeight: (cm: number) => void;
   onWindowSill: (cm: number) => void;
@@ -74,6 +75,7 @@ export default function View3D(props: Props) {
         furniture: props.furniture,
         doors: props.doors,
         tatami: props.tatami,
+        areaMarks: props.areaMarks,
       });
     } catch {
       setError("이 기기에서는 3D(WebGL)를 쓸 수 없어요. 다른 브라우저로 열어 보세요.");

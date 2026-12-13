@@ -27,6 +27,7 @@ function project(over: Partial<Project> = {}): Project {
       { x: 2, y: 2, w: 18, h: 9 },
       { x: 20, y: 2, w: 9, h: 18 },
     ],
+    areaMarks: [{ x: 5, y: 6, outside: true }],
     thumbnail: "",
     ...over,
   };
@@ -55,5 +56,22 @@ describe("내보내기/가져오기: 다다미와 자동 욕조", () => {
     expect(() =>
       parseExportFile(JSON.stringify({ ...file, furniture: [{ ...file.furniture[0], auto: "yes" }] })),
     ).toThrow();
+  });
+});
+
+describe("내보내기/가져오기: 집 안·집 밖 표시", () => {
+  it("손으로 정한 집 안·집 밖을 그대로 옮기고, 없던 예전 파일은 빈 목록이다", async () => {
+    const file = await toExportFile(project());
+    expect(parseExportFile(JSON.stringify(file)).areaMarks).toEqual([{ x: 5, y: 6, outside: true }]);
+    delete (file as { areaMarks?: unknown }).areaMarks;
+    expect(parseExportFile(JSON.stringify(file)).areaMarks).toEqual([]);
+  });
+
+  it("도면 밖 표시는 버리고, 값이 틀렸거나 너무 많으면 거절한다", async () => {
+    const file = await toExportFile(project());
+    const marks = [{ x: W, y: 1, outside: false }, { x: -1, y: 1, outside: true }, { x: 1, y: 1, outside: false }];
+    expect(parseExportFile(JSON.stringify({ ...file, areaMarks: marks })).areaMarks).toEqual([{ x: 1, y: 1, outside: false }]);
+    expect(() => parseExportFile(JSON.stringify({ ...file, areaMarks: [{ x: 1, y: 1, outside: "yes" }] }))).toThrow();
+    expect(() => parseExportFile(JSON.stringify({ ...file, areaMarks: Array(301).fill({ x: 1, y: 1, outside: true }) }))).toThrow();
   });
 });

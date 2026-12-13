@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DoorShape } from "../../src/lib/doors";
 import type { Furniture, WallMask } from "../../src/lib/types";
-import { floorRegions } from "../../src/three/floor";
+import { findAreas, findRails, floorRegions } from "../../src/three/floor";
 
 const W = 200;
 const H = 150;
@@ -123,5 +123,84 @@ describe("걸어볼 때 바닥 나누기", () => {
 
   it("벽이 없으면 집 밖을 가르지 않는다 (천장을 다 덮는다)", () => {
     expect(floorRegions({ width: W, height: H, data: new Uint8Array(W * H) }, CM, [], []).outside).toBeNull();
+  });
+});
+
+describe("손으로 정한 집 안·집 밖", () => {
+  it("발코니를 집 안으로, 방을 집 밖으로 바꾼다. 문으로 나뉜 옆방은 그대로다", () => {
+    const mask = withBalcony(true);
+    const on = (r: Uint8Array, x: number, y: number) => r[y * W + x];
+    const { outside } = findAreas(mask, CM, [door], [
+      { x: 100, y: 150, outside: false },
+      { x: 140, y: 75, outside: true },
+    ]);
+    expect(outside).not.toBeNull();
+    expect(on(outside!, 100, 150)).toBe(0); // 발코니
+    expect(on(outside!, 30, 140)).toBe(0);
+    expect(on(outside!, 140, 75)).toBe(1); // 오른쪽 방
+    expect(on(outside!, 170, 40)).toBe(1);
+    expect(on(outside!, 60, 75)).toBe(0); // 왼쪽 방
+    expect(on(outside!, 100, 190)).toBe(1); // 난간 밖
+  });
+
+  it("같은 칸에 표시가 여럿이면 나중 것을 따른다", () => {
+    const marks = [
+      { x: 60, y: 75, outside: true },
+      { x: 40, y: 40, outside: false },
+    ];
+    expect(at(findAreas(plan(), CM, [door], marks).outside!, 60, 75)).toBe(0);
+  });
+
+  it("자동으로 집 밖을 가리지 못한 도면도 고른 칸만 집 밖이 된다", () => {
+    // 집에서 멀리 떨어진 점(글자 등) 때문에 벽 범위 대부분이 집 밖이라 자동으로는 가리지 않는다
+    const BW = 400;
+    const data = new Uint8Array(BW * 300);
+    const small = plan().data;
+    for (let y = 0; y < H; y++) data.set(small.subarray(y * W, (y + 1) * W), y * BW);
+    data[290 * BW + 390] = data[295 * BW + 5] = 1;
+    const mask = { width: BW, height: 300, data };
+    const auto = findAreas(mask, CM, [door]);
+    expect(auto.leaked).toBe(true);
+    expect(auto.outside).toBeNull();
+    const { outside, leaked } = findAreas(mask, CM, [door], [{ x: 140, y: 75, outside: true }]);
+    const on = (x: number, y: number) => outside![y * BW + x];
+    expect(leaked).toBe(true);
+    expect(on(140, 75)).toBe(1);
+    expect(on(60, 75)).toBe(0);
+    expect(on(300, 200)).toBe(0);
+  });
+
+  it("칸 번호: 같은 방은 같고, 문으로 나뉜 방은 다르고, 벽 위는 -1 이다", () => {
+    const { regionAt } = findAreas(plan(), CM, [door]);
+    expect(regionAt(40, 40)).toBeGreaterThanOrEqual(0);
+    expect(regionAt(40, 40)).toBe(regionAt(80, 110));
+    expect(regionAt(27, 75)).toBe(regionAt(60, 75)); // 벽 바로 옆도 그 방
+    expect(regionAt(140, 75)).not.toBe(regionAt(60, 75));
+    expect(regionAt(22, 75)).toBe(-1);
+    expect(regionAt(100, 72)).toBe(-1); // 닫힌 문
+    expect(regionAt(-5, 10)).toBe(-1);
+  });
+});
+
+describe("발코니 난간", () => {
+  const on = (r: Uint8Array, x: number, y: number) => r[y * W + x];
+
+  it("집 밖에만 닿은 벽이 난간이고, 집 안에 닿은 벽·창문은 그대로다", () => {
+    const mask = withBalcony(true);
+    const rails = findRails(mask, findAreas(mask, CM, [door]).outside!, CM);
+    expect(on(rails, 100, 166)).toBe(1); // 난간
+    expect(on(rails, 22, 150)).toBe(1); // 발코니 옆벽
+    expect(on(rails, 22, 131)).toBe(1);
+    expect(on(rails, 120, 127)).toBe(0); // 방과 발코니 사이 벽
+    expect(on(rails, 60, 127)).toBe(0); // 방과 발코니 사이 창
+    expect(on(rails, 22, 75)).toBe(0); // 바깥벽
+    expect(on(rails, 100, 40)).toBe(0); // 방 사이 벽
+    expect(on(rails, 100, 150)).toBe(0); // 빈칸
+  });
+
+  it("발코니를 집 안으로 바꾸면 난간이 아니다", () => {
+    const mask = withBalcony(true);
+    const { outside } = findAreas(mask, CM, [door], [{ x: 100, y: 150, outside: false }]);
+    expect(on(findRails(mask, outside!, CM), 100, 166)).toBe(0);
   });
 });

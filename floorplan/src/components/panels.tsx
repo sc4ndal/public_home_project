@@ -1,4 +1,4 @@
-import { AppWindow, ArrowLeftRight, ArrowUpDown, BrickWall, Brush, Copy, DoorOpen, Eraser, Hand, PenLine, RotateCcw, RotateCw, Trash2 } from "lucide-react";
+import { AppWindow, ArrowLeftRight, ArrowUpDown, BrickWall, Brush, Copy, DoorOpen, Eraser, Hand, PenLine, RotateCcw, RotateCw, Sun, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { CATALOG, CATEGORIES, COLOR_SWATCHES, SIZE_LIMITS, type CatalogItem, type Category } from "../lib/catalog";
 import { formatMeters, isPlausibleScale, planSizeMeters } from "../lib/scale";
@@ -131,7 +131,14 @@ export function WallsPanel({
   tatamiCount,
   tubCount,
   onClearTatami,
+  areaLeaked,
+  areaMarkCount,
+  onClearAreaMarks,
 }: {
+  /** 집 밖 도구: 자동으로 집 밖을 가리지 못했는가, 손으로 바꾼 칸 수 */
+  areaLeaked: boolean;
+  areaMarkCount: number;
+  onClearAreaMarks: () => void;
   /** 찾은 다다미 장 수, 자동으로 놓은 욕조 수 */
   tatamiCount: number;
   tubCount: number;
@@ -182,6 +189,7 @@ export function WallsPanel({
           { value: "door", label: "문", icon: <DoorOpen className="size-4" /> },
           { value: "brush", label: "칠하기", icon: <Brush className="size-4" /> },
           { value: "erase", label: "지우기", icon: <Eraser className="size-4" /> },
+          { value: "area", label: "집 밖", icon: <Sun className="size-4" /> },
         ]}
       />
 
@@ -196,6 +204,24 @@ export function WallsPanel({
           <Slider label="붓 크기" value={brushCm} min={2} max={60} unit="cm" onChange={onBrushCm} />
         )}
         {tool === "pan" && <p className="text-[14px] text-ink-3">끌어서 도면을 옮기고, 두 손가락이나 휠로 확대해요.</p>}
+        {tool === "area" && (
+          <div className="space-y-2">
+            <p className="text-[14px] text-ink-2">
+              <span className="font-medium text-[#9a6a2c]">마루색</span>은 집 안,{" "}
+              <span className="font-medium text-ink">회색</span>은 집 밖이에요. 걸어볼 때 집 밖은 시멘트 바닥에 천장이 없어요. 칸을 누르면 집 안과 집 밖이 바뀌어요.
+            </p>
+            {areaLeaked && <Notice tone="warn">벽 틈이 커서 집 밖을 자동으로 가리지 못했어요. 발코니 같은 집 밖 칸을 눌러 주세요.</Notice>}
+            <p className="text-[13px] text-ink-3">방이 바깥과 함께 바뀌면 빠진 벽·창문·문을 먼저 그려 주세요.</p>
+            {areaMarkCount > 0 && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[13px] text-ink-3">손으로 바꾼 칸 {areaMarkCount}개</span>
+                <Button size="sm" onClick={onClearAreaMarks}>
+                  자동으로 되돌리기
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
         {tool === "door" && (
           <div className="space-y-2">
             <p className="text-[14px] text-ink-3">

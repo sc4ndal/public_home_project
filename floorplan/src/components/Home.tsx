@@ -43,6 +43,7 @@ async function createProject(
     mask,
     doors: detected.doors,
     tatami: detected.tatami,
+    areaMarks: [],
     wallHeight: DEFAULT_WALL_HEIGHT,
     windowSill: DEFAULT_WINDOW_SILL,
     // 가구를 정해 주지 않았으면 도면의 욕조 표시 자리에 욕조를 놓는다
