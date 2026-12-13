@@ -4,7 +4,7 @@ import { createFurniture } from "../../src/lib/furniture";
 import { SAMPLE_FURNITURE, SAMPLE_HEIGHT, SAMPLE_WIDTH, renderSampleBuffer, sampleDoors } from "../../src/lib/sample-plan";
 import { DEFAULT_DETECT } from "../../src/lib/types";
 import { findEntrance } from "../../src/lib/entrance";
-import { pickWalkStart, solidMask } from "../../src/lib/walk";
+import { findInnerDoor, pickWalkStart, solidMask } from "../../src/lib/walk";
 import { detectWalls } from "../../src/lib/walls";
 
 const item = (name: string) => CATALOG.find((c) => c.name === name)!;
@@ -71,3 +71,60 @@ describe("걷기 시작 자리", () => {
     expect(Math.hypot(s.dirX, s.dirY)).toBeCloseTo(1);
   });
 });
+
+/**
+ * 1px = 3cm 인 작은 집: 바깥 벽 (20~180, 20~130). 왼쪽 바깥벽 y 92~122 에 현관문,
+ * 현관·복도 (x 26~60) 위쪽에 화장실 (y 26~50, 문 x 32~56), 복도와 거실 (x 66~174) 사이 벽(x 60~66)에 중문 (y 90~114).
+ */
+function hallPlan(opts: { openHall?: boolean; noInnerDoor?: boolean } = {}) {
+  const W = 200;
+  const H = 150;
+  const data = new Uint8Array(W * H);
+  const fill = (x0: number, y0: number, x1: number, y1: number, v = 1) => {
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) data[y * W + x] = v;
+  };
+  fill(20, 20, 180, 26);
+  fill(20, 124, 180, 130);
+  fill(20, 20, 26, 130);
+  fill(174, 20, 180, 130);
+  fill(20, 92, 26, 122, 0);
+  fill(26, 50, 60, 56);
+  fill(26, 50, 32, 56);
+  fill(32, 50, 56, 56, 0);
+  if (!opts.openHall) {
+    fill(60, 26, 66, 124);
+    if (!opts.noInnerDoor) fill(60, 90, 66, 114, 0);
+  }
+  const front = { hinge: { x: 23, y: 92 }, end: { x: 23, y: 122 }, side: 1 as const, thickness: 6 };
+  const toilet = { hinge: { x: 32, y: 53 }, end: { x: 56, y: 53 }, side: 1 as const, thickness: 6 };
+  const inner = { hinge: { x: 63, y: 90 }, end: { x: 63, y: 114 }, side: 1 as const, thickness: 6 };
+  return { mask: { width: W, height: H, data }, front, toilet, inner };
+}
+
+describe("현관 중문", () => {
+  it("현관에서 거실로 가는 문을 고른다 (화장실 문은 고르지 않는다)", () => {
+    const { mask, front, toilet, inner } = hallPlan();
+    expect(findEntrance(mask, [front, toilet, inner], 3)?.door).toBe(front);
+    expect(findInnerDoor(mask, [front, toilet, inner], 3)).toBe(inner);
+    expect(findInnerDoor(mask, [toilet, inner, front], 3)).toBe(inner);
+  });
+
+  it("현관에서 방 문(현관보다 좁은 방)만 있으면 고르지 않는다", () => {
+    const { mask, front, toilet } = hallPlan({ noInnerDoor: true });
+    expect(findInnerDoor(mask, [front, toilet], 3)).toBeNull();
+  });
+
+  it("현관이 집 안으로 트였거나 현관문을 못 찾으면 null", () => {
+    const open = hallPlan({ openHall: true });
+    expect(findInnerDoor(open.mask, [open.front, open.toilet], 3)).toBeNull();
+    const { mask, toilet, inner } = hallPlan();
+    expect(findInnerDoor(mask, [toilet, inner], 3)).toBeNull();
+  });
+
+  it("샘플 도면에서는 현관 아래쪽 문이 중문이다", () => {
+    const d = findInnerDoor(mask, sampleDoors(), 1);
+    expect(d).not.toBeNull();
+    expect(d!.hinge).toEqual({ x: 480, y: 310 });
+  });
+});
+
