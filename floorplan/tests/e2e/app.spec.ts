@@ -105,6 +105,15 @@ test("샘플: 가구가 놓인 도면을 3D로 보고 걸어 본다", async ({ p
   await page.getByRole("button", { name: "모든 문 열기" }).click();
   await expect(page.getByText("문 9개 · 열림 9")).toBeVisible();
 
+  // 문을 다 닫아도 걸어보기를 시작하면 현관 중문은 열려 있다
+  await page.keyboard.press("f");
+  await expect(page.getByText("문 9개 · 열림 0")).toBeVisible();
+  await page.getByRole("radio", { name: "걸어보기" }).click();
+  await expect(page.getByText("문 9개 · 열림 1")).toBeVisible();
+  await page.getByRole("radio", { name: "둘러보기" }).click();
+  await page.getByRole("button", { name: "모든 문 열기" }).click();
+  await expect(page.getByText("문 9개 · 열림 9")).toBeVisible();
+
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "사진 저장" }).click();
   const file = await (await download).path();

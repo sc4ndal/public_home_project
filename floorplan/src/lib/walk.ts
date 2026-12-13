@@ -1,5 +1,6 @@
 import { doorFrame, type DoorShape } from "./doors";
 import { findEntrance, paintDoor, type Entrance } from "./entrance";
+import { dilate } from "./linewalls";
 import { corners, elevationOf, isFlat } from "./furniture";
 import type { Furniture, WallMask } from "./types";
 import { findOpenSpot, integral, wallsCenter } from "./walls";
@@ -15,6 +16,10 @@ const ENTRANCE_STEP_IN = 0.7;
 const STAND_CLEAR = 0.2;
 /** 현관에서 바라볼 쪽은 집 안쪽 정면 ±60° 안에서 고른다 */
 const ENTRANCE_LOOK = (60 * Math.PI) / 180;
+/** 문을 모두 닫았을 때 현관문 안쪽 칸(현관·복도)이 이보다 넓으면(m²) 중문 없이 집 안으로 트인 것으로 본다 */
+const HALL_MAX_M2 = 10;
+/** 중문을 찾을 때 이보다 좁은 틈(벽 모서리가 덜 잡힌 자리)은 사람이 못 지나가니 막힌 것으로 본다 (cm) */
+const HALL_SEAL_CM = 45;
 
 
 /** 벽과 (납작하지 않은) 가구를 막힌 칸으로, 벽 경계 상자 바깥도 막힌 것으로 본 마스크 */
@@ -140,6 +145,73 @@ function entranceStart(entrance: Entrance, solid: WallMask, doors: DoorShape[], 
     }
   }
   return null;
+}
+
+/** start 에서 막히지 않은 칸을 4방향으로 채운다. limit 칸을 넘으면 null */
+function fill(closed: Uint8Array, width: number, start: number, limit: number) {
+  if (start < 0 || start >= closed.length || closed[start]) return null;
+  const seen = new Uint8Array(closed.length);
+  const stack = [start];
+  seen[start] = 1;
+  let count = 1;
+  while (stack.length) {
+    const i = stack.pop()!;
+    const x = i % width;
+    for (const j of [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, i - width, i + width]) {
+      if (j < 0 || j >= closed.length || closed[j] || seen[j]) continue;
+      seen[j] = 1;
+      stack.push(j);
+      if (++count > limit) return null;
+    }
+  }
+  return { seen, count };
+}
+
+/** 문 가운데에서 법선 쪽(sign)으로 닫힌 문 띠(벽을 seal 만큼 넓힌 것) 바로 너머 칸 */
+function besideDoor(d: DoorShape, sign: 1 | -1, width: number, height: number, seal: number) {
+  const { n } = doorFrame(d);
+  const reach = d.thickness / 2 + seal + 4;
+  const x = Math.round((d.hinge.x + d.end.x) / 2 + n.x * reach * sign);
+  const y = Math.round((d.hinge.y + d.end.y) / 2 + n.y * reach * sign);
+  return x < 0 || y < 0 || x >= width || y >= height ? -1 : y * width + x;
+}
+
+/**
+ * 현관 중문: 문을 모두 닫았을 때 현관문 안쪽 칸(현관·복도, HALL_MAX_M2 안)에서 집 안으로 이어지는 문 가운데
+ * 건너편 칸이 가장 넓은 문 (대개 거실로 가는 문). 건너편이 현관 쪽보다 좁으면(방 문·화장실 문만 있으면) 고르지 않는다.
+ * 현관문을 못 찾거나 현관이 집 안으로 트였으면 null.
+ */
+export function findInnerDoor<D extends DoorShape>(mask: WallMask, doors: D[], cmPx: number): D | null {
+  const entrance = findEntrance(mask, doors, cmPx);
+  if (!entrance) return null;
+  const { width, height } = mask;
+  const shut = new Uint8Array(width * height);
+  for (let i = 0; i < shut.length; i++) shut[i] = mask.data[i] ? 1 : 0;
+  for (const d of doors) paintDoor(shut, width, height, d);
+  const seal = Math.max(1, Math.round(HALL_SEAL_CM / 2 / cmPx));
+  const closed = dilate(shut, width, height, seal);
+  const pxPerM2 = 1e4 / (cmPx * cmPx);
+  const { n } = doorFrame(entrance.door);
+  // 현관문 법선 가운데 집 안쪽(out 의 반대) 방향
+  const inward: 1 | -1 = n.x * entrance.out.x + n.y * entrance.out.y > 0 ? -1 : 1;
+  const hall = fill(closed, width, besideDoor(entrance.door, inward, width, height, seal), HALL_MAX_M2 * pxPerM2);
+  if (!hall) return null;
+  let best: D | null = null;
+  let bestArea = hall.count;
+  for (const d of doors) {
+    if (d === entrance.door) continue;
+    for (const sign of [1, -1] as const) {
+      const near = besideDoor(d, sign, width, height, seal);
+      const far = besideDoor(d, sign === 1 ? -1 : 1, width, height, seal);
+      if (near < 0 || !hall.seen[near] || far < 0 || hall.seen[far]) continue;
+      const beyond = fill(closed, width, far, closed.length);
+      if (beyond && beyond.count > bestArea) {
+        best = d;
+        bestArea = beyond.count;
+      }
+    }
+  }
+  return best;
 }
 
 /**

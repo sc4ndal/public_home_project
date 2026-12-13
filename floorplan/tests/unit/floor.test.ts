@@ -23,6 +23,21 @@ function plan(opts: { outerGap?: boolean } = {}): WallMask {
   return { width: W, height: H, data };
 }
 
+/** plan() 아래에 발코니(y 130~165: 깊이 105cm, 길이 약 4.8m)를 붙인다. 방과는 창으로 막혀 있다. rail 이면 난간 벽까지 있다 */
+function withBalcony(rail: boolean): WallMask {
+  const height = 200;
+  const data = new Uint8Array(W * height);
+  data.set(plan().data);
+  const fill = (x0: number, y0: number, x1: number, y1: number, v: number) => {
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) data[y * W + x] = v;
+  };
+  fill(40, 124, 90, 130, 2);
+  fill(20, 130, 26, 167, 1);
+  fill(174, 130, 180, 167, 1);
+  if (rail) fill(20, 165, 180, 167, 1);
+  return { width: W, height, data };
+}
+
 const door: DoorShape = { hinge: { x: 100, y: 60 }, end: { x: 100, y: 84 }, side: 1, thickness: 6 };
 const tub = { id: "t", type: "bathtub", name: "욕조", x: 140, y: 75, rotation: 0, w: 120, d: 70, h: 55, color: "#fff" } as Furniture;
 const at = (r: Uint8Array, x: number, y: number) => r[y * W + x];
@@ -61,6 +76,39 @@ describe("걸어볼 때 바닥 나누기", () => {
     expect(at(outside!, 5, 5)).toBe(1);
     expect(at(outside!, 10, 75)).toBe(1); // 틈 바로 밖
     for (const [x, y] of [[60, 75], [30, 75], [60, 40], [90, 110]]) expect(at(outside!, x, y)).toBe(0);
+  });
+
+  it("마주 보는 두 벽에서 창이 빠져도 방은 집 안으로 남는다", () => {
+    const mask = plan({ outerGap: true });
+    for (let y = 60; y < 90; y++) for (let x = 174; x < 180; x++) mask.data[y * W + x] = 0;
+    const { outside } = floorRegions(mask, CM, [door], []);
+    expect(outside).not.toBeNull();
+    expect(at(outside!, 5, 75)).toBe(1);
+    expect(at(outside!, 195, 75)).toBe(1);
+    for (const [x, y] of [[60, 75], [30, 75], [140, 75], [170, 75], [60, 40]]) expect(at(outside!, x, y)).toBe(0);
+  });
+
+  it("모서리에 붙은 창 틈도 막아 방은 집 안으로 남는다", () => {
+    const mask = plan();
+    for (let y = 90; y < 124; y++) for (let x = 20; x < 26; x++) mask.data[y * W + x] = 0;
+    const { outside } = floorRegions(mask, CM, [door], []);
+    expect(at(outside!, 10, 110)).toBe(1);
+    expect(at(outside!, 30, 110)).toBe(0);
+    expect(at(outside!, 60, 110)).toBe(0);
+  });
+
+  it("발코니는 난간이 있어도 없어도 집 밖이다", () => {
+    for (const rail of [true, false]) {
+      const mask = withBalcony(rail);
+      const { outside } = floorRegions(mask, CM, [door], []);
+      expect(outside).not.toBeNull();
+      const on = (x: number, y: number) => outside![y * W + x];
+      expect(on(100, 150)).toBe(1); // 발코니
+      expect(on(30, 140)).toBe(1);
+      expect(on(100, 190)).toBe(1); // 난간 밖
+      expect(on(60, 75)).toBe(0);
+      expect(on(140, 100)).toBe(0);
+    }
   });
 
   it("ㄱ자 집의 꺾인 바깥 모퉁이는 집 밖이다", () => {

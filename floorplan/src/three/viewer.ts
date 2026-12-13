@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { distToSegment, doorFrame } from "../lib/doors";
 import type { Door, Furniture, WallMask } from "../lib/types";
-import { pickWalkStart } from "../lib/walk";
+import { findInnerDoor, pickWalkStart } from "../lib/walk";
 import { integral, mergeRects, WALL, WINDOW, type Rect } from "../lib/walls";
 import { DOOR_TOP, WINDOW_TOP } from "../lib/types";
 import { paintWalkFloor } from "./floor";
@@ -543,6 +543,20 @@ export class Viewer {
     }
   }
 
+  /** 걷기를 시작할 때 현관 중문은 열어 둔다 (닫힌 문만 보며 시작하지 않게). 열린 문짝이 선 자리에 걸리면 닫아 둔다 */
+  private openInnerDoor() {
+    const inner = findInnerDoor(this.input.mask, this.input.doors, this.input.cmPx);
+    const d = inner && this.doors.find((v) => v.id === inner.id);
+    if (!d || d.open) return;
+    const set = (open: boolean) => {
+      d.open = open;
+      d.t = open ? 1 : 0;
+      d.pivot.rotation.y = d.baseYaw + d.openYaw * d.t;
+    };
+    set(true);
+    if (this.doorBlocks(this.camera.position.x, this.camera.position.z)) set(false);
+  }
+
   /** 문짝이 걷는 사람을 막는가 (문짝을 선분으로 본다) */
   private doorBlocks(x: number, z: number) {
     for (const d of this.doors) {
@@ -784,6 +798,7 @@ export class Viewer {
       this.yaw = Math.atan2(-start.dirX, -start.dirY);
       this.pitch = -0.05;
       this.applyLook();
+      this.openInnerDoor();
     } else {
       this.controls.enabled = true;
       this.resetView(false);
