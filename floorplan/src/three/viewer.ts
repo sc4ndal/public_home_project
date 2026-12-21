@@ -1,10 +1,11 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { distToSegment, doorFrame } from "../lib/doors";
-import type { Door, Furniture, WallMask } from "../lib/types";
-import { pickWalkStart } from "../lib/walk";
+import type { AreaMark, Door, Furniture, WallMask } from "../lib/types";
+import { findInnerDoor, pickWalkStart } from "../lib/walk";
 import { integral, mergeRects, WALL, WINDOW, type Rect } from "../lib/walls";
 import { DOOR_TOP, WINDOW_TOP } from "../lib/types";
+import { findAreas, findRails, paintWalkFloor } from "./floor";
 import { buildFurniture, disposeGroup, disposeMaterials } from "./models";
 
 export type ViewerInput = {
@@ -18,6 +19,10 @@ export type ViewerInput = {
   windowSill: number;
   furniture: Furniture[];
   doors: Door[];
+  /** 다다미 한 장 한 장 (도면 픽셀). 바닥 그림 위에 다다미를 그린다 */
+  tatami?: Rect[];
+  /** 손으로 정한 집 안·집 밖 */
+  areaMarks?: AreaMark[];
 };
 
 export type ViewMode = "orbit" | "walk";
@@ -92,8 +97,28 @@ const EYE = 1.6;
 const BODY_RADIUS = 0.2;
 const WALK_SPEED = 1.6; // m/s
 const WALL_COLOR = "#f2f0eb";
+const CEILING_COLOR = "#fbfaf7";
+const BASEBOARD_COLOR = "#8a7663";
+const BASEBOARD_H = 0.06; // 걸레받이 높이 (m)
+const BASEBOARD_T = 0.008; // 벽에서 튀어나온 두께
+/** 걸어볼 때 가로 시야각 (도). 사람 눈으로 방을 둘러볼 때와 비슷하게 넓힌다 */
+const WALK_HFOV = 100;
+const WALK_VFOV_MIN = 60;
+const WALK_VFOV_MAX = 100;
+/** 걸어볼 때 머리 위 조명 세기 (cd) */
+const WALK_LAMP = 2.6;
+/** 거리에 따라 어두워지는 정도. 물리값(2)이면 좁은 복도 벽이 하얗게 타서 조금 완만하게 한다 */
+const WALK_LAMP_DECAY = 1.3;
+/** 걸어볼 때 아래(바닥·벽에서 되비친 빛) 색. 천장이 회색으로 가라앉지 않게 밝게 둔다 */
+const WALK_GROUND = "#eee8de";
+const ORBIT_GROUND = "#d6cfc2";
+const ORBIT_BACKGROUND = "#e8e6e1";
+/** 걸어볼 때 천장 없는 집 밖(발코니)과 창 너머로 보이는 하늘 */
+const WALK_SKY = "#d3e4f0";
 const WALL_TOP = "#3b3b3e";
 const SILL_TOP = "#e4e0d8";
+/** 발코니 난간(집 밖에만 닿은 벽) 높이 (m) */
+const PARAPET_H = 1.1;
 const GLASS_COLOR = "#bfe0ee";
 const FRAME_COLOR = "#fbfaf7";
 const GLASS_HALF = 0.008; // 유리 두께의 반 (m)
@@ -124,12 +149,24 @@ export class Viewer {
   private camera: THREE.PerspectiveCamera;
   private controls: OrbitControls;
   private walls = new THREE.Group();
+  /** 걸어볼 때만 보이는 걸레받이: 바닥과 벽의 경계가 보여야 방 크기가 눈에 들어온다 */
+  private baseboard = new THREE.Group();
+  private hemi = new THREE.HemisphereLight("#ffffff", ORBIT_GROUND, 1.5);
+  private sun = new THREE.DirectionalLight("#fffaf0", 2.2);
+  /** 걸어볼 때 머리 위에서 따라오는 방 조명. 가까운 벽은 밝고 먼 곳은 어두워 깊이가 보인다 */
+  private lamp = new THREE.PointLight("#fff3e0", 0, 0, WALK_LAMP_DECAY);
   // 창문 조각: 아래 벽, 위 벽, 유리(+세로 창틀), 아래·위 가로 창틀
   private sill = new THREE.Group();
   private lintel = new THREE.Group();
   private glass = new THREE.Group();
   private railLow = new THREE.Group();
   private railHigh = new THREE.Group();
+  /** 발코니 난간: 집 밖에만 닿은 벽을 난간 높이로 세운다 */
+  private parapet = new THREE.Group();
+  /** 천장을 덮지 않을 칸 (집 밖과 난간 위). 집 밖을 가리지 못했으면 null */
+  private sky: Uint8Array | null = null;
+  /** 난간 칸 */
+  private rails: Uint8Array | null = null;
   private ownMaterials = new Set<THREE.Material>();
   private windowSill: number;
   private furniture = new THREE.Group();
@@ -142,6 +179,11 @@ export class Viewer {
   /** 바닥에 보이는 집(벽)의 범위. 처음 시점을 맞출 때 쓴다 (월드 m) */
   private bounds = { x0: 0, x1: 0, z0: 0, z1: 0 };
   private floorTexture: THREE.CanvasTexture;
+  private floorMat: THREE.MeshStandardMaterial;
+  /** 걸어볼 때 까는 바닥 (마루·타일·다다미). 처음 걸어볼 때 만든다. key 는 욕조 위치 */
+  private walkFloor: { texture: THREE.CanvasTexture; key: string } | null = null;
+  /** 걸어볼 때만 보이는 천장. 집 밖은 alphaMap 으로 뚫는다 */
+  private ceiling: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial> | null = null;
   private resizeObserver: ResizeObserver;
   private clock = new THREE.Clock();
   private disposed = false;
@@ -208,12 +250,12 @@ export class Viewer {
     this.renderer.domElement.setAttribute("aria-label", "3D 평면도");
     container.appendChild(this.renderer.domElement);
 
-    this.scene.background = new THREE.Color("#e8e6e1");
+    this.scene.background = new THREE.Color(ORBIT_BACKGROUND);
     const span = Math.max(this.planW, this.planD);
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.05, span * 10 + 50);
 
-    this.scene.add(new THREE.HemisphereLight("#ffffff", "#d6cfc2", 1.5));
-    const sun = new THREE.DirectionalLight("#fffaf0", 2.2);
+    this.scene.add(this.hemi);
+    const sun = this.sun;
     sun.position.set(span * 0.35, span * 0.9, span * 0.55);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
@@ -221,27 +263,33 @@ export class Viewer {
     Object.assign(sun.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: 0.5, far: span * 3 });
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.02;
-    this.scene.add(sun);
+    this.scene.add(sun, this.lamp);
 
     // 바닥: 도면 이미지
     const canvas = document.createElement("canvas");
     canvas.width = input.width;
     canvas.height = input.height;
-    canvas.getContext("2d")!.drawImage(input.image, 0, 0, input.width, input.height);
+    const ctx = canvas.getContext("2d")!;
+    ctx.drawImage(input.image, 0, 0, input.width, input.height);
+    paintTatami(ctx, input.tatami ?? [], input.cmPx);
     this.floorTexture = new THREE.CanvasTexture(canvas);
     this.floorTexture.colorSpace = THREE.SRGBColorSpace;
     this.floorTexture.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
-    const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(this.planW, this.planD),
-      new THREE.MeshStandardMaterial({ map: this.floorTexture, roughness: 0.95 }),
-    );
+    this.floorMat = new THREE.MeshStandardMaterial({ map: this.floorTexture, roughness: 0.95 });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(this.planW, this.planD), this.floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     this.scene.add(floor);
 
+    // 집 밖(시멘트 바닥, 천장 없음)과 발코니 난간
+    const { outside } = findAreas(input.mask, input.cmPx, input.doors, input.areaMarks ?? []);
+    if (outside) {
+      this.rails = findRails(input.mask, outside, input.cmPx);
+      this.sky = outside.map((v, i) => v | this.rails![i]);
+    }
     this.buildWalls();
     this.buildDoors();
-    this.scene.add(this.walls, this.sill, this.lintel, this.glass, this.railLow, this.railHigh, this.doorGroup);
+    this.scene.add(this.walls, this.parapet, this.baseboard, this.sill, this.lintel, this.glass, this.railLow, this.railHigh, this.doorGroup);
     this.updateFurniture(input.furniture);
     this.scene.add(this.furniture);
 
@@ -288,7 +336,10 @@ export class Viewer {
    * 창문 자리는 아래 벽(창턱), 위 벽(인방), 유리와 창틀로 나눠 만들고 높이는 applyHeights 에서 정한다.
    */
   private buildWalls() {
-    const { mask } = this.input;
+    // 난간 칸은 벽·창문에서 빼고 따로 낮게 세운다
+    const rails = this.rails;
+    const full = this.input.mask;
+    const mask = rails ? { ...full, data: full.data.map((v, i) => (rails[i] ? 0 : v)) } : full;
     const toBox = (r: Rect): Box => ({
       x0: (r.x - this.center.x) * this.mPerPx,
       x1: (r.x + r.w - this.center.x) * this.mPerPx,
@@ -312,17 +363,28 @@ export class Viewer {
     // 높이 1 로 만들고 그룹 크기로 늘인다
     const wallBoxes = mergeRects(mask, WALL).map(toBox);
     const walls = boxGeometry(wallBoxes, 1);
-    if (wallBoxes.length) {
+    const railBoxes = rails ? mergeRects({ ...full, data: rails }, WALL).map(toBox) : [];
+    if (railBoxes.length) {
+      const g = boxGeometry(railBoxes, 1);
+      this.parapet.add(mesh(g.side, side), mesh(g.top, material(SILL_TOP)));
+    }
+    const all = [...wallBoxes, ...railBoxes];
+    if (all.length) {
       this.bounds = {
-        x0: Math.min(...wallBoxes.map((b) => b.x0)),
-        x1: Math.max(...wallBoxes.map((b) => b.x1)),
-        z0: Math.min(...wallBoxes.map((b) => b.z0)),
-        z1: Math.max(...wallBoxes.map((b) => b.z1)),
+        x0: Math.min(...all.map((b) => b.x0)),
+        x1: Math.max(...all.map((b) => b.x1)),
+        z0: Math.min(...all.map((b) => b.z0)),
+        z1: Math.max(...all.map((b) => b.z1)),
       };
     } else {
       this.bounds = { x0: -this.planW / 2, x1: this.planW / 2, z0: -this.planD / 2, z1: this.planD / 2 };
     }
     this.walls.add(mesh(walls.side, side), mesh(walls.top, cap));
+    const grow = (b: Box): Box => ({ x0: b.x0 - BASEBOARD_T, x1: b.x1 + BASEBOARD_T, z0: b.z0 - BASEBOARD_T, z1: b.z1 + BASEBOARD_T });
+    const skirt = boxGeometry([...wallBoxes, ...mergeRects(mask, WINDOW).map(toBox)].map(grow), BASEBOARD_H);
+    skirt.top.dispose();
+    this.baseboard.add(mesh(skirt.side, material(BASEBOARD_COLOR, { roughness: 0.7 }), false));
+    this.baseboard.visible = false;
 
     const windows = mergeRects(mask, WINDOW).map(toBox);
     if (windows.length) {
@@ -509,6 +571,20 @@ export class Viewer {
     }
   }
 
+  /** 걷기를 시작할 때 현관 중문은 열어 둔다 (닫힌 문만 보며 시작하지 않게). 열린 문짝이 선 자리에 걸리면 닫아 둔다 */
+  private openInnerDoor() {
+    const inner = findInnerDoor(this.input.mask, this.input.doors, this.input.cmPx);
+    const d = inner && this.doors.find((v) => v.id === inner.id);
+    if (!d || d.open) return;
+    const set = (open: boolean) => {
+      d.open = open;
+      d.t = open ? 1 : 0;
+      d.pivot.rotation.y = d.baseYaw + d.openYaw * d.t;
+    };
+    set(true);
+    if (this.doorBlocks(this.camera.position.x, this.camera.position.z)) set(false);
+  }
+
   /** 문짝이 걷는 사람을 막는가 (문짝을 선분으로 본다) */
   private doorBlocks(x: number, z: number) {
     for (const d of this.doors) {
@@ -522,6 +598,76 @@ export class Viewer {
 
   private applyWallScale() {
     this.applyHeights(this.cutaway ? Math.min(1, this.wallHeight) : this.wallHeight);
+    this.applySurfaces();
+  }
+
+  /**
+   * 걸어볼 때는 도면 사진 대신 실제 바닥(마루·욕실 타일·다다미)을 깔고 천장을 덮어 집 안에 들어간 것처럼 보이게 한다.
+   * 위에서 볼 때는 도면 사진을 그대로 깐다 (벽이 도면과 맞는지 보는 용도).
+   */
+  private applySurfaces() {
+    const walk = this.mode === "walk";
+    if (walk) this.ensureWalkFloor();
+    const map = walk && this.walkFloor ? this.walkFloor.texture : this.floorTexture;
+    if (this.floorMat.map !== map) {
+      this.floorMat.map = map;
+      this.floorMat.needsUpdate = true;
+    }
+    if (this.ceiling) {
+      this.ceiling.visible = walk && !this.cutaway;
+      this.ceiling.position.y = Math.max(0.01, this.wallHeight - 0.002);
+    }
+    this.baseboard.visible = walk;
+    // 걸어볼 때: 하늘빛은 줄이고 머리 위 조명으로 밝힌다. 해는 창문으로 드는 정도만 남긴다
+    const roofed = walk && !this.cutaway;
+    this.hemi.intensity = roofed ? 1.2 : 1.5;
+    this.hemi.groundColor.set(roofed ? WALK_GROUND : ORBIT_GROUND);
+    (this.scene.background as THREE.Color).set(walk ? WALK_SKY : ORBIT_BACKGROUND);
+    this.sun.intensity = roofed ? 0.35 : 2.2;
+    this.lamp.intensity = roofed ? WALK_LAMP : 0;
+    // 가까운 벽이 조명에 하얗게 타지 않게 밝은 곳을 눌러 준다 (색은 거의 그대로)
+    const tone = roofed ? THREE.NeutralToneMapping : THREE.NoToneMapping;
+    if (this.renderer.toneMapping !== tone) this.renderer.toneMapping = tone;
+  }
+
+  private ensureWalkFloor() {
+    const { mask, cmPx, doors, tatami } = this.input;
+    const tubs = this.input.furniture.filter((f) => f.type === "bathtub");
+    const key = tubs.map((f) => `${Math.round(f.x)},${Math.round(f.y)}`).join(";");
+    if (this.walkFloor?.key === key) return;
+    const max = Math.min(4096, this.renderer.capabilities.maxTextureSize);
+    const { floor, indoor } = paintWalkFloor({
+      mask,
+      cmPx,
+      doors,
+      furniture: tubs,
+      tatami: tatami ?? [],
+      sky: this.sky,
+      paintMats: paintTatami,
+      maxTexture: max,
+    });
+    this.walkFloor?.texture.dispose();
+    const texture = new THREE.CanvasTexture(floor);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = Math.min(16, this.renderer.capabilities.getMaxAnisotropy());
+    this.walkFloor = { texture, key };
+    if (!this.ceiling) {
+      const alpha = indoor ? new THREE.CanvasTexture(indoor) : null;
+      const mat = new THREE.MeshStandardMaterial({
+        color: CEILING_COLOR,
+        // 천장은 바닥·벽에서 되비친 빛을 많이 받는다. 머리 위 조명만으로는 회색으로 가라앉아 조금 스스로 밝힌다
+        emissive: CEILING_COLOR,
+        emissiveIntensity: 0.35,
+        roughness: 1,
+        side: THREE.BackSide, // 바닥과 같은 방향으로 눕히고 아랫면을 보인다 (그림 방향이 바닥과 같다)
+        alphaMap: alpha,
+        alphaTest: alpha ? 0.5 : 0,
+      });
+      this.ceiling = new THREE.Mesh(new THREE.PlaneGeometry(this.planW, this.planD), mat);
+      this.ceiling.rotation.x = -Math.PI / 2;
+      this.ceiling.visible = false;
+      this.scene.add(this.ceiling);
+    }
   }
 
   /** 지금 보이는 벽 높이 h(m)에 맞춰 벽과 창문 조각의 높이를 정한다 (낮은 벽 보기, 시작 장면 포함) */
@@ -536,6 +682,7 @@ export class Viewer {
       g.position.y = y;
       g.scale.y = Math.max(0.001, height);
     };
+    place(this.parapet, 0, Math.min(PARAPET_H, H));
     place(this.sill, 0, sill);
     place(this.lintel, top, H - top);
     place(this.glass, sill, top - sill);
@@ -679,15 +826,18 @@ export class Viewer {
     this.mode = mode;
     this.cameraTween = null;
     this.applyFov();
+    this.applySurfaces();
     if (mode === "walk") {
       this.controls.enabled = false;
-      const start = pickWalkStart(this.input.mask, this.input.furniture, this.input.cmPx);
+      // 현관문을 찾으면 그 안쪽에서 시작한다
+      const start = pickWalkStart(this.input.mask, this.input.furniture, this.input.cmPx, this.input.doors);
       const p = this.toWorld(start.x, start.y);
       this.camera.position.set(p.x, EYE, p.z);
       // 카메라 정면 (-sin yaw, -cos yaw) 이 도면 방향 (dirX, dirY) 가 되도록
       this.yaw = Math.atan2(-start.dirX, -start.dirY);
       this.pitch = -0.05;
       this.applyLook();
+      this.openInnerDoor();
     } else {
       this.controls.enabled = true;
       this.resetView(false);
@@ -696,9 +846,17 @@ export class Viewer {
     this.emitDoors(true);
   }
 
-  /** 걸어볼 때는 방 안이 넉넉히 보이게 시야를 넓힌다 (세로 화면은 더) */
+  /**
+   * 걸어볼 때는 사람 눈처럼 가로로 넓게 본다 (가로 WALK_HFOV 도).
+   * 세로 화면은 세로 시야가 너무 커져 벽이 휘어 보이지 않게 WALK_VFOV_MAX 에서 멈춘다.
+   */
   private applyFov() {
-    const fov = this.mode === "walk" ? (this.camera.aspect < 1 ? 80 : 68) : 50;
+    let fov = 50;
+    if (this.mode === "walk") {
+      const half = (WALK_HFOV * Math.PI) / 360;
+      const v = (2 * Math.atan(Math.tan(half) / Math.max(0.1, this.camera.aspect)) * 180) / Math.PI;
+      fov = Math.round(Math.min(WALK_VFOV_MAX, Math.max(WALK_VFOV_MIN, v)) * 10) / 10;
+    }
     if (this.camera.fov !== fov) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
@@ -815,6 +973,8 @@ export class Viewer {
     }
 
     if (this.mode === "walk") {
+      const p = this.camera.position;
+      this.lamp.position.set(p.x, Math.max(EYE, this.wallHeight - 0.3), p.z);
       let fx = this.moveInput.x;
       let fy = this.moveInput.y;
       if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) fy += 1;
@@ -1188,6 +1348,8 @@ export class Viewer {
     });
     for (const m of this.ownMaterials) m.dispose();
     this.floorTexture.dispose();
+    this.walkFloor?.texture.dispose();
+    this.ceiling?.material.alphaMap?.dispose();
     disposeMaterials();
     this.renderer.dispose();
     this.renderer.domElement.remove();
@@ -1233,4 +1395,58 @@ function boxGeometry(boxes: Box[], h: number) {
     return g;
   };
   return { side: make(side, sideN), top: make(top, topN) };
+}
+
+/** 다다미 색: 골풀 돗자리, 가장자리 천(헤리), 이음매 */
+const TATAMI_FACE = ["#d3c98f", "#cbc287"];
+const TATAMI_WEAVE = "rgba(110, 98, 52, 0.22)";
+const TATAMI_HERI = "#2f362c";
+const TATAMI_SEAM = "rgba(60, 52, 30, 0.55)";
+/** 헤리 폭, 돗자리 줄 간격 cm */
+const HERI_CM = 3;
+const WEAVE_CM = 2;
+
+/**
+ * 바닥 그림의 다다미 자리에 다다미를 그린다.
+ * 골풀 줄은 짧은 변과 나란히, 헤리(검은 천)는 긴 두 변을 따라 그린다. 이웃한 장은 결 방향이 달라 밝기가 조금 다르다.
+ */
+function paintTatami(ctx: CanvasRenderingContext2D, mats: Rect[], cmPx: number) {
+  if (!mats.length || !(cmPx > 0)) return;
+  const heri = Math.max(1, HERI_CM / cmPx);
+  const step = Math.max(2, WEAVE_CM / cmPx);
+  mats.forEach((m, k) => {
+    const long = Math.max(m.w, m.h);
+    const short = Math.min(m.w, m.h);
+    // 반 장(정사각형)도 한쪽 두 변에 헤리를 둔다
+    const horizontal = m.w >= m.h;
+    ctx.save();
+    ctx.fillStyle = TATAMI_FACE[k % 2];
+    ctx.fillRect(m.x, m.y, m.w, m.h);
+    ctx.strokeStyle = TATAMI_WEAVE;
+    ctx.lineWidth = Math.max(0.6, step * 0.25);
+    ctx.beginPath();
+    for (let t = step; t < long; t += step) {
+      if (horizontal) {
+        ctx.moveTo(m.x + t, m.y);
+        ctx.lineTo(m.x + t, m.y + m.h);
+      } else {
+        ctx.moveTo(m.x, m.y + t);
+        ctx.lineTo(m.x + m.w, m.y + t);
+      }
+    }
+    ctx.stroke();
+    ctx.fillStyle = TATAMI_HERI;
+    const band = Math.min(heri, short / 6);
+    if (horizontal) {
+      ctx.fillRect(m.x, m.y, m.w, band);
+      ctx.fillRect(m.x, m.y + m.h - band, m.w, band);
+    } else {
+      ctx.fillRect(m.x, m.y, band, m.h);
+      ctx.fillRect(m.x + m.w - band, m.y, band, m.h);
+    }
+    ctx.strokeStyle = TATAMI_SEAM;
+    ctx.lineWidth = Math.max(0.8, 0.4 / cmPx);
+    ctx.strokeRect(m.x, m.y, m.w, m.h);
+    ctx.restore();
+  });
 }

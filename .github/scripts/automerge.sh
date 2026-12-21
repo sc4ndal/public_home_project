@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PR 자동 병합. 폴더별 테스트 워크플로(floorplan.yml 등)의 automerge 작업이 부른다.
+# PR 자동 병합. 테스트 워크플로(floorplan.yml, pages.yml)의 automerge 작업이 부른다.
 #
 # 이 PR 의 head 커밋에 대해 pull_request 로 돈 모든 워크플로가 끝나고 통과했을 때만 PR 의 대상 브랜치로 스쿼시 병합한다.
 # 두 폴더를 함께 바꾼 PR 은 워크플로가 둘 돌므로, 먼저 끝난 쪽은 기다리고 마지막에 끝난 쪽이 병합한다.
@@ -7,6 +7,7 @@
 #
 # 필요한 환경 변수: GH_TOKEN, REPO(owner/name), PR(번호), HEAD_SHA(테스트한 커밋)
 # DRY_RUN=1 이면 병합하지 않고 판단만 출력한다. WAIT_SECONDS 는 아래 참고.
+# 이번 실행이 병합했으면 GITHUB_OUTPUT 에 merged=true 를 남긴다 (배포는 병합한 쪽 한 곳에서만 시작하도록).
 # 자동 병합 작업의 이름은 반드시 automerge 로 둔다 (아래에서 이 이름의 작업은 검사 대상에서 뺀다).
 set -euo pipefail
 
@@ -44,7 +45,7 @@ scan() {
   done < <(jq -r '.[] | [.id, .name] | @tsv' <<<"$runs")
 }
 
-# WAIT_SECONDS 를 주면 automerge 작업이 없는 다른 워크플로(예: pages.yml 빌드)가 끝날 때까지 그만큼 기다린다
+# WAIT_SECONDS 를 주면 automerge 작업이 없는 다른 워크플로가 끝날 때까지 그만큼 기다린다
 deadline=$(( $(date +%s) + ${WAIT_SECONDS:-0} ))
 while :; do
   scan
@@ -66,6 +67,7 @@ if [ "${DRY_RUN:-}" = 1 ]; then
 fi
 
 if gh api -X PUT "repos/$REPO/pulls/$PR/merge" -f merge_method=squash -f sha="$HEAD_SHA" --jq .message; then
+  echo "merged=true" >> "${GITHUB_OUTPUT:-/dev/null}"
   exit 0
 fi
 # 다른 워크플로의 automerge 가 같은 순간에 먼저 병합했을 수 있다

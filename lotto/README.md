@@ -14,6 +14,7 @@ lotto/
     js/stats.js            통계 계산 (출현 횟수, 미출현, 동반 출현, 조합 모양, 카이제곱 검정)
     js/predict.js          번호 고르기 알고리즘 6가지
     js/backtest.js         지난 회차로 알고리즘 시험 (워커에서 실행)
+    js/frame-guard.js      다른 사이트 안(iframe)에서는 화면을 그리지 않음 (클릭재킹 방지, 저장소 README 보안 참고)
     data/draws.json        1회부터 최신 회차까지 당첨번호
   tests/                   Node 내장 테스트, Python unittest, Playwright 화면 테스트
 ```

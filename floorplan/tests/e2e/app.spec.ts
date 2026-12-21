@@ -105,6 +105,15 @@ test("샘플: 가구가 놓인 도면을 3D로 보고 걸어 본다", async ({ p
   await page.getByRole("button", { name: "모든 문 열기" }).click();
   await expect(page.getByText("문 9개 · 열림 9")).toBeVisible();
 
+  // 문을 다 닫아도 걸어보기를 시작하면 현관 중문은 열려 있다
+  await page.keyboard.press("f");
+  await expect(page.getByText("문 9개 · 열림 0")).toBeVisible();
+  await page.getByRole("radio", { name: "걸어보기" }).click();
+  await expect(page.getByText("문 9개 · 열림 1")).toBeVisible();
+  await page.getByRole("radio", { name: "둘러보기" }).click();
+  await page.getByRole("button", { name: "모든 문 열기" }).click();
+  await expect(page.getByText("문 9개 · 열림 9")).toBeVisible();
+
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "사진 저장" }).click();
   const file = await (await download).path();
@@ -247,6 +256,26 @@ test("사진 올리기 → 축척 → 벽 고치기 → 가구 → 되돌리기 
   await page.getByRole("button", { name: "되돌리기" }).click();
   await expect.poll(() => windowCells(page)).toBe(windows);
 
+  // 집 밖 도구: 침실을 눌러 집 밖으로, 다시 눌러 집 안으로. 자동으로 되돌리기
+  const plan = page.getByTestId("plan");
+  const outside = async () => Number(await plan.getAttribute("data-outside-cells"));
+  await page.getByRole("radio", { name: "집 밖" }).click();
+  await expect(page.getByText(/마루색/)).toBeVisible();
+  await expect(plan).toHaveAttribute("data-outside-cells", /\d+/);
+  const before = await outside();
+  const bedroom = await planToScreen(page, 1000, 800, 700, 560);
+  await page.mouse.click(bedroom.x, bedroom.y);
+  await expect(plan).toHaveAttribute("data-area-marks", "1");
+  await expect.poll(outside).toBeGreaterThan(before + 150_000);
+  await expect(page.getByText("손으로 바꾼 칸 1개")).toBeVisible();
+  await page.mouse.click(bedroom.x, bedroom.y);
+  await expect.poll(outside).toBe(before);
+  await expect(plan).toHaveAttribute("data-area-marks", "1");
+  await page.getByRole("button", { name: "자동으로 되돌리기" }).click();
+  await expect(plan).toHaveAttribute("data-area-marks", "0");
+  await page.mouse.click(bedroom.x, bedroom.y);
+  await expect.poll(outside).toBeGreaterThan(before + 150_000);
+
   await page.getByRole("button", { name: "다음: 가구 놓기" }).click();
   await page.getByRole("button", { name: /퀸 침대/ }).click();
   const name = page.getByLabel("가구 이름");
@@ -265,6 +294,7 @@ test("사진 올리기 → 축척 → 벽 고치기 → 가구 → 되돌리기 
   await expect(page.getByText("놓은 가구 1개")).toBeVisible();
   await expect.poll(() => wallCells(page)).toBe(detected);
   expect(await windowCells(page)).toBe(windows);
+  await expect(page.getByTestId("plan")).toHaveAttribute("data-area-marks", "1");
 
   await page.getByRole("button", { name: "목록으로" }).click();
   await expect(page.getByText("우리집")).toBeVisible();

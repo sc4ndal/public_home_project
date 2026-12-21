@@ -1,6 +1,9 @@
 /** 화면 좌표가 아닌 도면 이미지의 픽셀 좌표 */
 export type Point = { x: number; y: number };
 
+/** 도면 이미지 픽셀 네모 (x, y 는 왼쪽 위) */
+export type Rect = { x: number; y: number; w: number; h: number };
+
 export type Calibration = {
   a: Point;
   b: Point;
@@ -20,7 +23,8 @@ export type DetectParams = {
 };
 
 /** filled: 벽을 칠한 도면, outline: 벽을 얇은 선 두 줄로 그린 도면 */
-export type WallStyle = "auto" | "filled" | "outline";
+/** filled: 칠한 벽, outline: 두 줄 벽 (outline.ts), lines: 실제보다 얇은 한 줄·붙은 두 줄 선 벽 (linewalls.ts) */
+export type WallStyle = "auto" | "filled" | "outline" | "lines";
 
 export type Furniture = {
   id: string;
@@ -40,6 +44,8 @@ export type Furniture = {
   elevation?: number;
   /** "wall": 벽에 붙여 쓰는 물건 (끌어다 놓으면 가까운 벽에 붙는다) */
   mount?: "wall";
+  /** 도면의 욕조 표시를 보고 자동으로 놓았다. 옮기거나 고치면 없어지고, 남아 있으면 벽을 다시 찾을 때 새로 놓는다 */
+  auto?: true;
 };
 
 /**
@@ -54,6 +60,12 @@ export type Door = {
   /** 벽 두께 (도면 픽셀) */
   thickness: number;
 };
+
+/**
+ * 집 안·집 밖을 손으로 정한 자리. 이 점이 든 칸(벽·창문·닫힌 문으로 나뉜 곳)을 outside 면 집 밖(시멘트 바닥, 천장 없음),
+ * 아니면 집 안으로 본다. 자동으로 가린 집 밖보다 앞선다.
+ */
+export type AreaMark = { x: number; y: number; outside: boolean };
 
 /** 벽 마스크. 도면 이미지와 같은 크기이며 0 빈칸, 1 벽, 2 창문이다. */
 export type WallMask = {
@@ -80,6 +92,10 @@ export type Project = {
   windowSill: number;
   furniture: Furniture[];
   doors: Door[];
+  /** 도면에서 찾은 다다미 한 장 한 장. 3D 바닥에 다다미를 깐다 */
+  tatami: Rect[];
+  /** 손으로 정한 집 안·집 밖 */
+  areaMarks: AreaMark[];
   thumbnail: string;
 };
 

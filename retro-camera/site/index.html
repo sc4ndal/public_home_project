@@ -2,6 +2,9 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8">
+  <!-- 보안 정책(CSP). GitHub Pages 는 응답 헤더를 바꿀 수 없어 meta 로 넣는다. 끼워 넣기(클릭재킹)는 frame-guard.js 가 막는다 -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <script src="frame-guard.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>한롤 · 레트로 필름 카메라</title>
   <meta name="description" content="한 롤에 36컷. 렌즈와 필름을 골라 찍는 레트로 필름 카메라 아이폰 앱 한롤의 소개와 설치 안내">

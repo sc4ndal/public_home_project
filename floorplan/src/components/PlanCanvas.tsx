@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, type Ref } from "react";
 import { doorFrame, leafTip, pickDoor } from "../lib/doors";
 import { corners, pick } from "../lib/furniture";
-import type { Door, Furniture, Point, WallMask } from "../lib/types";
+import type { AreaMark, Door, Furniture, Point, WallMask } from "../lib/types";
 import { paintCapsule, WALL, WINDOW, type Cell } from "../lib/walls";
 
-export type Tool = "pan" | "calibrate" | "brush" | "erase" | "wall" | "window" | "door" | "furniture";
+export type Tool = "pan" | "calibrate" | "brush" | "erase" | "wall" | "window" | "door" | "area" | "furniture";
 
 export type PlanCanvasHandle = {
   fit(): void;
@@ -40,6 +40,12 @@ type Props = {
   /** 문 도구: 경첩 a 에서 반대쪽 끝 b 까지 문을 그었다 */
   onDoor?: (a: Point, b: Point) => void;
   onSelectDoor?: (id: string | null) => void;
+  /** 집 밖 칸 (1). 주면 집 안은 마루색, 집 밖은 회색으로 칠한다 (집 밖 도구) */
+  areas?: Uint8Array | null;
+  /** 손으로 정한 집 안·집 밖 자리 */
+  areaMarks?: AreaMark[];
+  /** 집 밖 도구: 끌지 않고 누른 도면 점 */
+  onArea?: (p: Point) => void;
   onSelect?: (id: string | null) => void;
   onMove?: (id: string, x: number, y: number, done: boolean) => void;
   onRotate?: (id: string, deg: number, done: boolean) => void;
@@ -51,6 +57,7 @@ type Gesture =
   | { kind: "stroke"; last: Point; value: 0 | 1 }
   | { kind: "wall"; a: Point; b: Point; value: Cell }
   | { kind: "door"; a: Point; b: Point; start: Point }
+  | { kind: "tap"; screen: Point; pt: Point }
   | { kind: "move"; id: string; dx: number; dy: number; x: number; y: number }
   | { kind: "rotate"; id: string; deg: number }
   | { kind: "calib"; which: "a" | "b"; p: Point };
@@ -61,6 +68,10 @@ const MIN_SCALE = 0.05;
 const MAX_SCALE = 16;
 const ROTATE_HANDLE_GAP = 26; // 화면 px
 const DOOR_RGB = "217,119,6";
+/** 집 밖 도구: 집 안(마루색)과 집 밖(회색) */
+const INDOOR_RGBA = [214, 170, 110, 70];
+const OUTDOOR_RGBA = [70, 74, 82, 120];
+const TAP_SLOP = 6; // 화면 px: 이만큼 움직이면 누르기가 아니라 끌기(이동)다
 
 /**
  * 도면 편집 캔버스. 도면 이미지, 벽 표시, 가구, 축척 점을 그리고 손가락·마우스 조작을 처리한다.
@@ -73,6 +84,7 @@ export function PlanCanvas(props: Props) {
   const view = useRef({ scale: 1, ox: 0, oy: 0, touched: false });
   const wrapSize = useRef({ w: 0, h: 0 });
   const overlay = useRef<{ canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D; img: ImageData } | null>(null);
+  const areaLayer = useRef<HTMLCanvasElement | null>(null);
   const live = useRef(props);
   live.current = props;
   const pointers = useRef(new Map<number, Point>());
@@ -107,7 +119,20 @@ export function PlanCanvas(props: Props) {
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, p.bitmap.width, p.bitmap.height);
     ctx.drawImage(p.bitmap, 0, 0);
+    if (p.areas && areaLayer.current) ctx.drawImage(areaLayer.current, 0, 0);
     if (p.showWalls && overlay.current) ctx.drawImage(overlay.current.canvas, 0, 0);
+    // 손으로 정한 집 안·집 밖 자리
+    if (p.areas) {
+      for (const m of p.areaMarks ?? []) {
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, 6 / scale, 0, Math.PI * 2);
+        ctx.fillStyle = m.outside ? "#464a52" : "#c08a45";
+        ctx.fill();
+        ctx.lineWidth = 2 / scale;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+      }
+    }
 
     // 가구 (도면 좌표)
     const cm = p.cmPx;
@@ -383,6 +408,28 @@ export function PlanCanvas(props: Props) {
     [fit, zoomAt, paintOverlay, requestDraw],
   );
 
+  // 집 안·집 밖 그림
+  useEffect(() => {
+    const { areas, mask } = live.current;
+    if (!areas) {
+      areaLayer.current = null;
+      requestDraw();
+      return;
+    }
+    const c = document.createElement("canvas");
+    c.width = mask.width;
+    c.height = mask.height;
+    const ctx = c.getContext("2d")!;
+    const img = ctx.createImageData(mask.width, mask.height);
+    for (let i = 0; i < areas.length; i++) {
+      if (mask.data[i]) continue;
+      img.data.set(areas[i] ? OUTDOOR_RGBA : INDOOR_RGBA, i * 4);
+    }
+    ctx.putImageData(img, 0, 0);
+    areaLayer.current = c;
+    requestDraw();
+  }, [props.areas, requestDraw]);
+
   // 벽 마스크가 바뀌면 다시 칠한다
   useEffect(() => {
     paintOverlay();
@@ -452,6 +499,7 @@ export function PlanCanvas(props: Props) {
     else if (g.kind === "move") p.onMove?.(g.id, g.x, g.y, true);
     else if (g.kind === "rotate") p.onRotate?.(g.id, g.deg, true);
     else if (g.kind === "calib") p.onCalibPoint?.(g.which, g.p, true);
+    else if (g.kind === "tap" && !cancel) p.onArea?.(g.pt);
     else if (g.kind === "wall" && !cancel) {
       const len = Math.hypot(g.b.x - g.a.x, g.b.y - g.a.y);
       if (len * view.current.scale >= 6) p.onWall?.(g.a, g.b, g.value);
@@ -528,6 +576,9 @@ export function PlanCanvas(props: Props) {
       case "door":
         gesture.current = { kind: "door", a: pt, b: pt, start: pt };
         break;
+      case "area":
+        gesture.current = { kind: "tap", screen: s, pt };
+        break;
       case "furniture": {
         const cm = p.cmPx;
         const sel = p.furniture.find((f) => f.id === p.selectedId);
@@ -584,6 +635,14 @@ export function PlanCanvas(props: Props) {
         g.last = s;
         requestDraw();
         break;
+      case "tap":
+        // 끌면 누르기가 아니라 도면 옮기기
+        if (Math.hypot(s.x - g.screen.x, s.y - g.screen.y) > TAP_SLOP) {
+          view.current = { ...view.current, ox: view.current.ox + s.x - g.screen.x, oy: view.current.oy + s.y - g.screen.y, touched: true };
+          gesture.current = { kind: "pan", last: s };
+          requestDraw();
+        }
+        break;
       case "stroke":
         paintAt(g.last, pt, g.value);
         g.last = pt;
@@ -634,6 +693,7 @@ export function PlanCanvas(props: Props) {
     if (gesture.current?.kind === "pan") cursor = "grabbing";
     else if (p.tool === "calibrate" || p.tool === "wall" || p.tool === "window" || p.tool === "door") cursor = "crosshair";
     else if (p.tool === "brush" || p.tool === "erase") cursor = "none";
+    else if (p.tool === "area") cursor = "pointer";
     else if (p.tool === "furniture" && p.cmPx) {
       const pt = toPlan(s.x, s.y);
       cursor = pick(p.furniture, pt, p.cmPx, 6 / view.current.scale) ? "move" : "default";

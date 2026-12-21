@@ -1,10 +1,12 @@
-import { AppWindow, ArrowLeftRight, ArrowUpDown, BrickWall, Brush, Copy, DoorOpen, Eraser, Hand, PenLine, RotateCcw, RotateCw, Trash2 } from "lucide-react";
+import { AppWindow, ArrowLeftRight, ArrowUpDown, BrickWall, Brush, Copy, DoorOpen, Eraser, Hand, PenLine, RotateCcw, RotateCw, Sun, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { CATALOG, CATEGORIES, COLOR_SWATCHES, SIZE_LIMITS, type CatalogItem, type Category } from "../lib/catalog";
 import { formatMeters, isPlausibleScale, planSizeMeters } from "../lib/scale";
-import type { DetectParams, Door, Furniture, Point } from "../lib/types";
+import type { DetectParams, Door, Furniture, Point, WallStyle } from "../lib/types";
 import type { Tool } from "./PlanCanvas";
 import { Button, NumberField, Notice, Segmented, Slider, cn } from "./ui";
+
+const STYLE_NAMES: Record<Exclude<WallStyle, "auto">, string> = { filled: "칠한 벽", outline: "두 줄 선", lines: "가는 선" };
 
 export function PanelTitle({ step, title, children }: { step: number; title: string; children?: React.ReactNode }) {
   return (
@@ -117,6 +119,7 @@ export function WallsPanel({
   onDetect,
   detecting,
   usedStyle,
+  usedThreshold,
   manualEdits,
   onRedetect,
   onNext,
@@ -125,7 +128,21 @@ export function WallsPanel({
   onDoorFlipSide,
   onDoorFlipHinge,
   onDoorDelete,
+  tatamiCount,
+  tubCount,
+  onClearTatami,
+  areaLeaked,
+  areaMarkCount,
+  onClearAreaMarks,
 }: {
+  /** 집 밖 도구: 자동으로 집 밖을 가리지 못했는가, 손으로 바꾼 칸 수 */
+  areaLeaked: boolean;
+  areaMarkCount: number;
+  onClearAreaMarks: () => void;
+  /** 찾은 다다미 장 수, 자동으로 놓은 욕조 수 */
+  tatamiCount: number;
+  tubCount: number;
+  onClearTatami: () => void;
   doorCount: number;
   selectedDoor: Door | null;
   onDoorFlipSide: () => void;
@@ -142,13 +159,17 @@ export function WallsPanel({
   detect: DetectParams;
   onDetect: (d: DetectParams) => void;
   detecting: boolean;
-  usedStyle: "filled" | "outline" | null;
+  usedStyle: Exclude<WallStyle, "auto"> | null;
+  /** 자동이 실제로 쓴 어두운 정도 (연한 회색 벽 도면이면 슬라이더 값보다 높다) */
+  usedThreshold: number | null;
   manualEdits: boolean;
   onRedetect: () => void;
   onNext: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const style = detect.style ?? "auto";
+  /** 자동이 슬라이더와 다른 어두운 정도를 골랐으면 그 값 */
+  const autoThreshold = style === "auto" && usedThreshold !== null && usedThreshold !== detect.threshold ? usedThreshold : null;
   return (
     <div>
       <PanelTitle step={2} title="벽 확인하고 고치기">
@@ -168,6 +189,7 @@ export function WallsPanel({
           { value: "door", label: "문", icon: <DoorOpen className="size-4" /> },
           { value: "brush", label: "칠하기", icon: <Brush className="size-4" /> },
           { value: "erase", label: "지우기", icon: <Eraser className="size-4" /> },
+          { value: "area", label: "집 밖", icon: <Sun className="size-4" /> },
         ]}
       />
 
@@ -182,6 +204,24 @@ export function WallsPanel({
           <Slider label="붓 크기" value={brushCm} min={2} max={60} unit="cm" onChange={onBrushCm} />
         )}
         {tool === "pan" && <p className="text-[14px] text-ink-3">끌어서 도면을 옮기고, 두 손가락이나 휠로 확대해요.</p>}
+        {tool === "area" && (
+          <div className="space-y-2">
+            <p className="text-[14px] text-ink-2">
+              <span className="font-medium text-[#9a6a2c]">마루색</span>은 집 안,{" "}
+              <span className="font-medium text-ink">회색</span>은 집 밖이에요. 걸어볼 때 집 밖은 시멘트 바닥에 천장이 없어요. 칸을 누르면 집 안과 집 밖이 바뀌어요.
+            </p>
+            {areaLeaked && <Notice tone="warn">벽 틈이 커서 집 밖을 자동으로 가리지 못했어요. 발코니 같은 집 밖 칸을 눌러 주세요.</Notice>}
+            <p className="text-[13px] text-ink-3">방이 바깥과 함께 바뀌면 빠진 벽·창문·문을 먼저 그려 주세요.</p>
+            {areaMarkCount > 0 && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[13px] text-ink-3">손으로 바꾼 칸 {areaMarkCount}개</span>
+                <Button size="sm" onClick={onClearAreaMarks}>
+                  자동으로 되돌리기
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
         {tool === "door" && (
           <div className="space-y-2">
             <p className="text-[14px] text-ink-3">
@@ -209,6 +249,21 @@ export function WallsPanel({
         <input type="checkbox" checked={showWalls} onChange={(e) => onShowWalls(e.target.checked)} className="size-5 accent-[var(--color-accent)]" />
       </label>
 
+      {(tatamiCount > 0 || tubCount > 0) && (
+        <div role="status" className="mt-2 flex items-center justify-between gap-2 rounded-xl bg-accent-soft px-3 py-2 text-[13px] leading-snug text-accent-ink">
+          <span>
+            {/* 마지막 낱말이 '개'(받침 없음)면 '를', '장'이면 '을' */}
+            도면에서 {[tatamiCount > 0 && `다다미 ${tatamiCount}장`, tubCount > 0 && `욕조 ${tubCount}개`].filter(Boolean).join(", ")}
+            {tubCount > 0 ? "를" : "을"} 찾아 3D에 놓았어요.
+          </span>
+          {tatamiCount > 0 && (
+            <Button size="sm" onClick={onClearTatami} className="shrink-0">
+              다다미 빼기
+            </Button>
+          )}
+        </div>
+      )}
+
       <div className="mt-2 rounded-xl border border-line">
         <button
           type="button"
@@ -230,11 +285,13 @@ export function WallsPanel({
                   { value: "auto", label: "자동" },
                   { value: "filled", label: "칠한 벽" },
                   { value: "outline", label: "두 줄 선" },
+                  { value: "lines", label: "가는 선" },
                 ]}
               />
               <p className="mt-1.5 text-[13px] text-ink-3">
-                벽을 진하게 칠한 도면은 칠한 벽, 벽을 얇은 선 두 줄로 그린 도면(일본·CAD 도면)은 두 줄 선이에요.
-                {style === "auto" && usedStyle && ` 지금은 ${usedStyle === "outline" ? "두 줄 선" : "칠한 벽"}으로 찾았어요.`}
+                벽을 진하게 칠한 도면은 칠한 벽, 벽을 얇은 선 두 줄로 그린 도면(일본·CAD 도면)은 두 줄 선이에요. 작은 광고
+                사진처럼 벽이 글자만큼 가는 선이면 가는 선을 고르세요.
+                {style === "auto" && usedStyle && ` 지금은 ${STYLE_NAMES[usedStyle]}${autoThreshold ? `(어두운 정도 ${autoThreshold})` : ""}으로 찾았어요.`}
               </p>
             </div>
             <Slider
@@ -243,7 +300,11 @@ export function WallsPanel({
               min={30}
               max={230}
               onChange={(v) => onDetect({ ...detect, threshold: v })}
-              hint="벽이 덜 잡히면 올리고, 글자까지 잡히면 내려요."
+              hint={
+                autoThreshold
+                  ? `자동은 벽을 연한 회색으로 칠한 도면이라 ${autoThreshold}로 올려 찾았어요. 이 값 그대로 쓰려면 벽 모양을 칠한 벽으로 고르세요.`
+                  : "벽이 덜 잡히면 올리고, 글자까지 잡히면 내려요."
+              }
             />
             <Slider
               label="최소 벽 두께"

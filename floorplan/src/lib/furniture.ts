@@ -1,5 +1,5 @@
-import type { CatalogItem } from "./catalog";
-import type { Furniture, Point, WallMask } from "./types";
+import { CATALOG, SIZE_LIMITS, type CatalogItem } from "./catalog";
+import type { Furniture, Point, Rect, WallMask } from "./types";
 import { integral, WALL } from "./walls";
 
 export function newId() {
@@ -222,4 +222,65 @@ export function findConflicts(list: Furniture[], mask: WallMask, cmPx: number, s
 
 export function normalizeRotation(deg: number) {
   return ((Math.round(deg) % 360) + 360) % 360;
+}
+
+/** 사용자가 손댄 가구: 자동으로 놓았다는 표시를 뗀다 */
+export function touched(f: Furniture): Furniture {
+  if (!f.auto) return f;
+  const copy = { ...f };
+  delete copy.auto;
+  return copy;
+}
+
+/**
+ * 도면에서 찾은 욕조 자리(boxes, 도면 픽셀)에 욕조를 놓는다.
+ * 전에 자동으로 놓고 손대지 않은 욕조는 지우고 새로 놓는다. 이미 욕조가 놓인 자리는 건너뛴다.
+ * 수도꼭지가 있는 쪽(등)은 더 가까운 벽을 본다.
+ */
+export function placeAutoTubs(furniture: Furniture[], boxes: Rect[], mask: WallMask, cmPx: number | null): Furniture[] {
+  const kept = furniture.filter((f) => !f.auto);
+  const item = CATALOG.find((i) => i.type === "bathtub");
+  if (!item || !cmPx) return kept;
+  const tubs = kept.filter((f) => f.type === "bathtub");
+  const size = (px: number) => Math.min(SIZE_LIMITS.max, Math.max(SIZE_LIMITS.min, Math.round(px * cmPx)));
+  const added: Furniture[] = [];
+  for (const b of boxes) {
+    const cx = b.x + b.w / 2;
+    const cy = b.y + b.h / 2;
+    if (tubs.some((t) => Math.abs(t.x - cx) <= b.w / 2 && Math.abs(t.y - cy) <= b.h / 2)) continue;
+    const horizontal = b.w >= b.h;
+    const f = createFurniture(item, { x: Math.round(cx * 10) / 10, y: Math.round(cy * 10) / 10 });
+    f.w = size(horizontal ? b.w : b.h);
+    f.d = size(horizontal ? b.h : b.w);
+    f.rotation = tubFacing(b, horizontal, mask);
+    f.auto = true;
+    added.push(f);
+  }
+  return [...kept, ...added];
+}
+
+/** 긴 두 변 가운데 벽이 더 가까운 쪽으로 등을 돌린 회전 (0: 위, 90: 오른쪽, 180: 아래, 270: 왼쪽) */
+function tubFacing(b: Rect, horizontal: boolean, mask: WallMask) {
+  const { width, height, data } = mask;
+  const reach = Math.max(b.w, b.h);
+  // (x, y) 에서 (dx, dy) 쪽으로 벽까지 칸 수. 없으면 reach
+  const gap = (x: number, y: number, dx: number, dy: number) => {
+    for (let k = 0; k < reach; k++) {
+      const xx = Math.round(x + dx * k);
+      const yy = Math.round(y + dy * k);
+      if (xx < 0 || yy < 0 || xx >= width || yy >= height) return reach;
+      if (data[yy * width + xx] === WALL) return k;
+    }
+    return reach;
+  };
+  const along = [0.25, 0.5, 0.75];
+  const sum = (fn: (t: number) => number) => along.reduce((s, t) => s + fn(t), 0);
+  if (horizontal) {
+    const up = sum((t) => gap(b.x + b.w * t, b.y - 1, 0, -1));
+    const down = sum((t) => gap(b.x + b.w * t, b.y + b.h, 0, 1));
+    return up <= down ? 0 : 180;
+  }
+  const left = sum((t) => gap(b.x - 1, b.y + b.h * t, -1, 0));
+  const right = sum((t) => gap(b.x + b.w, b.y + b.h * t, 1, 0));
+  return right <= left ? 90 : 270;
 }
