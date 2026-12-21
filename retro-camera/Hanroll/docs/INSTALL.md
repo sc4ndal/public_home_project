@@ -50,6 +50,7 @@
    - 소스가 안 열리면: Safari로 [최신 릴리스 Hanroll.ipa](https://github.com/sc4ndal/public_home_project/releases/latest/download/Hanroll.ipa)를 받아 `파일` 앱에서 SideStore로 공유하거나, SideStore → My Apps → `+`로 고른다.
 5. **자동 갱신:** LocalDevVPN에서 Connect On Demand 켜기 → 단축어 앱 → 자동화 → 매일(예: 밤 충전 중) SideStore "Refresh All Apps" 실행. 처음 한 번은 단축어를 직접 실행해 권한을 허용한다. SideStore 자신도 함께 갱신된다.
 6. **새 버전 설치:** 새 릴리스가 나오면 SideStore → My Apps에 업데이트가 뜬다 → UPDATE(앱 안 사진 유지, 같은 Apple ID 기준). 안 뜨면 Sources 화면을 당겨 새로고침한다.
+   - 한롤도 앱을 열 때(6시간에 한 번) 이 소스를 확인해 새 버전이 있으면 "새 버전이 나왔어요" 안내를 한 번 띄운다. "업데이트"를 누르면 SideStore가 열린다(없으면 릴리스 페이지).
 
 주의(iOS 26.4 이상·iOS 27, 2026-12 기준 사용자 보고. 공식 해결책 아님):
 - iOS 27에서 단축어의 "Refresh All Apps"가 SideStore가 실행 중이 아니면 "You are not signed in"으로 실패한다는 이슈(SideStore #1584)가 있다. 자동화를 **"앱 열기: SideStore" → "대기 5초" → "Refresh All Apps"** 순서로 만든다.

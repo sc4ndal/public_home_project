@@ -168,6 +168,48 @@ final class ShootingModesAppTests: XCTestCase {
         }
     }
 
+    func testUpdateBannerShownOncePerNewVersion() throws {
+        let suite = "hanroll.tests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let json = #"{"apps":[{"bundleIdentifier":"com.example.hanroll.app","versions":[{"version":"0.3.2","buildVersion":"31"}]}]}"#
+        var fetches = 0
+        var reply: Data? = Data(json.utf8)
+        let model = AppModel(camera: SimulatedCameraService(), photos: FakePhotos(), store: nil,
+                             catalog: try Catalog.bundled(), defaults: defaults,
+                             fetchUpdateSource: { _, done in fetches += 1; done(reply) })
+        let t0 = Date(timeIntervalSince1970: 2_000_000_000)
+
+        // 받기 실패: 알림 없음, 시각도 남기지 않아 곧바로 다시 시도
+        reply = nil
+        model.checkForUpdate(now: t0, installedVersion: "0.3.1", installedBuild: "26")
+        XCTAssertTrue(model.banners.isEmpty)
+        reply = Data(json.utf8)
+        model.checkForUpdate(now: t0, installedVersion: "0.3.1", installedBuild: "26")
+        XCTAssertEqual(fetches, 2)
+        XCTAssertEqual(model.banners.count, 1)
+        XCTAssertEqual(model.banners.first?.action, .openUpdate)
+        XCTAssertTrue(model.banners.first?.text.contains("0.3.2") ?? false)
+
+        // 6시간 안에는 받지 않는다
+        model.checkForUpdate(now: t0.addingTimeInterval(3600), installedVersion: "0.3.1", installedBuild: "26")
+        XCTAssertEqual(fetches, 2)
+
+        // 같은 버전은 다시 알리지 않는다
+        model.dismiss(try XCTUnwrap(model.banners.first))
+        model.checkForUpdate(now: t0.addingTimeInterval(7 * 3600), installedVersion: "0.3.1", installedBuild: "26")
+        XCTAssertEqual(fetches, 3)
+        XCTAssertTrue(model.banners.isEmpty)
+
+        // 이미 최신이면 알리지 않는다
+        let fresh = AppModel(camera: SimulatedCameraService(), photos: FakePhotos(), store: nil,
+                             catalog: try Catalog.bundled(), defaults: UserDefaults(suiteName: suite + ".b")!,
+                             fetchUpdateSource: { _, done in done(Data(json.utf8)) })
+        defer { UserDefaults().removePersistentDomain(forName: suite + ".b") }
+        fresh.checkForUpdate(now: t0, installedVersion: "0.3.2", installedBuild: "31")
+        XCTAssertTrue(fresh.banners.isEmpty)
+    }
+
     func testFeatureSettingsPersistButCompositeAndBulbDoNot() throws {
         let suite = "hanroll.tests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

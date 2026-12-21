@@ -50,6 +50,7 @@
 
 ## 완료
 
+- SideStore 소스와 앱 안 새 버전 알림: Pages 배포 때 릴리스 목록으로 `/hanroll/source.json`을 만든다(`tools/make_sidestore_source.py`). 앱은 포그라운드로 올 때 6시간에 한 번 이 소스를 읽어 더 새 버전을 한 번 알린다(코어 `UpdateCheck`, 테스트 8개 + 앱 테스트 1개)
 - `Presets.md`: 프리셋 허용 범위, 카탈로그(렌즈 7·필름 룩 12, 0.3.0에서 실제 자료 기반으로 다시 정함, `tools/make_catalog.py`가 JSON과 표를 함께 만듦), 참고 자료와 추정값, 합성 규칙, 프리뷰/결과 차이
 - `Packages/HanrollCore` (Foundation만 사용)
   - 프리셋·카탈로그 JSON·검증, 단조 톤 커브, 3D LUT 생성
@@ -79,7 +80,6 @@
 3. (선택) Appetize.io로 시뮬레이터 화면 확인
 4. (선택) 확대 보기(돋보기), 깊이 센서(LiDAR·듀얼 카메라 깊이) 기반 흐림
 5. (선택) 장노출 해상도 높이기(사진 출력 연속 촬영), 회전 떨림 맞춤
-6. 앱 안 새 버전 알림(SideStore 소스 `/hanroll/source.json`의 최신 버전과 비교해 배너 표시). 소스 자동 생성은 완료(`tools/make_sidestore_source.py`, pages.yml)
 
 ## 빌드·테스트 결과
 

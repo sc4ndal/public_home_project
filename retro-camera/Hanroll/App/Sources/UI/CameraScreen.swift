@@ -699,6 +699,7 @@ struct BannerStack: View {
         case .openSettings: return "설정 열기"
         case .retryDeniedPhotosSaves: return "다시 저장"
         case .openAlbum: return "앨범"
+        case .openUpdate: return "업데이트"
         }
     }
 }
