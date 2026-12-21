@@ -79,6 +79,7 @@
 3. (선택) Appetize.io로 시뮬레이터 화면 확인
 4. (선택) 확대 보기(돋보기), 깊이 센서(LiDAR·듀얼 카메라 깊이) 기반 흐림
 5. (선택) 장노출 해상도 높이기(사진 출력 연속 촬영), 회전 떨림 맞춤
+6. 앱 안 새 버전 알림(SideStore 소스 `/hanroll/source.json`의 최신 버전과 비교해 배너 표시). 소스 자동 생성은 완료(`tools/make_sidestore_source.py`, pages.yml)
 
 ## 빌드·테스트 결과
 

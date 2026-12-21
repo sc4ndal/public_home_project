@@ -4,7 +4,7 @@ name: Pages
 # 배포할 때마다 전체가 바뀐다. 사이트를 더하려면 아래 "사이트 모으기"에 한 줄 더한다.
 #   /          ← pages/            (프로젝트 목록)
 #   /lotto/    ← lotto/site/       (로또 6/45 번호 연구소, 매주 새 회차 자동 반영)
-#   /hanroll/  ← retro-camera/site/ (한롤 소개와 설치 안내)
+#   /hanroll/  ← retro-camera/site/ (한롤 소개와 설치 안내, + SideStore 소스 source.json)
 #   /floorplan/ ← floorplan/dist/  (평면도 꾸미기, Vite 로 빌드)
 # PR 에서는 빌드만 해 본다 (배포는 기본 브랜치에서만). floorplan PR 이 자동 병합되면 floorplan.yml 이
 # 이 워크플로를 실행해 배포한다 (skip_lotto_fetch=true: 로또 새 회차 받기는 건너뜀).
@@ -25,6 +25,7 @@ on:
       - "pages/**"
       - "lotto/**"
       - "retro-camera/site/**"
+      - "retro-camera/Hanroll/tools/make_sidestore_source.py"
       - "floorplan/**"
       - "!floorplan/**/*.md"
       - ".github/workflows/pages.yml"
@@ -33,6 +34,7 @@ on:
       - "pages/**"
       - "lotto/**"
       - "retro-camera/site/**"
+      - "retro-camera/Hanroll/tools/make_sidestore_source.py"
       - "floorplan/**"
       - "!floorplan/**/*.md"
       - ".github/workflows/pages.yml"
@@ -118,6 +120,17 @@ jobs:
           for f in index.html lotto/index.html hanroll/index.html floorplan/index.html; do
             test -s "_site/$f" || { echo "::error::_site/$f 가 없습니다"; exit 1; }
           done
+
+      - name: "한롤: SideStore 소스 만들기"
+        # 릴리스 목록(GitHub API)으로 만든다. 실패해도 나머지 사이트는 배포한다.
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          cp retro-camera/Hanroll/App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png _site/hanroll/icon.png
+          python3 retro-camera/Hanroll/tools/make_sidestore_source.py --repo "${{ github.repository }}" \
+            --plist retro-camera/Hanroll/App/Info.plist --out _site/hanroll/source.json \
+            || echo "::warning::한롤 SideStore 소스를 만들지 못했습니다"
 
       - uses: actions/configure-pages@v5
 
