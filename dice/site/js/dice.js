@@ -1,0 +1,60 @@
+// 주사위와 득점 규칙. 확률은 게임 화면 값이고, 초록은 표시값(13.8%)이 반올림이라 합이 100%가 되게 13.75%로 둔다.
+const fair = Array(6).fill(100 / 6);
+export const WHITE = 'w';
+export const DICE = {
+  m: { name: '민트', grade: '희귀', effect: '홀수가 나올 확률이 크게 오르고 짝수는 내려가요.', p: [70 / 3, 10, 70 / 3, 10, 70 / 3, 10] },
+  y: { name: '노랑', grade: '희귀', effect: '다시 던지면 지난번과 같은 숫자가 나와요. 턴마다 1회.', p: fair },
+  g: { name: '초록', grade: '희귀', effect: '1과 5가 나올 확률이 크게 올라요.', p: [22.5, 13.75, 13.75, 13.75, 22.5, 13.75] },
+  e: { name: '흑단목', grade: '희귀', effect: '이번에 고른 주사위가 짝수 개면 모든 조합의 기본 점수 +10%.', p: fair },
+  i: { name: '주철 II', grade: '희귀', effect: '속한 조합이 페어, 쓰리 페어, 쿼드 이상이면 +50점.', p: fair },
+  r: { name: '로즈 솔트 II', grade: '희귀', effect: '속한 조합이 스트레이트나 싱글이면 +50점.', p: fair },
+  n: { name: '밤하늘', grade: '특수', effect: '속한 조합에 1과 5가 없으면 +100점.', p: fair },
+  d: { name: '인디고', grade: '희귀', effect: '이번에 고른 주사위가 홀수 개면 모든 조합의 기본 점수 +10%.', p: fair },
+  w: { name: '하양', grade: '기본', effect: '효과가 없는 것으로 계산했어요.', p: fair },
+};
+export const ORDER = 'mygeirnd'; // decks.js 열쇠의 글자 순서
+
+export const deckKey = (slots) => [...ORDER].filter((c) => slots.includes(c)).join('');
+
+export const slotsFromKey = (key) => {
+  const own = [...ORDER].filter((c) => key.includes(c)).slice(0, 6);
+  return [...own, ...Array(6 - own.length).fill(WHITE)];
+};
+
+// 첫 굴림(6개)의 확률. 한 굴림은 위에서부터 한 칸에만 들어간다.
+export function firstRoll(slots) {
+  const p = slots.map((s) => DICE[s].p.map((x) => x / 100));
+  const out = { straight: 0, kind: 0, pairs: 0, single: 0, none: 0 };
+  const c = [0, 0, 0, 0, 0, 0];
+  const walk = (i, q) => {
+    if (i < 6) {
+      for (let k = 0; k < 6; k++) { c[k]++; walk(i + 1, q * p[i][k]); c[k]--; }
+      return;
+    }
+    const mid = c[1] && c[2] && c[3] && c[4];
+    if (mid && (c[0] || c[5])) out.straight += q;
+    else if (c.some((x) => x >= 3)) out.kind += q;
+    else if (c.filter((x) => x === 2).length === 3) out.pairs += q;
+    else if (c[0] || c[4]) out.single += q;
+    else out.none += q;
+  };
+  walk(0, 1);
+  return out;
+}
+
+// 덱에 든 주사위가 서로 어떻게 맞물리는지
+export function synergies(slots) {
+  const has = (x) => slots.includes(x);
+  const s = [];
+  if (has('e') && has('d')) s.push(['흑단목 + 인디고', '둘을 같이 고르면 개수가 짝수든 홀수든 항상 +10%예요.']);
+  else if (has('e')) s.push(['흑단목', '짝수 개를 골라야 +10%예요. 인디고가 함께 있으면 홀수일 때도 받아요.']);
+  else if (has('d')) s.push(['인디고', '홀수 개를 골라야 +10%예요. 흑단목이 함께 있으면 짝수일 때도 받아요.']);
+  if (has('m') && has('g')) s.push(['민트 + 초록', '둘 다 1이나 5가 45% 이상 나와요. 마지막까지 남겨 다시 굴리면 꽝이 줄어요.']);
+  else if (has('m') || has('g')) s.push([has('m') ? '민트' : '초록', '1이나 5가 45% 안팎으로 나와요. 다른 주사위를 먼저 고르고 남겨 두세요.']);
+  if (has('r')) s.push(['로즈 솔트', '1이나 5가 나오면 가장 먼저 고르세요. 싱글 1은 150점, 5는 100점이 돼요.']);
+  if (has('n')) s.push(['밤하늘', '2·3·4·6 트리플에 넣으면 +100점이에요. 222가 200점에서 300점이 돼요.']);
+  if (has('i')) s.push(['주철', '쓰리 페어나 같은 숫자 4개 이상에 넣어야 +50점이라 받을 기회가 적어요.']);
+  if (has('y')) s.push(['노랑', '첫 굴림에서 1이나 5면 남기고 다른 주사위를 고르세요. 다음 굴림에도 같은 숫자라 꽝이 없어요.']);
+  if (!s.length) s.push(['하양만', '효과가 없는 덱이에요. 비교 기준으로 쓰세요.']);
+  return s;
+}

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <!-- 보안 정책(CSP). GitHub Pages 는 응답 헤더를 바꿀 수 없어 meta 로 넣는다. 끼워 넣기(클릭재킹)는 js/frame-guard.js 가 막는다 -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <script src="js/frame-guard.js"></script>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>주사위 덱 비교</title>
+  <meta name="description" content="주사위 6개를 골라 덱의 기대 점수, 순위, 시너지를 바로 비교하는 페이지">
+  <meta name="color-scheme" content="light dark">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='2' y='2' width='28' height='28' rx='7' fill='%232c3fbd'/%3E%3Cg fill='%23fff'%3E%3Ccircle cx='10' cy='10' r='3'/%3E%3Ccircle cx='16' cy='16' r='3'/%3E%3Ccircle cx='22' cy='22' r='3'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&amp;display=swap">
+  <link rel="stylesheet" href="styles.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <main id="top" class="wrap">
+    <header class="head">
+      <h1>주사위 덱 비교</h1>
+      <p>칸마다 주사위를 바꾸면 점수가 바로 다시 계산돼요.</p>
+    </header>
+
+    <div class="layout">
+      <section class="deck" aria-labelledby="deckTitle">
+        <h2 id="deckTitle">내 덱</h2>
+        <div id="presets" class="chips" role="group" aria-label="덱 불러오기"></div>
+        <ol id="slots" class="slots"></ol>
+      </section>
+
+      <section class="result" aria-labelledby="resultTitle">
+        <h2 id="resultTitle">턴당 기대 점수</h2>
+        <div aria-live="polite" aria-atomic="true">
+          <p class="ev"><b id="ev"></b><span id="gap"></span></p>
+          <dl class="stats">
+            <div><dt id="rankOf"></dt><dd id="rank"></dd></div>
+            <div><dt>한 턴에 꽝 날 확률</dt><dd id="bust"></dd></div>
+          </dl>
+        </div>
+        <div id="swap" class="swap">
+          <p>하나만 바꾼다면<b id="swapText"></b></p>
+          <button id="swapBtn" type="button">바꾸기</button>
+        </div>
+        <p class="note">매번 기대 점수가 가장 높은 선택을 했을 때의 평균이에요. 점수를 노려 더 굴리는 만큼 꽝도 나와요.</p>
+      </section>
+    </div>
+
+    <div class="cols">
+      <section aria-labelledby="synTitle">
+        <h2 id="synTitle">이 덱을 쓰는 법</h2>
+        <dl id="synergy" class="synergy"></dl>
+      </section>
+      <section aria-labelledby="firstTitle">
+        <h2 id="firstTitle">첫 굴림에 나올 확률</h2>
+        <ul id="first" class="first"></ul>
+      </section>
+    </div>
+
+    <section aria-labelledby="rankTitle">
+      <h2 id="rankTitle">덱 순위 10위까지</h2>
+      <p class="sub">누르면 위 칸에 그 덱이 들어가요.</p>
+      <ol id="ranking" class="ranking"></ol>
+      <fieldset class="rules">
+        <legend>계산 규칙</legend>
+        <label><input type="checkbox" id="ruleHot" checked autocomplete="off"><span>6개가 모두 득점하면 6개를 다시 굴릴 수 있어요</span></label>
+        <label><input type="checkbox" id="ruleIron" autocomplete="off"><span>주철의 "페어"에 트리플도 들어가요</span></label>
+      </fieldset>
+    </section>
+
+    <div class="cols">
+      <section aria-labelledby="stopTitle">
+        <h2 id="stopTitle">언제 멈출까</h2>
+        <p class="sub">지금 고를 수 있는 점수까지 더한 이번 턴 누적이 기준 이상이면, 득점 주사위를 다 고르고 멈추세요. 추천 1위 덱에 맞춘 간단한 기준이에요.</p>
+        <table>
+          <thead><tr><th scope="col">더 굴릴 때 남는 주사위</th><th scope="col">멈추는 점수</th></tr></thead>
+          <tbody>
+            <tr><td>1~2개</td><td>300</td></tr>
+            <tr><td>3개</td><td>400</td></tr>
+            <tr><td>4개</td><td>600</td></tr>
+            <tr><td>5개</td><td>1300</td></tr>
+            <tr><td>6개 모두 득점</td><td>다시 굴리기</td></tr>
+          </tbody>
+        </table>
+        <p class="sub">1과 5만 나왔고 더 굴릴 거라면 하나만 고르세요. 이 기준만 따르면 추천 1위 덱은 평균 약 746점, 꽝은 14%예요.</p>
+      </section>
+      <section aria-labelledby="scoreTitle">
+        <h2 id="scoreTitle">득점 규칙</h2>
+        <table>
+          <thead><tr><th scope="col">조합</th><th scope="col">점수</th></tr></thead>
+          <tbody>
+            <tr><td>싱글 1 / 5</td><td>100 / 50</td></tr>
+            <tr><td>1-2-3-4-5</td><td>500</td></tr>
+            <tr><td>2-3-4-5-6</td><td>750</td></tr>
+            <tr><td>1-2-3-4-5-6</td><td>1500</td></tr>
+            <tr><td>쓰리 페어</td><td>1000</td></tr>
+            <tr><td>트리플 1</td><td>1000</td></tr>
+            <tr><td>트리플 2 / 3 / 4 / 5 / 6</td><td>200 / 300 / 400 / 500 / 600</td></tr>
+            <tr><td>같은 숫자 4 / 5 / 6개</td><td>트리플 ×2 / ×4 / ×8</td></tr>
+          </tbody>
+        </table>
+      </section>
+    </div>
+  </main>
+  <footer class="wrap foot">
+    <p>득점이 하나도 없으면 그 턴은 0점으로 계산했어요. 상대 점수나 목표 점수에 따른 판단은 들어 있지 않아요.</p>
+    <p><a href="../">다른 작업 보기</a></p>
+  </footer>
+  <div class="dock" aria-hidden="true"><span>기대 점수</span><b id="dockEv"></b><span id="dockRank"></span></div>
+</body>
+</html>
