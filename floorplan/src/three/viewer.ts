@@ -49,7 +49,12 @@ export type ViewerHandlers = {
   onSelectionScreen?: (s: SelectionScreen | null) => void;
   /** 문이 열리고 닫히거나, 걸어보기에서 가까운 문이 바뀌면 */
   onDoors?: (s: DoorsState) => void;
+  /** 걸어보기에서 자리나 방향이 바뀌면 (도면 픽셀). 걸어보기를 그만두면 null */
+  onWalkPose?: (p: WalkPose | null) => void;
 };
+
+/** 걸어보기 자리: 도면 픽셀 좌표와 보는 방향 (도면 기준 단위 벡터) */
+export type WalkPose = { x: number; y: number; dirX: number; dirY: number };
 
 /** 문 상태: 전체 수, 열린 수, 걸어보기에서 바로 앞의 문 */
 export type DoorsState = { total: number; open: number; near: { id: string; open: boolean } | null };
@@ -198,6 +203,8 @@ export class Viewer {
   private dragging: { id: number; x: number; y: number; sx: number; sy: number } | null = null;
   // 가구 고치기
   private handlers: ViewerHandlers = {};
+  /** 마지막으로 알린 걸어보기 자리 */
+  private lastPose: WalkPose | null = null;
   private selectedId: string | null = null;
   private conflicts: ReadonlySet<string> = new Set();
   private gizmo = new THREE.Group();
@@ -844,6 +851,8 @@ export class Viewer {
     }
     this.updateGizmo();
     this.emitDoors(true);
+    this.lastPose = null;
+    if (mode !== "walk") this.handlers.onWalkPose?.(null);
   }
 
   /**
@@ -1016,8 +1025,29 @@ export class Viewer {
 
     this.renderer.render(this.scene, this.camera);
     this.emitSelectionScreen();
-    if (this.mode === "walk") this.emitDoors();
+    if (this.mode === "walk") {
+      this.emitDoors();
+      this.emitWalkPose();
+    }
   };
+
+  /** 미니맵용 지금 자리. 거의 안 움직였으면 부르지 않는다 */
+  private emitWalkPose() {
+    const cb = this.handlers.onWalkPose;
+    if (!cb) return;
+    const p = this.camera.position;
+    const pose: WalkPose = {
+      x: p.x / this.mPerPx + this.center.x,
+      y: p.z / this.mPerPx + this.center.y,
+      dirX: -Math.sin(this.yaw),
+      dirY: -Math.cos(this.yaw),
+    };
+    const last = this.lastPose;
+    if (last && Math.abs(last.x - pose.x) < 0.5 && Math.abs(last.y - pose.y) < 0.5 && Math.abs(last.dirX - pose.dirX) < 0.005 && Math.abs(last.dirY - pose.dirY) < 0.005)
+      return;
+    this.lastPose = pose;
+    cb(pose);
+  }
 
   /** 카메라에서 dist 만큼 떨어진 곳에서 화면 1px 이 몇 m 인지 */
   private metersPerPixel(dist: number) {

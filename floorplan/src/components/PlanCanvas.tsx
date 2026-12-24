@@ -91,6 +91,10 @@ export function PlanCanvas(props: Props) {
   const gesture = useRef<Gesture | null>(null);
   const hover = useRef<Point | null>(null);
   const frame = useRef(0);
+  /** 스페이스바를 누르고 있는 동안은 어떤 도구든 끌면 도면을 옮긴다 */
+  const spaceHeld = useRef(false);
+  const pointerInside = useRef(false);
+  const lastMouse = useRef<Point>({ x: 0, y: 0 });
 
   const toPlan = (sx: number, sy: number): Point => {
     const { scale, ox, oy } = view.current;
@@ -292,7 +296,7 @@ export function PlanCanvas(props: Props) {
     }
 
     // 붓 크기 미리보기 (마우스)
-    if ((p.tool === "brush" || p.tool === "erase") && hover.current && !g) {
+    if ((p.tool === "brush" || p.tool === "erase") && hover.current && !g && !spaceHeld.current) {
       const s = toScreen(hover.current);
       ctx.beginPath();
       ctx.arc(s.x, s.y, Math.max(2, p.brushRadiusPx * scale), 0, Math.PI * 2);
@@ -484,6 +488,48 @@ export function PlanCanvas(props: Props) {
     return () => canvas.removeEventListener("wheel", onWheel);
   }, [zoomAt]);
 
+  // 스페이스바: 도면 위에 마우스가 있을 때만 가로챈다 (버튼·글자 칸에 쓰는 스페이스는 그대로 둔다)
+  useEffect(() => {
+    // 글자를 적는 칸에서만 스페이스를 그대로 둔다 (숫자 칸에는 띄어쓰기가 들어가지 않는다)
+    const typing = (t: EventTarget | null) =>
+      t instanceof HTMLElement &&
+      (t.isContentEditable ||
+        t.tagName === "TEXTAREA" ||
+        t.tagName === "SELECT" ||
+        (t instanceof HTMLInputElement && /^(text|search|email|url|tel|password)$/.test(t.type)));
+    const setCursor = () => {
+      if (pointerInside.current) updateCursor(lastMouse.current);
+      requestDraw();
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || typing(e.target)) return;
+      if (!spaceHeld.current && !pointerInside.current) return;
+      e.preventDefault();
+      if (spaceHeld.current) return;
+      spaceHeld.current = true;
+      setCursor();
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || !spaceHeld.current) return;
+      // 버튼은 스페이스를 뗄 때 눌리므로 여기서도 막는다
+      e.preventDefault();
+      spaceHeld.current = false;
+      setCursor();
+    };
+    const onBlur = () => {
+      spaceHeld.current = false;
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+    // updateCursor 는 ref 만 읽으므로 requestDraw 가 바뀔 때만 다시 건다
+  }, [requestDraw]);
+
   const local = (e: React.PointerEvent): Point => {
     const rect = canvasRef.current!.getBoundingClientRect();
     return { x: e.clientX - rect.left, y: e.clientY - rect.top };
@@ -541,8 +587,9 @@ export function PlanCanvas(props: Props) {
     }
     if (pointers.current.size > 2) return;
 
-    if (e.button === 1 || e.button === 2) {
+    if (e.button === 1 || e.button === 2 || spaceHeld.current) {
       gesture.current = { kind: "pan", last: s };
+      updateCursor(s);
       return;
     }
     const pt = toPlan(s.x, s.y);
@@ -609,6 +656,7 @@ export function PlanCanvas(props: Props) {
     const s = local(e);
     const p = live.current;
     if (e.pointerType === "mouse") {
+      lastMouse.current = s;
       hover.current = toPlan(s.x, s.y);
       if (p.tool === "brush" || p.tool === "erase") requestDraw();
       updateCursor(s);
@@ -683,6 +731,7 @@ export function PlanCanvas(props: Props) {
       return;
     }
     finishGesture(e.type === "pointercancel");
+    if (e.pointerType === "mouse") updateCursor(local(e));
   };
 
   const updateCursor = (s: Point) => {
@@ -691,6 +740,7 @@ export function PlanCanvas(props: Props) {
     const p = live.current;
     let cursor = "grab";
     if (gesture.current?.kind === "pan") cursor = "grabbing";
+    else if (spaceHeld.current) cursor = "grab";
     else if (p.tool === "calibrate" || p.tool === "wall" || p.tool === "window" || p.tool === "door") cursor = "crosshair";
     else if (p.tool === "brush" || p.tool === "erase") cursor = "none";
     else if (p.tool === "area") cursor = "pointer";
@@ -712,7 +762,11 @@ export function PlanCanvas(props: Props) {
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
+        onPointerEnter={() => {
+          pointerInside.current = true;
+        }}
         onPointerLeave={() => {
+          pointerInside.current = false;
           hover.current = null;
           requestDraw();
         }}
