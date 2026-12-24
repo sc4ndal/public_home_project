@@ -4,11 +4,14 @@
 주소: https://sc4ndal.github.io/public_home_project/dice/
 
 - `site/js/dice.js` 주사위 효과·확률과 첫 굴림 계산
-- `site/js/decks.js` 덱 247가지의 기대 점수와 꽝 확률 (`tools/decks.cpp` 가 만든 파일)
+- `site/js/decks.js` 덱 538가지의 기대 점수와 꽝 확률, 장비 하나마다 늘어나는 점수 (`tools/decks.cpp` 가 만든 파일)
+- `site/js/gear.js` 엠블럼과 소장품
+- 프리셋과 마지막 덱은 브라우저 저장소에 `dice:` 로 시작하는 이름으로 남는다
+- 울림의 휘장은 페어 점수를 몰라 계산에 없다. 알게 되면 `tools/decks.cpp` 의 `combo()` 에 더한다
 - 덱은 주소 뒤 `#mgernd` 처럼 글자 6개로 남아서 그대로 공유할 수 있다
 
 ## 주사위 더하기
 
-1. `site/js/dice.js` 의 `DICE` 와 `ORDER`, `site/styles.css` 의 `.die-글자`, `site/js/app.js` 의 주소 검사식에 더한다.
+1. `site/js/dice.js` 의 `DICE`, `ORDER`, `owned` 와 `site/styles.css` 의 `.die-글자` 에 더한다.
 2. `tools/decks.cpp` 에 확률과 효과를 넣고, 파일 맨 위에 적힌 명령으로 `decks.js` 를 다시 만든다.
 3. `node --test tests/*.test.mjs`
