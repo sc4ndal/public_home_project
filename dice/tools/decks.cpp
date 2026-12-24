@@ -16,7 +16,7 @@ struct Gear{float one=0,five=0,straight=0,kind=0;bool crystal=false,key=false;in
 // 영약의 휘장 Lv.2: ELIXIR 는 이번 턴의 영약 숫자(0 = 없음), LEFT 는 남은 발동 횟수. 주사위 1개를 1회로 센다
 int ELIXIR=0,JX=0;thread_local int LEFT=0;
 // 점수 칸의 간격 G 는 가장 작은 득점보다 크면 안 된다 (아직 계산하지 않은 칸을 읽게 된다)
-int G=50,T=200,AMBER=0; // AMBER: 곤충 호박석
+int G=50,T=200,AMBER=0,SCOUT=0;float TUBE=0,COOK=0; // 곤충 호박석, 자율 메카스카우트, 악몽 튜브, 요리 에코
 struct Opt{short s;float g;bool even;};
 struct Ctx{int d[6];int si,zi,ta,tb,ja,la,oa,ob,oi,bi,yi,eb,in,ir,ro,ni;};
 // 울림의 휘장: 페어로 득점할 수 있고 쿼드 이상과 쓰리 페어는 무효
@@ -86,7 +86,7 @@ Sol solve(vector<int>D,bool wantB=true){Sol S;Ctx&x=S.x;x.si=x.zi=x.ta=x.tb=x.ja
  for(auto&l:Ls){array<int,2>q={(int)os.size(),(int)fs.size()};for(auto&o:l.o){os.push_back({o.first,(int)o.second.size()});for(auto&w:o.second){int k=w.g/G;float g1=w.g+(gear.key&&!w.even?100:0);int k1=g1/G;fs.push_back({w.s*H+k,w.even?W:0,w.g/G-k,w.s*H+k1,g1/G-k1,ELIXIR?(l.s/512/NB-w.s/512/NB)*100.f:0.f});}}range.push_back(q);l.o.clear();l.o.shrink_to_fit();}
  range.push_back({(int)os.size(),(int)fs.size()});
  const float*V=S.V.data(),*B=S.B.data();
- for(int t=T-1;t>=0;t--)for(size_t a=0;a<Ls.size();a++)for(int z=0;z<=Z;z++){auto&l=Ls[a];float e=0,b=l.pb,stop=t*G+(z&&t?END:0)+(t&&__builtin_popcount((l.s&511)/8)==3?AMBER:0);
+ for(int t=T-1;t>=0;t--)for(size_t a=0;a<Ls.size();a++)for(int z=0;z<=Z;z++){auto&l=Ls[a];float e=TUBE*l.pb*t*G,b=l.pb,stop=t*G+(z&&t?END:0)+(t&&__builtin_popcount((l.s&511)/8)==3?AMBER:0)+(t&&t*G<900?SCOUT:0)+(t*G>1200?COOK*t*G:0);
   // 남은 주사위가 적고 누적이 크면 굴릴 이유가 없다: 굴려서 늘어날 점수를 넉넉히 3000 으로 잡아도 손해인 곳
   if((1-l.pb)*(t*G+3000)>stop){const F*q=&fs[range[a][1]];for(int k=range[a][0];k<range[a+1][0];k++){float best=-1;const F*w=q;for(int n=os[k].n;n--;q++){const float*v=V+(z?q->at1+q->even:q->at)+t;float c=v[0]+(v[1]-v[0])*(z?q->f1:q->f)+q->now;if(c>best)best=c,w=q;}
     e+=os[k].p*best;if(wantB){const float*v=B+(z?w->at1+w->even:w->at)+t;b+=os[k].p*(v[0]+(v[1]-v[0])*(z?w->f1:w->f));}}}
