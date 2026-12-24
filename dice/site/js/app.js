@@ -32,11 +32,20 @@ const saved = store.get('deck');
 let slots = fromHash() ?? (isDeck(saved) ? [...saved] : null);
 
 const savedGear = store.get('gear');
-let gear = normal(isGear(savedGear) ? savedGear : { emblem: 'resound', curios: ['mech', 'alarm', 'none'] });
+let gear = normal(isGear(savedGear) ? savedGear : { ...NO_GEAR, emblem: 'resound' });
+// 갖고 있지 않은 소장품은 추천에서 뺀다
+const savedSkip = store.get('skip');
+let skip = Array.isArray(savedSkip) ? savedSkip.filter((c) => Object.hasOwn(CURIOS, c)) : [];
 
 const score = (key, g = gear) => expected(row(key), g);
 const ranking = () => ALL.map((k) => [k, score(k)]).sort((a, b) => b[1] - a[1]).map(([k]) => k);
 slots ??= slotsFromKey(ranking()[0]);
+if (!isGear(savedGear)) gear = recommend(row(deckKey(slots)), gear, [], skip);
+// 추천 덱: 덱마다 가장 좋은 소장품을 열린 칸에 끼웠을 때의 순서
+const recommended = () => ALL.map((key) => {
+  const best = recommend(row(key), gear, [], skip);
+  return { key, gear: best, ev: score(key, best) };
+}).sort((a, b) => b.ev - a.ev).slice(0, TOP);
 const names = (key) => [...new Set(slotsFromKey(key))].map((c) => {
   const n = countOf(slotsFromKey(key), c);
   return n > 1 ? `${DICE[c].name} ${n}개` : DICE[c].name;
@@ -113,9 +122,6 @@ $('fate').addEventListener('change', () => {
   setDeck(slots, more ? '새로 열린 소장품 칸에 추천 소장품을 넣었어요.' : '', filled);
 });
 $('fillCurios').addEventListener('click', () => setDeck(slots, '이 덱에 맞는 소장품을 넣었어요.', recommend(row(deckKey(slots)), gear, [], skip)));
-// 갖고 있지 않은 소장품은 추천에서 뺀다
-const savedSkip = store.get('skip');
-let skip = Array.isArray(savedSkip) ? savedSkip.filter((c) => Object.hasOwn(CURIOS, c)) : [];
 for (const [id, x] of Object.entries(CURIOS)) {
   if (!x.at) continue;
   const label = el('label', '', x.name);
@@ -316,16 +322,18 @@ function render() {
     return li;
   }));
 
-  $('ranking').replaceChildren(...order.slice(0, TOP).map((k, i) => {
+  const reco = recommended();
+  $('ranking').replaceChildren(...reco.map(({ key: k, gear: g, ev: points }, i) => {
     const li = el('li');
     const b = el('button', 'row');
     b.type = 'button';
-    if (k === key) b.setAttribute('aria-current', 'true');
+    if (k === key && JSON.stringify(g) === JSON.stringify(gear)) b.setAttribute('aria-current', 'true');
     const who = el('span', 'who');
-    who.append(el('strong', '', names(k)), el('span', '', i ? difference(k, order[0]) : '기대 점수가 가장 높은 덱'));
-    b.append(el('span', 'no', i + 1), dots(k), who, el('b', '', Math.round(score(k))));
+    who.append(el('strong', '', names(k)), el('span', '', i ? difference(k, reco[0].key) : '기대 점수가 가장 높은 덱'),
+      el('span', '', `소장품: ${g.curios.filter((c) => c !== 'none').map((c) => CURIOS[c].name).join(' · ') || '없음'}`));
+    b.append(el('span', 'no', i + 1), dots(k), who, el('b', '', Math.round(points)));
     b.addEventListener('click', () => {
-      setDeck(slotsFromKey(k), `추천 덱 ${i + 1}위를 내 덱에 넣었어요.`);
+      setDeck(slotsFromKey(k), `추천 덱 ${i + 1}위와 소장품을 내 덱에 넣었어요.`, g);
       $('deckTitle').scrollIntoView({ block: 'start' });
       $('deckTitle').focus({ preventScroll: true });
     });
