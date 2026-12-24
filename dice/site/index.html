@@ -73,7 +73,7 @@
           <p class="ev"><b id="ev"></b><span id="gap"></span></p>
           <dl class="stats">
             <div><dt id="rankOf"></dt><dd id="rank"></dd></div>
-            <div><dt>한 턴에 꽝 날 확률</dt><dd id="bust"></dd></div>
+            <div><dt>한 턴에 무효가 될 확률</dt><dd id="bust"></dd></div>
           </dl>
         </div>
         <div id="swap" class="swap">
@@ -82,13 +82,19 @@
         </div>
         <p id="early" class="sub" hidden></p>
         <p id="gearNote" class="warn" hidden>페어 점수는 추정값이에요. 1은 200점, 5는 100점(싱글의 2배), 2·3·4·6은 숫자 × 20점으로 계산했어요.</p>
-        <p class="note">매번 기대 점수가 가장 높은 선택을 했을 때의 평균이에요. 장비를 여러 개 끼면 하나씩 낀 효과를 더한 근삿값이고, 꽝 확률은 장비가 없을 때 값이에요.</p>
+        <p class="note">매번 기대 점수가 가장 높은 선택을 했을 때의 평균이에요. 장비를 여러 개 끼면 하나씩 낀 효과를 더한 근삿값이고, 무효 확률은 장비가 없을 때 값이에요.</p>
       </section>
     </div>
 
+    <section class="plan" aria-labelledby="planTitle">
+      <h2 id="planTitle">이 덱의 전략</h2>
+      <p id="planNote" class="sub"></p>
+      <ol id="plan"></ol>
+    </section>
+
     <div class="cols">
       <section aria-labelledby="synTitle">
-        <h2 id="synTitle">이 덱을 쓰는 법</h2>
+        <h2 id="synTitle">주사위 효과와 시너지</h2>
         <dl id="synergy" class="synergy"></dl>
       </section>
       <section aria-labelledby="firstTitle">

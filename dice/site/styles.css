@@ -108,6 +108,9 @@ select { width: 100%; min-height: 2.75rem; padding: 0 0.75rem; border: 1px solid
 .reco { margin-bottom: 2.5rem; }
 .gear { display: grid; gap: 1rem; margin-top: 0.5rem; }
 .gear-slot label { display: block; margin-bottom: 0.25rem; font-size: 0.875rem; color: var(--muted); }
+.plan { margin-top: 3rem; }
+.plan ol { margin-top: 0.75rem; max-width: 52rem; border-top: 1px solid var(--rule); }
+.plan li { display: grid; gap: 0.125rem 1rem; padding: 0.75rem 0; border-bottom: 1px solid var(--rule); }
 .next { margin-top: 2rem; }
 .warn { margin-top: 1rem; padding: 0.75rem 1rem; border-radius: 10px; background: var(--tint); font-size: 0.9375rem; }
 #early { margin-top: 1rem; }
@@ -119,6 +122,7 @@ th:last-child, td:last-child { text-align: right; }
 .foot a { display: inline-block; padding-block: 0.5rem; }
 
 @media (min-width: 40rem) {
+  .plan li { grid-template-columns: 9rem minmax(0, 1fr); }
   .slots, .gear { grid-template-columns: 1fr 1fr; }
   .slot { grid-template-rows: auto auto; align-content: space-between; }
   .row { grid-template-columns: 1.5rem 7.5rem minmax(0, 1fr) auto; }
