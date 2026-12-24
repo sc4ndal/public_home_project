@@ -1,7 +1,7 @@
 // 모든 덱의 턴당 기대 점수와 꽝 확률을 계산해 site/js/decks.js 를 만든다 (CPU 2개에서 25분쯤, extra 는 17분쯤).
 //   g++ -O3 -march=native -ffast-math -fopenmp tools/decks.cpp -o /tmp/decks && /tmp/decks > site/js/decks.js
 //   /tmp/decks extra > site/js/extra.js
-// 방법: 누적 점수(50점 간격, 울림의 휘장은 40점, 사이는 선형 보간)와 남은 주사위, 노랑의 상태마다 가능한 모든 굴림을 세어
+// 방법: 누적 점수(50점 간격, 사이는 선형 보간)와 남은 주사위, 노랑의 상태마다 가능한 모든 굴림을 세어
 // "멈추기"와 "더 굴리기" 중 기대 점수가 큰 쪽을 고르는 동적 계획법.
 // 초록은 2개까지, 흑요석은 2개 한 세트로만 넣는다.
 // 6개가 모두 득점하면 6개를 다시 굴린다(콤보). 득점이 없으면 그 턴 0점. 기본 점수 % 보너스는 서로 더한다.
@@ -9,16 +9,16 @@
 #include <bits/stdc++.h>
 using namespace std;
 // 주사위 번호. 새 주사위를 더할 때는 여기, init() 의 확률, gains() 의 효과, main() 의 K 를 함께 고친다
-const char*N[]={"민트","노랑","초록","흑단목","주철II","로즈II","밤하늘","인디고","하양","흑요석","주황","흑금색"};
-double P[12][7];
+const char*N[]={"민트","노랑","초록","흑단목","주철II","로즈II","밤하늘","인디고","하양","흑요석","주황","흑금색","연두"};
+double P[13][7];
 // 장비: 싱글 1·5 기본 점수 추가, 스트레이트·(쓰리 페어, 쿼드 이상) 기본 점수 비율 추가, 결정체 배열
-struct Gear{float one=0,five=0,straight=0,kind=0;bool crystal=false;}gear;
+struct Gear{float one=0,five=0,straight=0,kind=0;bool crystal=false,key=false;}gear;
 // 점수 칸의 간격 G 는 가장 작은 득점보다 크면 안 된다 (아직 계산하지 않은 칸을 읽게 된다)
 int G=50,T=200;
 struct Opt{short s;float g;bool even;};
 struct Ctx{int d[6];int oa,ob,oi,bi,yi,eb,in,ir,ro,ni;};
 // 울림의 휘장: 페어로 득점할 수 있고 쿼드 이상과 쓰리 페어는 무효
-bool resound=false;int PAIR[7]={0,200,40,60,80,100,120}; // 1·5 는 싱글의 2배, 2·3·4·6 은 5와 같은 비율(숫자 x 20)로 잡은 추정값
+bool resound=false;int PAIR[7]={0,350,100,120,150,200,250}; // 게임의 득점 규칙 화면 값
 int combo(const int*v,int m){int c[7]={0},n=0;for(int i=0;i<6;i++)if(m>>i&1)c[v[i]]++,n++;
  if(n==1)return c[1]?100:c[5]?50:0;
  if(resound){if(n==2)for(int k=1;k<7;k++)if(c[k]==2)return PAIR[k];if(n==4)return 0;for(int k=1;k<7;k++)if(n>=4&&c[k]==n)return 0;}
@@ -58,7 +58,7 @@ Sol solve(vector<int>D,bool wantB=true){Sol S;Ctx&x=S.x;x.oa=x.ob=x.oi=x.bi=x.yi
   bool yin=x.yi>=0&&R>>x.yi&1;if(y==0&&R!=63)continue;
   L l;l.s=f*512+R*8+y;l.pb=0;unordered_map<vector<tuple<short,float,bool>>,double,Hash>mp;
   int v[6]={0};function<void(int,double)>rec=[&](int i,double p){if(i==6){float g[64];gains(x,v,R,g);int ny=y;if(yin)ny=(y==0)?v[x.yi]:7;if(x.oi>=0&&R>>x.oi&1)ny=v[x.oi];
-    vector<tuple<short,float,bool>>o;for(int m=1;m<64;m++)if(g[m]>=0){int r=R^m;int yy=ny;short s;s=(r?f:0)*512+canon[r?r:63]*8+yy;bool ev=gear.crystal;for(int i=0;i<6;i++)if(m>>i&1&&v[i]%2)ev=false;o.push_back({s,g[m],ev});}
+    vector<tuple<short,float,bool>>o;for(int m=1;m<64;m++)if(g[m]>=0){int r=R^m;int yy=ny;short s;s=(r?f:0)*512+canon[r?r:63]*8+yy;bool ev=gear.crystal;for(int i=0;i<6;i++)if(m>>i&1&&v[i]%2)ev=false;if(gear.key)ev=__builtin_popcount(m)>2;o.push_back({s,g[m],ev});}
     if(o.size()>1){sort(o.begin(),o.end(),[](auto&a,auto&b){return get<0>(a)!=get<0>(b)?get<0>(a)<get<0>(b):get<2>(a)!=get<2>(b)?get<2>(a)<get<2>(b):get<1>(a)>get<1>(b);});o.erase(unique(o.begin(),o.end(),[](auto&a,auto&b){return get<0>(a)==get<0>(b)&&get<2>(a)==get<2>(b);}),o.end());}
     if(o.empty())l.pb+=p;else mp[o]+=p;return;}
    if(!(R>>i&1)){v[i]=0;rec(i+1,p);return;}
@@ -72,21 +72,22 @@ Sol solve(vector<int>D,bool wantB=true){Sol S;Ctx&x=S.x;x.oa=x.ob=x.oi=x.bi=x.yi
   rec(0,1);for(auto&e:mp){vector<Opt>o;for(auto&q:e.first)o.push_back({get<0>(q),get<1>(q),get<2>(q)});l.o.push_back({(float)e.second,o});}Ls.push_back(move(l));}
  // 층 0: 보통. 층 1: 이번 턴에 고른 숫자가 모두 짝수 (결정체 배열을 낀 때만, 멈추면 +200)
  // 표는 T 너머도 "멈춘 값"으로 채워 두어 범위를 검사하지 않고 읽는다
- const int H=T+420,NS=512*NF,W=NS*H;const int Z=gear.crystal;S.V.assign((Z+1)*W,0);S.B.assign((Z+1)*W,0);
- for(int z=0;z<=Z;z++)for(int s=0;s<NS;s++)for(int t=T;t<H;t++)S.V[z*W+s*H+t]=t*G+z*200;
- struct F{int at,even;float f;};struct O{float p;int n;};vector<F>fs;vector<O>os;vector<array<int,2>>range;
- for(auto&l:Ls){array<int,2>q={(int)os.size(),(int)fs.size()};for(auto&o:l.o){os.push_back({o.first,(int)o.second.size()});for(auto&w:o.second){int k=w.g/G;fs.push_back({w.s*H+k,w.even?W:0,w.g/G-k});}}range.push_back(q);l.o.clear();l.o.shrink_to_fit();}
+ const int H=T+420,NS=512*NF,W=NS*H;const int Z=gear.crystal||gear.key,END=gear.crystal?200:0; // 층 1 은 빨간 열쇠를 아직 쓰지 않은 상태로도 쓴다
+ S.V.assign((Z+1)*W,0);S.B.assign((Z+1)*W,0);
+ for(int z=0;z<=Z;z++)for(int s=0;s<NS;s++)for(int t=T;t<H;t++)S.V[z*W+s*H+t]=t*G+z*END;
+ struct F{int at,even;float f;int at1;float f1;};struct O{float p;int n;};vector<F>fs;vector<O>os;vector<array<int,2>>range;
+ for(auto&l:Ls){array<int,2>q={(int)os.size(),(int)fs.size()};for(auto&o:l.o){os.push_back({o.first,(int)o.second.size()});for(auto&w:o.second){int k=w.g/G;float g1=w.g+(gear.key&&!w.even?100:0);int k1=g1/G;fs.push_back({w.s*H+k,w.even?W:0,w.g/G-k,w.s*H+k1,g1/G-k1});}}range.push_back(q);l.o.clear();l.o.shrink_to_fit();}
  range.push_back({(int)os.size(),(int)fs.size()});
  const float*V=S.V.data(),*B=S.B.data();
- for(int t=T-1;t>=0;t--)for(size_t a=0;a<Ls.size();a++)for(int z=0;z<=Z;z++){auto&l=Ls[a];float e=0,b=l.pb,stop=t*G+(z&&t?200:0);
+ for(int t=T-1;t>=0;t--)for(size_t a=0;a<Ls.size();a++)for(int z=0;z<=Z;z++){auto&l=Ls[a];float e=0,b=l.pb,stop=t*G+(z&&t?END:0);
   // 남은 주사위가 적고 누적이 크면 굴릴 이유가 없다: 굴려서 늘어날 점수를 넉넉히 3000 으로 잡아도 손해인 곳
-  if((1-l.pb)*(t*G+3000)>stop){const F*q=&fs[range[a][1]];for(int k=range[a][0];k<range[a+1][0];k++){float best=-1;const F*w=q;for(int n=os[k].n;n--;q++){const float*v=V+q->at+t+(z?q->even:0);float c=v[0]+(v[1]-v[0])*q->f;if(c>best)best=c,w=q;}
-    e+=os[k].p*best;if(wantB){const float*v=B+w->at+t+(z?w->even:0);b+=os[k].p*(v[0]+(v[1]-v[0])*w->f);}}}
+  if((1-l.pb)*(t*G+3000)>stop){const F*q=&fs[range[a][1]];for(int k=range[a][0];k<range[a+1][0];k++){float best=-1;const F*w=q;for(int n=os[k].n;n--;q++){const float*v=V+(z?q->at1+q->even:q->at)+t;float c=v[0]+(v[1]-v[0])*(z?q->f1:q->f);if(c>best)best=c,w=q;}
+    e+=os[k].p*best;if(wantB){const float*v=B+(z?w->at1+w->even:w->at)+t;b+=os[k].p*(v[0]+(v[1]-v[0])*(z?w->f1:w->f));}}}
   int k=z*W+l.s*H+t;if(e>stop||(t==0&&(l.s&511)/8==63)){S.V[k]=e;S.B[k]=b;}else{S.V[k]=stop;S.B[k]=0;}}
  int st=Z*W+((NF-1)*512+63*8+y0)*H;S.ev=S.V[st];S.bust=S.B[st];return S;}
 string nm(vector<int>D){string s;for(int d:D)s+=string(N[d])+" ";return s;}
-void init(){prepare();for(int i=0;i<12;i++)for(int k=1;k<7;k++)P[i][k]=1/6.;
- for(int k=1;k<7;k++){P[0][k]=k%2?.7/3:.1;P[2][k]=(k==1||k==5)?.225:.1375;}}
+void init(){prepare();for(int i=0;i<13;i++)for(int k=1;k<7;k++)P[i][k]=1/6.;
+ for(int k=1;k<7;k++){P[0][k]=k%2?.7/3:.1;P[12][k]=k%2?.1:.7/3;P[2][k]=(k==1||k==5)?.225:.1375;}}
 
 // extra.js: 노랑 없는 덱에 흑금색이나 주황을 하나 더한 값. 노랑·주황·흑금색이 섞인 덱은 사이트에서 차이를 더해 어림한다.
 int extra(){init();const char*K="mygeirnd";vector<vector<int>>Ds;vector<string>ks;
@@ -96,7 +97,7 @@ int extra(){init();const char*K="mygeirnd";vector<vector<int>>Ds;vector<string>k
   if(D.size()>5)continue;while(D.size()<5)D.push_back(8);Ds.push_back(D);ks.push_back(s);}
  Gear g[7];g[1].one=50,g[1].five=25;g[2].one=25;g[3].five=25;g[4].straight=.1;g[5].kind=.1;g[6].crystal=true;
  vector<array<float,15>>o(Ds.size());vector<array<float,4>>w(Ds.size());
- for(int c=0;c<15;c++){bool orange=c>=13;int k=orange?(c-13)*7:c;resound=k>=7;G=resound?40:50;T=10000/G;prepare();gear=k<7?g[k]:k==7?Gear():g[k-6];bool base=k==0||k==7;int at=k<7?0:8;
+ for(int c=0;c<15;c++){bool orange=c>=13;int k=orange?(c-13)*7:c;resound=k>=7;G=50;T=10000/G;prepare();gear=k<7?g[k]:k==7?Gear():g[k-6];bool base=k==0||k==7;int at=k<7?0:8;
   #pragma omp parallel for schedule(dynamic)
   for(size_t i=0;i<Ds.size();i++){auto D=Ds[i];D.push_back(orange?10:11);auto s=solve(D,base);
    if(orange)w[i][(c-13)*2]=s.ev,w[i][(c-13)*2+1]=s.bust;else if(base)o[i][at]=s.ev,o[i][at+1]=s.bust;else o[i][k+(k<7?1:2)]=s.ev-o[i][at];}}
@@ -105,7 +106,20 @@ int extra(){init();const char*K="mygeirnd";vector<vector<int>>Ds;vector<string>k
  puts("};\n// ORANGE: 주황을 더했을 때 [기대 점수, 무효 확률, 울림의 휘장 기대 점수, 무효 확률]\nexport const ORANGE = {");
  for(size_t i=0;i<Ds.size();i++)printf(" \"%s\":[%.1f,%.3f,%.1f,%.3f],\n",ks[i].c_str(),w[i][0],w[i][1],w[i][2],w[i][3]);
  puts("};");return 0;}
-int main(int argc,char**){if(argc>1)return extra();init();const char*K="mygeirndwo"; // 민트 노랑 초록 흑단목 주철 로즈 밤하늘 인디고 하양 흑요석
+// lime.js: 노랑·주황 없는 덱에 연두를 더한 값, 연두와 흑금색을 더한 값
+int lime(){init();const char*K="mygeirnd";puts("// tools/decks.cpp lime x 가 만든 파일. 손으로 고치지 않는다.\n// LIME: 연두, LIME_GOLD: 연두와 흑금색을 더했을 때 [기대 점수, 무효 확률, 울림의 휘장 기대 점수, 무효 확률]");
+ for(int gold=0;gold<2;gold++){vector<vector<int>>Ds;vector<string>ks;size_t most=5-gold;
+ for(int ob=0;ob<2;ob++)for(int g2=0;g2<2;g2++)for(int m=0;m<256;m++){if(m&2||(g2&&!(m>>2&1)))continue;
+  vector<int>D;string s;for(int i=0;i<8;i++)if(m>>i&1)for(int q=0;q<(i==2&&g2?2:1);q++)D.push_back(i),s+=K[i];
+  if(ob)D.push_back(9),D.push_back(9),s+="oo";
+  if(D.size()>most)continue;while(D.size()<most)D.push_back(8);D.push_back(12);if(gold)D.push_back(11);Ds.push_back(D);ks.push_back(s);}
+ vector<array<float,4>>w(Ds.size());
+ for(int e=0;e<2;e++){resound=e;G=50;T=10000/G;prepare();gear=Gear();
+  #pragma omp parallel for schedule(dynamic)
+  for(size_t i=0;i<Ds.size();i++){auto s=solve(Ds[i]);w[i][e*2]=s.ev;w[i][e*2+1]=s.bust;}}
+ printf("export const %s = {\n",gold?"LIME_GOLD":"LIME");for(size_t i=0;i<Ds.size();i++)printf(" \"%s\":[%.1f,%.3f,%.1f,%.3f],\n",ks[i].c_str(),w[i][0],w[i][1],w[i][2],w[i][3]);puts("};");}
+ return 0;}
+int main(int argc,char**){if(argc>2)return lime();if(argc>1)return extra();init();const char*K="mygeirndwo"; // 민트 노랑 초록 흑단목 주철 로즈 밤하늘 인디고 하양 흑요석
  vector<vector<int>>Ds;vector<string>ks;
  for(int ob=0;ob<2;ob++)for(int g2=0;g2<2;g2++)for(int m=0;m<256;m++){if(g2&&!(m>>2&1))continue;
   vector<int>D;string s;for(int i=0;i<8;i++)if(m>>i&1)for(int q=0;q<(i==2&&g2?2:1);q++)D.push_back(i),s+=K[i];
@@ -114,7 +128,7 @@ int main(int argc,char**){if(argc>1)return extra();init();const char*K="mygeirnd
  // 0: 장비 없음, 1~6: 장비 하나, 7: 울림의 휘장, 8~12: 울림의 휘장 + 소장품 하나
  Gear g[7];g[1].one=50,g[1].five=25;g[2].one=25;g[3].five=25;g[4].straight=.1;g[5].kind=.1;g[6].crystal=true;
  vector<array<float,15>>o(Ds.size());
- for(int c=0;c<13;c++){resound=c>=7;G=resound?40:50;T=10000/G;prepare();gear=c<7?g[c]:c==7?Gear():g[c-6];bool base=c==0||c==7;int at=c<7?0:8;
+ for(int c=0;c<13;c++){resound=c>=7;G=50;T=10000/G;prepare();gear=c<7?g[c]:c==7?Gear():g[c-6];bool base=c==0||c==7;int at=c<7?0:8;
   #pragma omp parallel for schedule(dynamic)
   for(size_t i=0;i<Ds.size();i++){auto s=solve(Ds[i],base);if(base)o[i][at]=s.ev,o[i][at+1]=s.bust;else o[i][c+(c<7?1:2)]=s.ev-o[i][at];}}
  puts("// tools/decks.cpp 가 만든 파일. 손으로 고치지 않는다.\n// 열쇠: 덱에 든 특수 주사위 글자(나머지는 하양).\n// 값: 장비 없을 때 [기대 점수, 꽝 확률], 이어서 장비 하나를 더했을 때 늘어나는 점수\n// [반석의 휘장 Lv.1, 메카 모형, 모조 장검, 자전거 모형, 낡은 알람시계, 결정체 배열],\n// 이어서 울림의 휘장을 꼈을 때 [기대 점수, 꽝 확률, 메카, 장검, 자전거, 알람시계, 결정체]\nexport const DECKS = {");

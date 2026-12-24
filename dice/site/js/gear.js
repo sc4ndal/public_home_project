@@ -13,6 +13,7 @@ export const CURIOS = {
   bike: { name: '자전거 모형', effect: '스트레이트의 기본 점수 +10%.', at: 5 },
   alarm: { name: '낡은 알람시계', effect: '페어, 쓰리 페어, 같은 숫자 4개 이상의 기본 점수 +10%.', at: 6 },
   crystal: { name: '결정체 배열', effect: '이번 턴에 고른 숫자가 모두 짝수면 끝낼 때 +200점.', at: 7 },
+  key: { name: '빨간 열쇠', effect: '한 번에 주사위를 2개 이하로 고르면 +100점. 턴마다 1번.', at: 15 },
   bubble: { name: '버블 트랩', effect: '도전마다 첫 2턴 동안 얻는 점수 +10%.', early: 0.1 },
   star: { name: '별의 소리 모조품', effect: '아군 HP +400. 점수는 그대로예요.' },
 };
@@ -39,6 +40,7 @@ export const curioGain = (row, emblem, id) => {
   const { at } = CURIOS[id];
   if (!at) return 0;
   const { base } = EMBLEMS[emblem];
+  if (id === 'key') return row[base ? 16 : 15] ?? 0;
   return row[base ? base + at - 1 : at];
 };
 export const expected = (row, gear) => {
