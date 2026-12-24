@@ -72,6 +72,7 @@ select { width: 100%; min-height: 2.75rem; padding: 0 0.75rem; border: 1px solid
 .die-b { --c: linear-gradient(135deg, oklch(22% 0.02 60) 42%, oklch(72% 0.14 75) 48%, oklch(22% 0.02 60) 55%); --pip: oklch(78% 0.13 55); }
 .die-v { --c: oklch(86% 0.17 112); --pip: oklch(30% 0.06 110); }
 .die-p { --c: oklch(60% 0.15 325); --pip: oklch(96% 0.03 100); }
+.die-u { --c: oklch(68% 0.11 195); --pip: oklch(88% 0.15 95); }
 .die-l { --c: oklch(80% 0.035 215); --pip: oklch(27% 0.03 230); }
 .die-o { --c: oklch(25% 0.03 280); --pip: oklch(80% 0.15 82); }
 .die-d { --c: oklch(59% 0.13 262); --pip: oklch(98% 0.01 262); }
@@ -116,6 +117,8 @@ select { width: 100%; min-height: 2.75rem; padding: 0 0.75rem; border: 1px solid
 .plan { margin-top: 3rem; }
 .plan ol { margin-top: 0.75rem; max-width: 52rem; border-top: 1px solid var(--rule); }
 .plan li { display: grid; gap: 0.125rem 1rem; padding: 0.75rem 0; border-bottom: 1px solid var(--rule); }
+.fill-btn { min-height: 2.75rem; margin-top: 1rem; padding: 0 1.25rem; border: 0; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+select:disabled { opacity: 0.5; }
 .next { margin-top: 2rem; }
 .warn { margin-top: 1rem; padding: 0.75rem 1rem; border-radius: 10px; background: var(--tint); font-size: 0.9375rem; }
 #early { margin-top: 1rem; }

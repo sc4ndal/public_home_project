@@ -37,6 +37,11 @@
         <h3>엠블럼과 소장품</h3>
         <div class="gear">
           <div class="gear-slot">
+            <label for="fate">운명 레벨</label>
+            <select id="fate"></select>
+            <p id="fateNote" class="slot-effect"></p>
+          </div>
+          <div class="gear-slot">
             <label for="emblem">엠블럼</label>
             <select id="emblem"></select>
             <p id="emblemEffect" class="slot-effect"></p>
@@ -47,16 +52,18 @@
             <p id="curioEffect0" class="slot-effect"></p>
           </div>
           <div class="gear-slot">
-            <label for="curio1">소장품 2 (운명 레벨 4부터)</label>
+            <label for="curio1">소장품 2</label>
             <select id="curio1"></select>
             <p id="curioEffect1" class="slot-effect"></p>
           </div>
           <div class="gear-slot">
-            <label for="curio2">소장품 3 (운명 레벨 6부터)</label>
+            <label for="curio2">소장품 3</label>
             <select id="curio2"></select>
             <p id="curioEffect2" class="slot-effect"></p>
           </div>
         </div>
+        <button id="fillCurios" class="fill-btn" type="button">이 덱에 맞는 소장품으로 채우기</button>
+        <p class="sub">휘장 레벨 2·3에서 반석과 울림의 휘장에 더 붙는 효과는 아직 점수에 넣지 않았어요.</p>
         <h3 id="presetTitle">프리셋</h3>
         <form id="presetForm" class="preset-form">
           <label for="presetName">지금 덱과 장비를 저장할 이름</label>

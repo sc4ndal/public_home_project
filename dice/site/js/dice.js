@@ -13,13 +13,15 @@ export const DICE = {
   a: { name: '주황', grade: '희귀', effect: '다시 던지면 반드시 지난번과 다른 숫자가 나와요.', p: fair },
   b: { name: '흑금색', grade: '전설', effect: '던지면 다른 주사위 하나의 숫자를 복사해요. 그 턴에 콤보가 나면 효과가 사라져요.', p: fair },
   v: { name: '연두', grade: '희귀', effect: '짝수가 나올 확률이 크게 오르고 홀수는 내려가요.', p: [10, 70 / 3, 10, 70 / 3, 10, 70 / 3] },
+  u: { name: '월계관', grade: '전설', effect: '2·3·4·6이 나왔을 때 고르면 +100점. 영약의 휘장을 끼면 콤보 전까지 항상 영약 숫자가 나와요.', p: fair },
   p: { name: '보라', grade: '희귀', effect: '함께 고른 숫자가 서로 겹치지 않으면 HP 100 회복. 점수는 하양과 같아요.', p: fair },
   l: { name: '회색', grade: '희귀', effect: '고른 조합이 모두 페어, 쓰리 페어, 같은 숫자 4개 이상이면 HP 100 회복. 점수는 하양과 같아요.', p: fair },
   o: { name: '흑요석', grade: '공명', effect: '2개를 장착하면 50% 확률로 둘이 같은 숫자가 나와요. 2개가 한 세트예요.', p: fair },
   w: { name: '하양', grade: '기본', effect: '효과가 없는 것으로 계산했어요.', p: fair },
 };
-export const ORDER = 'mygeirndabvplo'; // decks.js 열쇠의 글자 순서
+export const ORDER = 'mygeirndabvuplo'; // decks.js 열쇠의 글자 순서
 export const PAIR = 'o'; // 꼭 2개를 함께 넣는 주사위
+export const LEGENDS = ['b', 'u']; // 전설은 한 덱에 하나만
 export const owned = (id) => (id === WHITE ? 6 : id === 'g' || id === 'l' || id === PAIR ? 2 : 1);
 export const countOf = (slots, id) => slots.filter((s) => s === id).length;
 
@@ -32,7 +34,7 @@ export const slotsFromKey = (key) => {
 // 주소나 저장된 값에서 읽은 글자 6개가 만들 수 있는 덱인지
 export const isDeck = (s) => typeof s === 'string' && s.length === 6
   && [...s].every((c) => Object.hasOwn(DICE, c) && countOf([...s], c) <= owned(c))
-  && countOf([...s], PAIR) !== 1;
+  && countOf([...s], PAIR) !== 1 && LEGENDS.filter((c) => s.includes(c)).length < 2;
 
 // i번 칸에 id 를 넣은 덱. 가진 수를 넘으면 그 주사위가 있던 칸과 맞바꾸고, 흑요석은 짝까지 함께 넣고 뺀다.
 // touched: 고른 칸 말고 함께 바뀐 칸 (없으면 -1)
@@ -47,6 +49,12 @@ export function place(slots, i, id) {
     return { next, touched: j };
   }
   next[i] = id;
+  const rival = LEGENDS.includes(id) ? next.findIndex((c, k) => k !== i && LEGENDS.includes(c)) : -1;
+  if (rival >= 0) {
+    next[rival] = old === PAIR ? WHITE : old;
+    if (old === PAIR) next[next.indexOf(PAIR)] = WHITE;
+    return { next, touched: rival };
+  }
   if (id === PAIR) {
     const free = next.indexOf(WHITE);
     const j = free >= 0 ? free : (i + 1) % 6;
@@ -112,6 +120,7 @@ export function synergies(slots, resound = false) {
   if (has('b')) s.push(['흑금색', resound ? '다른 주사위를 따라가서 페어가 거의 항상 하나는 나와요. 그래서 콤보 전까지 무효가 드물어요.' : '다른 주사위를 따라가서 1이나 5가 겹치고 트리플 이상이 잘 나와요. 첫 콤보 전까지만 효과가 있어요.']);
   if (has('a')) s.push(['주황', '2·3·4·6이 나왔을 때 다시 굴리면 1이나 5가 나올 확률이 33%에서 40%로 올라요.']);
   if (has('v')) s.push(['연두', resound ? '2·4·6 페어를 만들기 쉽지만 1과 5는 20%만 나와요. 밤하늘과 같은 페어에 넣으면 +100점을 노릴 수 있어요.' : '1과 5가 20%만 나와서 무효가 늘어요. 짝수 트리플을 노릴 때만 어울려요.']);
+  if (has('u')) s.push(['월계관', '2·3·4·6이 낀 조합에 넣을 때마다 +100점이에요. 영약의 휘장과 함께 끼면 콤보 전까지 항상 고를 수 있는 숫자가 나와요. 전설이라 흑금색과 함께 넣을 수 없어요.']);
   if (has('p')) s.push(['보라', '보라 하나만 싱글로 골라도 HP 100을 회복해요. 하나씩 고르는 전략과 잘 맞지만 점수는 하양과 같아요.']);
   if (has('l')) s.push(['회색', resound ? '페어만 골라 멈추거나 이어 가면 HP 100을 회복해요. 점수는 하양과 같아서 버티는 싸움에 어울려요.' : '쓰리 페어나 같은 숫자 4개 이상만 골라야 HP 100을 회복해서 기회가 적어요. 울림의 휘장과 함께 쓰세요.']);
   if (has(PAIR)) s.push(['흑요석 2개', `함께 던지면 절반 넘게 같은 숫자가 나와서 ${resound ? '페어가' : '트리플과 쿼드가'} 늘어요. 둘 다 남겨 같이 굴려야 효과를 받아요.`]);
