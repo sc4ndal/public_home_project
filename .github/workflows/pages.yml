@@ -4,8 +4,9 @@ name: Pages
 # 배포할 때마다 전체가 바뀐다. 사이트를 더하려면 아래 "사이트 모으기"에 한 줄 더한다.
 #   /          ← pages/            (프로젝트 목록)
 #   /lotto/    ← lotto/site/       (로또 6/45 번호 연구소, 매주 새 회차 자동 반영)
-#   /hanroll/  ← retro-camera/site/ (한롤 소개와 설치 안내)
+#   /hanroll/  ← retro-camera/site/ (한롤 소개와 설치 안내, + SideStore 소스 source.json)
 #   /floorplan/ ← floorplan/dist/  (평면도 꾸미기, Vite 로 빌드)
+#   /dice/     ← dice/site/        (주사위 덱 비교)
 # PR 에서는 빌드만 해 본다 (배포는 기본 브랜치에서만). 기본 브랜치로 가는 PR 은 빌드와 함께 도는 다른 검사
 # (floorplan.yml 등)까지 모두 통과하면 자동으로 스쿼시 병합하고, 이 워크플로를 기본 브랜치에서 다시 실행해 배포한다
 # (skip_lotto_fetch=true: 로또 새 회차 받기는 건너뜀). 워크플로가 만든 병합은 push 이벤트를 일으키지 않기 때문이다.
@@ -26,7 +27,9 @@ on:
     paths:
       - "pages/**"
       - "lotto/**"
+      - "dice/**"
       - "retro-camera/site/**"
+      - "retro-camera/Hanroll/tools/make_sidestore_source.py"
       - "floorplan/**"
       - "!floorplan/**/*.md"
       - ".github/workflows/pages.yml"
@@ -34,7 +37,9 @@ on:
     paths:
       - "pages/**"
       - "lotto/**"
+      - "dice/**"
       - "retro-camera/site/**"
+      - "retro-camera/Hanroll/tools/make_sidestore_source.py"
       - "floorplan/**"
       - "!floorplan/**/*.md"
       - ".github/workflows/pages.yml"
@@ -86,6 +91,10 @@ jobs:
           node --test tests/*.test.mjs
           python3 -m unittest discover -s tests -v
 
+      - name: "주사위: 테스트"
+        working-directory: dice
+        run: node --test tests/*.test.mjs
+
       - name: "로또: 새 회차 커밋"
         if: steps.fetch.outcome == 'success'
         run: |
@@ -110,21 +119,33 @@ jobs:
       - name: 사이트 모으기
         run: |
           rm -rf _site
-          mkdir -p _site/lotto _site/hanroll _site/floorplan
+          mkdir -p _site/lotto _site/hanroll _site/floorplan _site/dice
           cp -R pages/. _site/
           cp -R lotto/site/. _site/lotto/
           cp -R retro-camera/site/. _site/hanroll/
           cp -R floorplan/dist/. _site/floorplan/
+          cp -R dice/site/. _site/dice/
           find _site -type f | sort
           # 한 사이트라도 빠지면 배포하지 않는다 (나중 배포가 사이트 전체를 덮어쓰므로)
-          for f in index.html lotto/index.html hanroll/index.html floorplan/index.html; do
+          for f in index.html lotto/index.html hanroll/index.html floorplan/index.html dice/index.html; do
             test -s "_site/$f" || { echo "::error::_site/$f 가 없습니다"; exit 1; }
             # 보안 정책이 빠진 페이지는 배포하지 않는다 (floorplan 은 빌드할 때 vite.config.ts 가 넣는다)
             grep -q 'http-equiv="Content-Security-Policy"' "_site/$f" || { echo "::error::_site/$f 에 보안 정책(CSP)이 없습니다"; exit 1; }
           done
-          for f in frame-guard.js lotto/js/frame-guard.js hanroll/frame-guard.js; do
+          for f in frame-guard.js lotto/js/frame-guard.js hanroll/frame-guard.js dice/js/frame-guard.js; do
             cmp -s pages/frame-guard.js "_site/$f" || { echo "::error::_site/$f 가 pages/frame-guard.js 와 다릅니다"; exit 1; }
           done
+
+      - name: "한롤: SideStore 소스 만들기"
+        # 릴리스 목록(GitHub API)으로 만든다. 실패해도 나머지 사이트는 배포한다.
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          cp retro-camera/Hanroll/App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png _site/hanroll/icon.png
+          python3 retro-camera/Hanroll/tools/make_sidestore_source.py --repo "${{ github.repository }}" \
+            --plist retro-camera/Hanroll/App/Info.plist --out _site/hanroll/source.json \
+            || echo "::warning::한롤 SideStore 소스를 만들지 못했습니다"
 
       - uses: actions/configure-pages@v5
 

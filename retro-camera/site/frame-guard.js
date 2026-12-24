@@ -1,7 +1,7 @@
 // 클릭재킹 막기: 다른 사이트의 iframe 안에서는 페이지를 그리지 않고 "새 창에서 열기" 링크만 보여 준다.
 // 누를 버튼이 없으면 속여서 누르게 할 수도 없다. GitHub Pages 는 frame-ancestors 응답 헤더를 보낼 수 없고
 // meta 로 넣은 CSP 에서는 frame-ancestors 가 동작하지 않아서 이렇게 막는다.
-// <head> 에서 다른 스크립트보다 먼저, defer/async 없이 불러온다. 같은 파일이 pages/, lotto/site/js/, retro-camera/site/ 에 있다.
+// <head> 에서 다른 스크립트보다 먼저, defer/async 없이 불러온다. 같은 파일이 pages/, lotto/site/js/, retro-camera/site/, dice/site/js/ 에 있다.
 (function () {
   var framed;
   try {

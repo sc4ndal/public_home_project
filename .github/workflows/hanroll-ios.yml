@@ -48,6 +48,7 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: write   # Release 와 태그 만들기
+      actions: write    # 릴리스 뒤 pages.yml 실행(SideStore 소스 갱신)
     defaults:
       run:
         working-directory: retro-camera/Hanroll
@@ -179,8 +180,11 @@ jobs:
           shasum -a 256 Hanroll.ipa > Hanroll.ipa.sha256
           prev=$(git tag --list 'hanroll-v*' --sort=-v:refname | awk -v t="$TAG" '$0 != t' | head -1)
           {
-            echo "서명되지 않은 테스트 빌드예요. Sideloadly 같은 도구로 내 Apple ID로 서명해서 설치해요."
+            echo "서명되지 않은 테스트 빌드예요. Sideloadly나 SideStore로 내 Apple ID로 서명해서 설치해요."
             echo "설치 안내: https://sc4ndal.github.io/public_home_project/hanroll/#install"
+            echo "SideStore 소스: https://sc4ndal.github.io/public_home_project/hanroll/source.json"
+            # SideStore 소스(make_sidestore_source.py)가 읽는 빌드 번호
+            echo "<!-- hanroll-build: ${GITHUB_RUN_NUMBER} -->"
             echo
             if [ -n "$prev" ]; then
               echo "## ${prev#hanroll-v} 이후 바뀐 점"
@@ -199,3 +203,16 @@ jobs:
               --target "$GITHUB_SHA" --title "한롤 ${version} (테스트 빌드)" --notes-file notes.md --latest
           fi
           echo "::notice title=Release::https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
+
+      - name: SideStore 소스 갱신(Pages 배포 실행)
+        if: env.RELEASE_TAG != ''
+        # 실패해도 릴리스는 이미 끝났다. 다음 Pages 배포 때 소스가 갱신된다.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          gh api -X POST "repos/$REPO/actions/workflows/pages.yml/dispatches" \
+            -f ref="$BASE" -F 'inputs[skip_lotto_fetch]=true'
+          echo "::notice::pages.yml 배포를 시작했습니다 (SideStore 소스 갱신)"

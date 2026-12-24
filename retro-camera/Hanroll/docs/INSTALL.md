@@ -44,9 +44,13 @@
 1. **PC(최초 1회):** iTunes(Apple 웹사이트판) + [iloader](https://iloader.app/) 설치 → 아이폰 USB 연결·"이 컴퓨터 신뢰" → iloader에 Apple ID 로그인 → **SideStore (Stable)** 설치. 페어링 파일은 iloader가 넣어 준다.
 2. **아이폰:** 설정 → 일반 → VPN 및 기기 관리 → 내 Apple ID **신뢰** / 설정 → 개인정보 보호 및 보안 → **개발자 모드** 켜기(재시동, 이때 한 번만) / App Store에서 **LocalDevVPN** 설치 → Connect
 3. **SideStore:** iloader와 같은 Apple ID로 로그인 → My Apps → Refresh All 한 번
-4. **한롤 설치:** Actions 아티팩트 zip을 `파일` 앱에 저장·압축 풀기 → LocalDevVPN 연결 상태에서 SideStore → My Apps → `+` → `Hanroll-unsigned.ipa`
+4. **한롤 설치(소스 추가):** LocalDevVPN 연결 상태에서 SideStore → Sources → `+` → 아래 주소 입력 → 한롤 → GET(FREE)
+   `https://sc4ndal.github.io/public_home_project/hanroll/source.json`
+   - 소스는 Pages가 배포될 때마다 릴리스 목록으로 다시 만들어진다. 릴리스 워크플로가 끝나면 Pages 배포를 자동으로 실행한다.
+   - 소스가 안 열리면: Safari로 [최신 릴리스 Hanroll.ipa](https://github.com/sc4ndal/public_home_project/releases/latest/download/Hanroll.ipa)를 받아 `파일` 앱에서 SideStore로 공유하거나, SideStore → My Apps → `+`로 고른다.
 5. **자동 갱신:** LocalDevVPN에서 Connect On Demand 켜기 → 단축어 앱 → 자동화 → 매일(예: 밤 충전 중) SideStore "Refresh All Apps" 실행. 처음 한 번은 단축어를 직접 실행해 권한을 허용한다. SideStore 자신도 함께 갱신된다.
-6. **새 버전 설치:** 새 ipa를 4번처럼 다시 추가하면 업데이트된다(앱 안 사진 유지, 같은 Apple ID 기준).
+6. **새 버전 설치:** 새 릴리스가 나오면 SideStore → My Apps에 업데이트가 뜬다 → UPDATE(앱 안 사진 유지, 같은 Apple ID 기준). 안 뜨면 Sources 화면을 당겨 새로고침한다.
+   - 한롤도 앱을 열 때(6시간에 한 번) 이 소스를 확인해 새 버전이 있으면 "새 버전이 나왔어요" 안내를 한 번 띄운다. "업데이트"를 누르면 SideStore가 열린다(없으면 릴리스 페이지).
 
 주의(iOS 26.4 이상·iOS 27, 2026-12 기준 사용자 보고. 공식 해결책 아님):
 - iOS 27에서 단축어의 "Refresh All Apps"가 SideStore가 실행 중이 아니면 "You are not signed in"으로 실패한다는 이슈(SideStore #1584)가 있다. 자동화를 **"앱 열기: SideStore" → "대기 5초" → "Refresh All Apps"** 순서로 만든다.
@@ -114,7 +118,7 @@ LiveContainer는 서명된 앱 하나 안에서 다른 `.ipa`를 실행하는 �
 
 1. 앨범에서 "사진 앱에 저장"이 안 된 사진이 없는지 확인(상세 화면의 저장 버튼). 바꾸는 과정에서 앱이 따로 깔리면 앱 안 사진은 옛 앱에만 남는다.
 2. 방법 S의 1~3단계로 SideStore 설치(**Sideloadly와 같은 Apple ID**).
-3. SideStore에서 같은 `.ipa`를 설치.
+3. SideStore에서 한롤 설치(방법 S 4번의 소스 추가, 또는 같은 `.ipa`).
    - 번들 ID가 같게 서명되면 기존 한롤을 덮어써서 앱 안 사진이 유지된다.
    - SideStore가 번들 ID를 바꿔 서명하면 한롤이 하나 더 생긴다(슬롯 1칸 추가 사용). 새 앱이 잘 되는 걸 확인한 뒤 옛 앱을 지운다.
    - 어느 쪽이 될지는 미확인이다. 설치 후 홈 화면에 한롤이 1개인지 2개인지로 판단한다.

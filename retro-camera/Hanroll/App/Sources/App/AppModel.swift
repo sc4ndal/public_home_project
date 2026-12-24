@@ -18,6 +18,23 @@ enum BannerAction: Equatable {
     case openSettings
     case retryDeniedPhotosSaves
     case openAlbum
+    /// 새 버전: SideStore 열기(없으면 릴리스 페이지)
+    case openUpdate
+}
+
+/// 소스 JSON 받기. 실패하면 nil.
+typealias UpdateSourceFetcher = (URL, @escaping (Data?) -> Void) -> Void
+
+/// 실제 네트워크로 소스 받기
+let liveUpdateSourceFetcher: UpdateSourceFetcher = { url, done in
+    // 앱 테스트 중에는 네트워크를 쓰지 않는다
+    if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { done(nil); return }
+    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+    request.setValue("application/json", forHTTPHeaderField: "Accept")
+    URLSession.shared.dataTask(with: request) { data, response, _ in
+        let ok = (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
+        DispatchQueue.main.async { done(ok ? data : nil) }
+    }.resume()
 }
 
 enum SelectorPanel: Equatable {
@@ -131,10 +148,18 @@ final class AppModel: ObservableObject {
         static let favorites = "favorites", savePhotos = "savePhotos"
         static let lensFilter = "sel.lensFilter", grid = "view.grid", ndFilter = "sel.ndFilter"
         static let selfTimer = "sel.selfTimer", dateStamp = "sel.dateStamp", bwFilter = "sel.bwFilter", pushPull = "sel.pushPull"
+        static let updateLastCheck = "update.lastCheck", updateAnnounced = "update.announced"
     }
 
-    init(camera: CameraService, photos: PhotosSaving, store: AlbumStore?, catalog: Catalog, defaults: UserDefaults = .standard) {
+    /// 앱 안 새 버전 알림용 소스 받기(테스트에서 바꿔 끼움)
+    let fetchUpdateSource: UpdateSourceFetcher
+    private var updateCheckInFlight = false
+
+
+    init(camera: CameraService, photos: PhotosSaving, store: AlbumStore?, catalog: Catalog, defaults: UserDefaults = .standard,
+         fetchUpdateSource: @escaping UpdateSourceFetcher = liveUpdateSourceFetcher) {
         self.camera = camera
+        self.fetchUpdateSource = fetchUpdateSource
         self.photos = photos
         self.store = store
         self.catalog = catalog
@@ -248,6 +273,7 @@ final class AppModel: ObservableObject {
 
     /// 카메라 화면이 보일 때·앱이 포그라운드로 돌아올 때
     func activate() {
+        checkForUpdate()
         cameraAuthorization = camera.authorizationStatus()
         switch cameraAuthorization {
         case .authorized:
@@ -1063,6 +1089,37 @@ final class AppModel: ObservableObject {
     }
     #endif
 
+    // MARK: 새 버전 알림
+
+    /// 사이트의 SideStore 소스에 더 새 버전이 있으면 한 번 알린다. 6시간에 한 번만 받는다.
+    func checkForUpdate(now: Date = Date(),
+                        installedVersion: String? = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+                        installedBuild: String? = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) {
+        guard !updateCheckInFlight, let installedVersion,
+              UpdateCheck.shouldCheck(now: now, lastCheck: defaults.object(forKey: Keys.updateLastCheck) as? Date) else { return }
+        updateCheckInFlight = true
+        fetchUpdateSource(UpdateCheck.sourceURL) { [weak self] data in
+            guard let self else { return }
+            self.updateCheckInFlight = false
+            // 받지 못했으면 시각을 남기지 않아 다음에 다시 시도한다
+            guard let data else { return }
+            self.defaults.set(now, forKey: Keys.updateLastCheck)
+            guard let update = UpdateCheck.updateToAnnounce(
+                sourceData: data, installedVersion: installedVersion, installedBuild: installedBuild,
+                alreadyAnnounced: self.defaults.string(forKey: Keys.updateAnnounced)) else { return }
+            self.defaults.set(update.key, forKey: Keys.updateAnnounced)
+            self.post(.info, "새 버전(\(update.version))이 나왔어요. SideStore에서 업데이트할 수 있어요.", action: .openUpdate)
+        }
+    }
+
+    private func openUpdate() {
+        // SideStore가 없거나 열리지 않으면 릴리스 페이지(Sideloadly용 ipa)를 연다
+        guard let sidestore = URL(string: "sidestore://") else { return }
+        UIApplication.shared.open(sidestore) { opened in
+            if !opened { UIApplication.shared.open(UpdateCheck.releasesURL) }
+        }
+    }
+
     // MARK: 안내
 
     func post(_ kind: Banner.Kind, _ text: String, action: BannerAction? = nil) {
@@ -1089,6 +1146,8 @@ final class AppModel: ObservableObject {
             retryAllDenied()
         case .openAlbum:
             showAlbum = true
+        case .openUpdate:
+            openUpdate()
         }
     }
 
