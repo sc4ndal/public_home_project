@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <!-- 보안 정책(CSP). GitHub Pages 는 응답 헤더를 바꿀 수 없어 meta 로 넣는다. 끼워 넣기(클릭재킹)는 frame-guard.js 가 막는다 -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; connect-src 'self'; form-action 'none'; object-src 'none'">
   <script src="frame-guard.js"></script>
+  <script src="fresh.js" defer></script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>public_home_project</title>
   <meta name="description" content="sc4ndal/public_home_project 저장소에서 공개하는 작업 모음: 로또 6/45 번호 연구소, 한롤 필름 카메라 앱, 평면도 꾸미기, 주사위 덱 비교">
@@ -207,6 +208,31 @@
     .foot-inner p { margin: 0; }
     .foot-inner p + p { margin-top: 0.5rem; }
 
+    /* 폰: 프로젝트마다 한 줄만 */
+    @media (max-width: 47.99rem) {
+      .hub { min-height: 0; justify-content: flex-start; padding-block: 2rem; }
+      .head { margin-bottom: 1.25rem; }
+      .lede { margin-top: 0.5rem; font-size: 1rem; }
+      .projects { gap: 0; border-top: 1px solid var(--rule); }
+      .project {
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        min-height: 3.5rem;
+        border: 0;
+        border-bottom: 1px solid var(--rule);
+        border-radius: 0;
+        background: none;
+      }
+      .project:hover { transform: none; }
+      .art, .project p, .more { display: none; }
+      .project .body { flex: 1; min-width: 0; padding: 0; }
+      .project h2 { font-size: 1.0625rem; }
+      .meta { flex: none; flex-wrap: nowrap; padding: 0; gap: 0.75rem; }
+    }
+
     @media (prefers-reduced-motion: reduce) {
       .project { transition: none; }
       .project:hover { transform: none; }
@@ -231,8 +257,8 @@
           <p>동행복권 역대 당첨번호 통계로 다음 회차 번호 6개와 보너스 번호를 골라 봐요. 방법 6가지를 지난 100회에 직접 시험한 성적표도 있어요.</p>
         </div>
         <div class="meta">
-          <span>웹사이트 · 매주 일요일 새벽 새 회차 반영</span>
-          <span class="go" aria-hidden="true">열기 →</span>
+          <span>웹사이트<span class="more"> · 매주 일요일 새벽 새 회차 반영</span></span>
+          <span class="go" aria-hidden="true"><span class="more">열기 </span>→</span>
         </div>
       </li>
 
@@ -245,8 +271,8 @@
           <p>한 롤에 36컷. 바디, 렌즈, 필름을 골라 찍는 레트로 필름 카메라 아이폰 앱이에요. 앱 소개와 아이폰에 직접 설치하는 방법을 정리했어요.</p>
         </div>
         <div class="meta">
-          <span>아이폰 앱 · 테스트 버전</span>
-          <span class="go" aria-hidden="true">소개와 설치 →</span>
+          <span>아이폰 앱<span class="more"> · 테스트 버전</span></span>
+          <span class="go" aria-hidden="true"><span class="more">소개와 설치 </span>→</span>
         </div>
       </li>
 
@@ -265,8 +291,8 @@
           <p>평면도 사진 한 장으로 벽과 창문을 세우고, 실제 크기 가구를 놓아 3D로 둘러봐요. 3D 화면에서 가구를 끌어 옮기고 돌릴 수도 있어요.</p>
         </div>
         <div class="meta">
-          <span>웹앱 · 사진은 기기 밖으로 나가지 않아요</span>
-          <span class="go" aria-hidden="true">열기 →</span>
+          <span>웹앱<span class="more"> · 사진은 기기 밖으로 나가지 않아요</span></span>
+          <span class="go" aria-hidden="true"><span class="more">열기 </span>→</span>
         </div>
       </li>
 
@@ -284,7 +310,7 @@
         </div>
         <div class="meta">
           <span>웹사이트</span>
-          <span class="go" aria-hidden="true">열기 →</span>
+          <span class="go" aria-hidden="true"><span class="more">열기 </span>→</span>
         </div>
       </li>
     </ul>

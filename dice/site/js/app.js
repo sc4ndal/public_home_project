@@ -1,7 +1,8 @@
-import { DICE, ORDER, PAIR, WHITE, countOf, deckKey, firstRoll, isDeck, owned, place, slotsFromKey, synergies } from './dice.js';
-import { CURIOS, EMBLEMS, NO_GEAR, SLOTS, STOPS, bust, curioGain, earlyBonus, expected, isGear, putCurio } from './gear.js';
+import { DICE, LEGENDS, ORDER, PAIRS, WHITE, countOf, deckKey, firstRoll, isDeck, most, owned, place, setHave, slotsFromKey, synergies, trim } from './dice.js';
+import { FATES, emblemLevel, normal, recommend, slotsAt, CURIOS, EMBLEMS, NO_GEAR, SLOTS, STOPS, bust, curioGain, earlyBonus, expected, isGear, putCurio } from './gear.js';
 import { strategy } from './strategy.js';
-import { DECKS } from './decks.js';
+import { icon } from './icons.js';
+import { decksFrom, isEstimate, row } from './rows.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -25,18 +26,30 @@ const fromHash = () => (isDeck(location.hash.slice(1)) ? [...location.hash.slice
 const loadPresets = () => {
   const list = store.get('presets');
   return Array.isArray(list) ? list.filter((x) => x && typeof x.name === 'string' && isDeck(x.deck))
-    .map((x) => ({ name: x.name, deck: x.deck, gear: isGear(x.gear) ? x.gear : NO_GEAR })).slice(0, MAX_PRESETS) : [];
+    .map((x) => ({ name: x.name, deck: x.deck, gear: normal(isGear(x.gear) ? x.gear : NO_GEAR) })).slice(0, MAX_PRESETS) : [];
 };
 let presets = loadPresets();
 const saved = store.get('deck');
 let slots = fromHash() ?? (isDeck(saved) ? [...saved] : null);
 
 const savedGear = store.get('gear');
-let gear = isGear(savedGear) ? savedGear : { emblem: 'resound', curios: ['mech', 'none', 'none'] };
+let gear = normal(isGear(savedGear) ? savedGear : { ...NO_GEAR, emblem: 'resound' });
+// 갖고 있지 않은 소장품은 추천에서 뺀다
+const savedSkip = store.get('skip');
+let skip = Array.isArray(savedSkip) ? savedSkip.filter((c) => c !== 'none' && (Object.hasOwn(CURIOS, c) || Object.hasOwn(EMBLEMS, c))) : [];
+let have = setHave(store.get('have'));
+let decks = decksFrom(have);
 
-const score = (key, g = gear) => expected(DECKS[key], g);
-const ranking = () => Object.keys(DECKS).sort((a, b) => score(b) - score(a));
+const score = (key, g = gear) => expected(row(key), g);
+const ranking = () => decks.map((k) => [k, score(k)]).sort((a, b) => b[1] - a[1]).map(([k]) => k);
 slots ??= slotsFromKey(ranking()[0]);
+if (!isGear(savedGear)) gear = recommend(row(deckKey(slots)), gear, [], skip);
+// 추천 덱: 덱마다 가장 좋은 소장품을 열린 칸에 끼웠을 때의 순서
+// 소장품 없이 점수가 높은 300개만 자세히 본다
+const recommended = (base = gear) => decks.map((k) => [k, score(k, { ...base, curios: NO_GEAR.curios })]).sort((a, b) => b[1] - a[1]).slice(0, 300).map(([key]) => {
+  const best = recommend(row(key), base, [], skip);
+  return { key, gear: best, ev: score(key, best) };
+}).sort((a, b) => b.ev - a.ev).slice(0, TOP);
 const names = (key) => [...new Set(slotsFromKey(key))].map((c) => {
   const n = countOf(slotsFromKey(key), c);
   return n > 1 ? `${DICE[c].name} ${n}개` : DICE[c].name;
@@ -74,8 +87,9 @@ function choose(i, id) {
   const { next, touched } = place(slots, i, id);
   let message = '';
   if (touched >= 0) {
-    if (id === PAIR && countOf(slots, PAIR) === 0) message = `흑요석은 2개가 한 세트라 ${touched + 1}번 칸에도 넣었어요.`;
-    else if (slots[i] === PAIR && next[touched] === WHITE) message = `흑요석 세트를 빼서 ${touched + 1}번 칸은 하양이 됐어요.`;
+    if (LEGENDS.includes(id) && LEGENDS.includes(slots[touched]) && slots[touched] !== id) message = `전설 주사위는 하나만 넣을 수 있어 ${touched + 1}번 칸의 ${DICE[slots[touched]].name} 대신 ${DICE[next[touched]].name} 주사위를 넣었어요.`;
+    else if (PAIRS.includes(id) && countOf(slots, id) === 0) message = `${DICE[id].name} 주사위는 2개가 한 세트라 ${touched + 1}번 칸에도 넣었어요.`;
+    else if (PAIRS.includes(slots[i]) && next[touched] === WHITE) message = `${DICE[slots[i]].name} 세트를 빼서 ${touched + 1}번 칸은 하양이 됐어요.`;
     else message = `${touched + 1}번 칸의 ${DICE[id].name} 주사위와 맞바꿨어요.`;
   }
   setDeck(next, message);
@@ -89,7 +103,7 @@ const cells = slots.map((_, i) => {
   const select = el('select');
   select.id = `slot${i}`;
   label.htmlFor = select.id;
-  for (const id of [...ORDER, WHITE]) select.append(new Option(id === PAIR ? '흑요석 (2개 세트)' : DICE[id].name, id));
+  for (const id of [...ORDER, WHITE]) select.append(new Option(PAIRS.includes(id) ? `${DICE[id].name} (2개 세트)` : DICE[id].name, id));
   select.addEventListener('change', () => choose(i, select.value));
   const effect = el('p', 'slot-effect');
   const odds = el('ol', 'odds');
@@ -100,9 +114,69 @@ const cells = slots.map((_, i) => {
   return { select, art, effect, odds };
 });
 
+// 갖고 있는 것: 주사위는 개수까지, 엠블럼과 소장품은 있음·없음
+function check(text, on, change) {
+  const label = el('label', 'check');
+  const box = el('input');
+  box.type = 'checkbox';
+  box.checked = on;
+  box.addEventListener('change', () => change(box.checked));
+  label.append(box, el('span', '', text));
+  return label;
+}
+function changeOwned(message = '') {
+  have = setHave(have);
+  decks = decksFrom(have);
+  const ok = store.set('have', have) && store.set('skip', skip);
+  const next = trim(slots);
+  const nextGear = { ...gear, emblem: skip.includes(gear.emblem) ? 'none' : gear.emblem, curios: gear.curios.map((c) => (skip.includes(c) ? 'none' : c)) };
+  const cut = next.join('') !== slots.join('') || JSON.stringify(nextGear) !== JSON.stringify(gear);
+  setDeck(next, message, nextGear);
+  $('ownStatus').textContent = !ok ? '이 브라우저에서는 저장할 수 없어요.' : cut ? '없는 것은 내 덱에서 뺐어요.' : '';
+}
+for (const id of ORDER) {
+  const li = el('li');
+  const count = el('select');
+  count.setAttribute('aria-label', `${DICE[id].name} 개수`);
+  for (let n = 1; n <= most(id); n++) count.append(new Option(`${n}개`, n));
+  const show = () => { count.disabled = !have[id]; if (have[id]) count.value = have[id]; };
+  const dot = face(id, 5);
+  dot.classList.add('sm');
+  const label = check(PAIRS.includes(id) ? `${DICE[id].name} (2개 세트)` : DICE[id].name, have[id] > 0, (on) => { have[id] = on ? (PAIRS.includes(id) ? 2 : 1) : 0; show(); changeOwned(); });
+  label.children[0].after(dot);
+  li.append(label);
+  if (most(id) > 1 && !PAIRS.includes(id)) li.append(count);
+  count.addEventListener('change', () => { have[id] = Number(count.value); changeOwned(); });
+  show();
+  $('ownDice').append(li);
+}
+for (const [box, list] of [['ownEmblems', EMBLEMS], ['ownCurios', CURIOS]]) for (const [id, x] of Object.entries(list)) {
+  if (id === 'none') continue;
+  const li = el('li');
+  const label = check(x.name, !skip.includes(id), (on) => { skip = on ? skip.filter((c) => c !== id) : [...skip, id]; changeOwned(); });
+  label.children[0].after(icon(id));
+  li.append(label);
+  $(box).append(li);
+}
+$('buildBest').addEventListener('click', () => {
+  const best = Object.keys(EMBLEMS).filter((id) => !skip.includes(id) && !EMBLEMS[id].wait).map((id) => recommended({ ...gear, emblem: id })[0]).reduce((a, b) => (b.ev > a.ev ? b : a));
+  setDeck(slotsFromKey(best.key), '가진 것으로 가장 점수가 높은 덱을 넣었어요.', best.gear);
+  $('deckTitle').scrollIntoView({ block: 'start' });
+  $('deckTitle').focus({ preventScroll: true });
+});
+
 const emblem = $('emblem');
 for (const [id, x] of Object.entries(EMBLEMS)) emblem.append(new Option(x.name, id));
 emblem.addEventListener('change', () => setDeck(slots, '', { ...gear, emblem: emblem.value }));
+FATES.forEach((hp, i) => $('fate').append(new Option(`${i + 1} (HP ${hp})`, i + 1)));
+$('fate').addEventListener('change', () => {
+  const fate = Number($('fate').value);
+  const more = slotsAt(fate) > slotsAt(gear.fate);
+  const next = normal({ ...gear, fate });
+  const filled = more ? recommend(row(deckKey(slots)), next, next.curios, skip) : next;
+  setDeck(slots, more ? '새로 열린 소장품 칸에 추천 소장품을 넣었어요.' : '', filled);
+});
+$('fillCurios').addEventListener('click', () => setDeck(slots, '이 덱에 맞는 소장품을 넣었어요.', recommend(row(deckKey(slots)), gear, [], skip)));
 const curioSelects = Array.from({ length: SLOTS }, (_, i) => {
   const select = $(`curio${i}`);
   for (const [id, x] of Object.entries(CURIOS)) select.append(new Option(x.name, id));
@@ -111,13 +185,26 @@ const curioSelects = Array.from({ length: SLOTS }, (_, i) => {
 });
 
 function renderGear(key) {
+  const mark = (select, list) => { for (const o of select.options) { const no = skip.includes(o.value); const { wait } = list[o.value]; o.disabled = no || !!wait; o.textContent = list[o.value].name + (no ? ' (없음)' : wait ? ' (점수표 필요)' : ''); } };
+  mark(emblem, EMBLEMS);
+  curioSelects.forEach((select) => mark(select, CURIOS));
   emblem.value = gear.emblem;
-  $('emblemEffect').textContent = EMBLEMS[gear.emblem].effect;
+  $('emblemIcon').replaceChildren(icon(gear.emblem));
+  const { effect, more } = EMBLEMS[gear.emblem];
+  $('emblemEffect').textContent = more && emblemLevel(gear.fate) > 1 ? `${effect} ${more}` : effect;
+  $('fate').value = gear.fate;
+  const open = slotsAt(gear.fate);
+  $('fateNote').textContent = `소장품 ${open}칸, 휘장 레벨 ${emblemLevel(gear.fate)}`;
   curioSelects.forEach((select, i) => {
+    select.disabled = i >= open;
     select.value = gear.curios[i];
-    $(`curioEffect${i}`).textContent = CURIOS[gear.curios[i]].effect;
+    $(`curioIcon${i}`).replaceChildren(icon(i < open ? gear.curios[i] : 'none'));
+    $(`curioEffect${i}`).textContent = i >= open ? `운명 레벨 ${i === 1 ? 4 : 6}에 열려요.` : CURIOS[gear.curios[i]].effect;
   });
-  $('gearNote').hidden = !EMBLEMS[gear.emblem].guess;
+  $('gearNote').hidden = !(EMBLEMS[gear.emblem].guess || EMBLEMS[gear.emblem].elixir);
+  $('gearNote').textContent = EMBLEMS[gear.emblem].elixir
+    ? '영약의 휘장은 피해 100을 100점으로 쳐서 더한 값이에요. 일부 덱만 따로 계산했고 나머지는 어림값이에요.'
+    : '페어 점수는 게임 화면 값이에요. 노랑·주황·비취가 든 덱의 점수와 소장품 효과는 근삿값이에요.';
 
   const stop = STOPS[gear.emblem] ?? STOPS.basic;
   $('stops').replaceChildren(...[...stop.at, null].map((x, i) => {
@@ -131,17 +218,20 @@ function renderGear(key) {
   $('early').hidden = early === 1;
   $('early').textContent = `버블 트랩으로 첫 2턴은 평균 ${Math.round(score(key) * early)}점이에요.`;
 
-  const gains = Object.entries(CURIOS).filter(([, x]) => x.at).map(([id, x]) => [x.name, curioGain(DECKS[key], gear.emblem, id)]);
-  gains.push([`${CURIOS.bubble.name} (첫 2턴만)`, score(key) * CURIOS.bubble.early]);
+  const gains = Object.entries(CURIOS).filter(([id, x]) => x.at && !skip.includes(id) && curioGain(row(key), gear.emblem, id) > 0).map(([id, x]) => [x.name, curioGain(row(key), gear.emblem, id), id]);
+  if (!skip.includes('bubble')) gains.push([`${CURIOS.bubble.name} (첫 2턴만)`, score(key) * CURIOS.bubble.early, 'bubble']);
+  $('noGains').hidden = gains.length > 0;
   gains.sort((a, b) => b[1] - a[1]);
-  const max = gains[0][1];
-  $('gains').replaceChildren(...gains.map(([name, v]) => {
+  const max = gains[0]?.[1];
+  $('gains').replaceChildren(...gains.map(([name, v, id]) => {
     const li = el('li');
     const track = el('span', 'track');
     const fill = el('span', 'fill');
     fill.style.width = pct(v / max);
     track.append(fill);
-    li.append(el('span', '', name), track, el('b', '', `+${Math.round(v)}`));
+    const title = el('span', 'with-icon', name);
+    title.prepend(icon(id));
+    li.append(title, track, el('b', '', `+${Math.round(v)}`));
     return li;
   }));
 }
@@ -203,10 +293,11 @@ function difference(key, best) {
 function bestSwap(key) {
   let best = null;
   slots.forEach((from, i) => {
-    if (from === PAIR) return;
+    if (PAIRS.includes(from)) return;
     for (const to of ORDER) {
-      if (to === PAIR || countOf(slots, to) >= owned(to)) continue;
+      if (PAIRS.includes(to) || countOf(slots, to) >= owned(to)) continue;
       const next = slots.map((s, k) => (k === i ? to : s));
+      if (!isDeck(next.join(''))) continue;
       const gain = score(deckKey(next)) - score(key);
       if (!best || gain > best.gain) best = { from, to, gain, next };
     }
@@ -223,6 +314,7 @@ function render() {
   cells.forEach((c, i) => {
     const id = slots[i];
     const d = DICE[id];
+    for (const o of c.select.options) o.disabled = !owned(o.value);
     c.select.value = id;
     c.art.replaceChildren(face(id, i + 1));
     c.effect.textContent = d.effect;
@@ -234,6 +326,9 @@ function render() {
       return li;
     }));
   });
+  const kinds = Object.keys(have).filter((c) => have[c]);
+  const has = (list) => Object.keys(list).filter((c) => c !== 'none' && !skip.includes(c)).length;
+  $('ownCount').textContent = `주사위 ${kinds.reduce((sum, c) => sum + have[c], 0)}개 · 엠블럼 ${has(EMBLEMS)}개 · 소장품 ${has(CURIOS)}개`;
   renderPresets();
   renderGear(key);
 
@@ -243,7 +338,7 @@ function render() {
   $('dockEv').textContent = Math.round(ev);
   $('dockRank').textContent = `${rank}위`;
   $('rankOf').textContent = `덱 ${order.length}가지 중`;
-  $('bust').textContent = pct(bust(DECKS[key], gear));
+  $('bust').textContent = pct(bust(row(key), gear));
   const gap = Math.round(top) - Math.round(ev);
   $('gap').textContent = rank === 1 ? '가장 좋은 덱이에요' : gap ? `1위보다 ${gap}점 낮아요` : '1위와 거의 같아요';
 
@@ -261,8 +356,9 @@ function render() {
     return li;
   }));
   $('planNote').textContent = plan.measured
-    ? `메카 모형을 끼고 이 순서대로만 굴려 보니 평균 ${plan.measured[0]}점, 무효 ${plan.measured[1]}%, 턴당 콤보 ${plan.measured[2]}번이 나왔어요.`
-    : '추천 덱에서 확인한 순서를 이 덱의 주사위에 맞춰 적용한 전략이에요. 이 덱으로 따로 굴려 보지는 않았어요.';
+    ? `휘장 레벨 1에 메카 모형을 끼고 이 순서대로만 굴려 보니 평균 ${plan.measured[0]}점, 무효 ${plan.measured[1]}%, 턴당 콤보 ${plan.measured[2]}번이 나왔어요.`
+    : isEstimate(key) ? '주황·비취·자수정이나 같은 주사위 여러 개가 들었거나, 노랑을 흑금색·연두와 함께 넣은 덱이라 기대 점수가 근삿값이에요. 전략은 추천 덱에서 확인한 순서를 이 덱에 맞춘 것이에요.'
+      : '추천 덱에서 확인한 순서를 이 덱의 주사위에 맞춰 적용한 전략이에요. 이 덱으로 따로 굴려 보지는 않았어요.';
 
   $('synergy').replaceChildren(...synergies(slots, gear.emblem === 'resound').flatMap(([t, d]) => [el('dt', '', t), el('dd', '', d)]));
 
@@ -279,18 +375,23 @@ function render() {
     return li;
   }));
 
-  $('ranking').replaceChildren(...order.slice(0, TOP).map((k, i) => {
+  const reco = recommended();
+  $('ranking').replaceChildren(...reco.map(({ key: k, gear: g, ev: points }, i) => {
     const li = el('li');
     const b = el('button', 'row');
     b.type = 'button';
-    if (k === key) b.setAttribute('aria-current', 'true');
+    if (k === key && JSON.stringify(g) === JSON.stringify(gear)) b.setAttribute('aria-current', 'true');
     const who = el('span', 'who');
-    who.append(el('strong', '', names(k)), el('span', '', i ? difference(k, order[0]) : '기대 점수가 가장 높은 덱'));
-    b.append(el('span', 'no', i + 1), dots(k), who, el('b', '', Math.round(score(k))));
+    const picks = el('span', 'picks');
+    for (const c of g.curios) if (c !== 'none') { const one = el('span', 'with-icon', CURIOS[c].name); one.prepend(icon(c)); picks.append(one); }
+    if (!picks.childElementCount) picks.textContent = '소장품 없음';
+    who.append(el('strong', '', names(k)), el('span', '', i ? difference(k, reco[0].key) : '기대 점수가 가장 높은 덱'),
+      picks);
+    b.append(el('span', 'no', i + 1), dots(k), who, el('b', '', Math.round(points)));
     b.addEventListener('click', () => {
-      setDeck(slotsFromKey(k), `추천 덱 ${i + 1}위를 내 덱에 넣었어요.`);
+      setDeck(slotsFromKey(k), `추천 덱 ${i + 1}위와 소장품을 내 덱에 넣었어요.`, g);
       $('deckTitle').scrollIntoView({ block: 'start' });
-      $('slot0').focus({ preventScroll: true });
+      $('deckTitle').focus({ preventScroll: true });
     });
     li.append(b);
     return li;

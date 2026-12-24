@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <!-- 보안 정책(CSP). GitHub Pages 는 응답 헤더를 바꿀 수 없어 meta 로 넣는다. 끼워 넣기(클릭재킹)는 js/frame-guard.js 가 막는다 -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; connect-src 'self'; form-action 'none'; object-src 'none'">
   <script src="js/frame-guard.js"></script>
+  <script src="../fresh.js" defer></script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>주사위 덱 비교</title>
   <meta name="description" content="주사위 6개를 골라 덱의 기대 점수, 순위, 시너지를 바로 비교하는 페이지">
@@ -23,40 +24,60 @@
       <p>추천 덱에서 시작해 칸마다 바꿔 보고, 마음에 드는 덱은 프리셋으로 저장하세요.</p>
     </header>
 
+    <details class="have">
+      <summary><span><b>갖고 있는 것</b><span id="ownCount"></span></span></summary>
+      <p class="sub">없는 것은 체크를 푸세요. 추천 덱과 순위를 가진 것만으로 다시 계산해요. 하양은 항상 있는 것으로 봐요.</p>
+      <h3>주사위</h3>
+      <ul id="ownDice"></ul>
+      <h3>엠블럼</h3>
+      <ul id="ownEmblems"></ul>
+      <h3>소장품</h3>
+      <ul id="ownCurios"></ul>
+      <p id="ownStatus" class="status" role="status"></p>
+      <button id="buildBest" class="fill-btn" type="button">가진 것으로 가장 좋은 덱 짜기</button>
+    </details>
+
     <section class="reco" aria-labelledby="rankTitle">
       <h2 id="rankTitle">추천 덱 5개</h2>
-      <p class="sub">아래에서 고른 엠블럼과 소장품까지 넣어 계산한 순서예요. 누르면 내 덱에 들어가요.</p>
+      <p class="sub">아래에서 고른 운명 레벨과 엠블럼에 맞춰, 가장 좋은 소장품까지 끼워 계산했어요. 누르면 소장품도 함께 들어가요.</p>
       <ol id="ranking" class="ranking"></ol>
     </section>
 
     <div class="layout">
       <section class="deck" aria-labelledby="deckTitle">
-        <h2 id="deckTitle">내 덱</h2>
+        <h2 id="deckTitle" tabindex="-1">내 덱</h2>
         <p id="status" class="status" role="status"></p>
         <ol id="slots" class="slots"></ol>
         <h3>엠블럼과 소장품</h3>
         <div class="gear">
           <div class="gear-slot">
+            <label for="fate">운명 레벨</label>
+            <select id="fate"></select>
+            <p id="fateNote" class="slot-effect"></p>
+          </div>
+          <div class="gear-slot">
             <label for="emblem">엠블럼</label>
-            <select id="emblem"></select>
+            <div class="pick"><span id="emblemIcon"></span><select id="emblem"></select></div>
             <p id="emblemEffect" class="slot-effect"></p>
           </div>
           <div class="gear-slot">
             <label for="curio0">소장품 1</label>
-            <select id="curio0"></select>
+            <div class="pick"><span id="curioIcon0"></span><select id="curio0"></select></div>
             <p id="curioEffect0" class="slot-effect"></p>
           </div>
           <div class="gear-slot">
-            <label for="curio1">소장품 2 (운명 레벨 4부터)</label>
-            <select id="curio1"></select>
+            <label for="curio1">소장품 2</label>
+            <div class="pick"><span id="curioIcon1"></span><select id="curio1"></select></div>
             <p id="curioEffect1" class="slot-effect"></p>
           </div>
           <div class="gear-slot">
-            <label for="curio2">소장품 3 (운명 레벨 6부터)</label>
-            <select id="curio2"></select>
+            <label for="curio2">소장품 3</label>
+            <div class="pick"><span id="curioIcon2"></span><select id="curio2"></select></div>
             <p id="curioEffect2" class="slot-effect"></p>
           </div>
         </div>
+        <button id="fillCurios" class="fill-btn" type="button">이 덱에 맞는 소장품으로 채우기</button>
+        <p class="sub">운명 레벨 4부터는 휘장 Lv.2 효과까지 넣어 계산해요. Lv.3에서 더 붙는 효과는 아직 넣지 않았어요. 군무의 휘장은 3개·4개짜리 스트레이트의 점수를 몰라 아직 고를 수 없어요.</p>
         <h3 id="presetTitle">프리셋</h3>
         <form id="presetForm" class="preset-form">
           <label for="presetName">지금 덱과 장비를 저장할 이름</label>
@@ -81,7 +102,7 @@
           <button id="swapBtn" type="button">바꾸기</button>
         </div>
         <p id="early" class="sub" hidden></p>
-        <p id="gearNote" class="warn" hidden>페어 점수는 추정값이에요. 1은 200점, 5는 100점(싱글의 2배), 2·3·4·6은 숫자 × 20점으로 계산했어요.</p>
+        <p id="gearNote" class="warn" hidden>페어 점수는 게임 화면 값이에요. 울림의 휘장에서 노랑·주황·비취가 든 덱의 점수와 소장품 효과는 근삿값이에요.</p>
         <p class="note">매번 기대 점수가 가장 높은 선택을 했을 때의 평균이에요. 장비를 여러 개 끼면 하나씩 낀 효과를 더한 근삿값이고, 무효 확률은 장비가 없을 때 값이에요.</p>
       </section>
     </div>
@@ -102,6 +123,7 @@
         <ul id="first" class="first"></ul>
         <h2 class="next">이 덱에서 소장품이 더해 주는 점수</h2>
         <ul id="gains" class="first"></ul>
+        <p id="noGains" class="sub" hidden>가진 소장품 중에는 점수를 더해 주는 것이 없어요.</p>
       </section>
     </div>
 
@@ -125,7 +147,7 @@
             <tr><td>2-3-4-5-6</td><td>750</td></tr>
             <tr><td>1-2-3-4-5-6</td><td>1500</td></tr>
             <tr><td>쓰리 페어</td><td>1000</td></tr>
-            <tr><td>페어 (울림의 휘장, 추정)</td><td>1은 200, 나머지는 숫자 × 20</td></tr>
+            <tr><td>페어 1 / 2 / 3 / 4 / 5 / 6 (울림의 휘장)</td><td>350 / 100 / 120 / 150 / 200 / 250</td></tr>
             <tr><td>트리플 1</td><td>1000</td></tr>
             <tr><td>트리플 2 / 3 / 4 / 5 / 6</td><td>200 / 300 / 400 / 500 / 600</td></tr>
             <tr><td>같은 숫자 4 / 5 / 6개</td><td>트리플 ×2 / ×4 / ×8</td></tr>

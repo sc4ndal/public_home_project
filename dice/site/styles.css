@@ -68,6 +68,14 @@ select { width: 100%; min-height: 2.75rem; padding: 0 0.75rem; border: 1px solid
 .die-i { --c: oklch(85% 0.004 265); --pip: oklch(26% 0.01 265); }
 .die-r { --c: oklch(83% 0.085 10); --pip: oklch(43% 0.17 18); }
 .die-n { --c: oklch(35% 0.18 268); --pip: oklch(98% 0.01 265); }
+.die-a { --c: oklch(68% 0.18 45); --pip: oklch(27% 0.07 35); }
+.die-b { --c: linear-gradient(135deg, oklch(22% 0.02 60) 42%, oklch(72% 0.14 75) 48%, oklch(22% 0.02 60) 55%); --pip: oklch(78% 0.13 55); }
+.die-v { --c: oklch(86% 0.17 112); --pip: oklch(30% 0.06 110); }
+.die-p { --c: oklch(60% 0.15 325); --pip: oklch(96% 0.03 100); }
+.die-u { --c: oklch(68% 0.11 195); --pip: oklch(88% 0.15 95); }
+.die-j { --c: oklch(74% 0.15 163); --pip: oklch(90% 0.09 85); }
+.die-t { --c: linear-gradient(135deg, oklch(42% 0.22 285), oklch(50% 0.24 310)); --pip: oklch(98% 0.01 300); }
+.die-l { --c: oklch(80% 0.035 215); --pip: oklch(27% 0.03 230); }
 .die-o { --c: oklch(25% 0.03 280); --pip: oklch(80% 0.15 82); }
 .die-d { --c: oklch(59% 0.13 262); --pip: oklch(98% 0.01 262); }
 
@@ -111,6 +119,9 @@ select { width: 100%; min-height: 2.75rem; padding: 0 0.75rem; border: 1px solid
 .plan { margin-top: 3rem; }
 .plan ol { margin-top: 0.75rem; max-width: 52rem; border-top: 1px solid var(--rule); }
 .plan li { display: grid; gap: 0.125rem 1rem; padding: 0.75rem 0; border-bottom: 1px solid var(--rule); }
+.fill-btn { min-height: 2.75rem; margin-top: 1rem; padding: 0 1.25rem; border: 0; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-weight: 600; }
+select:disabled { opacity: 0.5; }
+#deckTitle:focus { outline: none; }
 .next { margin-top: 2rem; }
 .warn { margin-top: 1rem; padding: 0.75rem 1rem; border-radius: 10px; background: var(--tint); font-size: 0.9375rem; }
 #early { margin-top: 1rem; }
@@ -141,3 +152,39 @@ th:last-child, td:last-child { text-align: right; }
   .foot { padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
   html { scroll-padding-bottom: 5rem; }
 }
+
+.have { margin-bottom: 1.5rem; padding: 0 1rem; background: var(--card); border: 1px solid var(--rule); border-radius: 14px; }
+.have[open] { padding-bottom: 1rem; }
+.have summary { min-height: 3.5rem; padding-block: 0.5rem; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 1rem; list-style: none; }
+.have summary::-webkit-details-marker { display: none; }
+.have summary::after { content: "펼치기"; flex: none; color: var(--accent); font-weight: 600; font-size: 0.9375rem; }
+.have[open] summary::after { content: "접기"; }
+.have summary b { display: block; }
+#ownCount { font-size: 0.875rem; color: var(--muted); }
+.have ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 0 1rem; }
+#ownDice { grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
+.have li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-height: 2.875rem; }
+.have .check { flex: 1; min-height: 2.75rem; display: flex; align-items: center; gap: 0.625rem; cursor: pointer; }
+.have .check input { width: 1.25rem; height: 1.25rem; flex: none; accent-color: var(--accent); }
+.have li select { width: 5rem; min-height: 2.5rem; }
+.have select:disabled { opacity: 0.45; }
+
+.die-s { --c: linear-gradient(120deg, oklch(38% 0.2 285), oklch(58% 0.25 325)); --pip: oklch(84% 0.15 85); }
+.die-z { --c: linear-gradient(135deg, oklch(70% 0.14 230), oklch(50% 0.17 255)); --pip: oklch(95% 0.03 80); }
+.die.sm { flex: none; width: 1.75rem; height: 1.75rem; padding: 0.2rem; border-radius: 0.4rem; }
+.die.sm i { width: 0.3125rem; height: 0.3125rem; }
+.icon { display: inline-block; flex: none; width: 1.5rem; height: 1.5rem; }
+.icon:empty { display: none; }
+.icon svg { display: block; width: 100%; height: 100%; }
+@media (prefers-color-scheme: dark) { .icon svg { filter: brightness(1.35); } }
+.have .icon { width: 1.75rem; height: 1.75rem; }
+.pick { display: flex; align-items: center; gap: 0.625rem; }
+.pick select { flex: 1; min-width: 0; }
+.pick .icon { display: block; width: 2rem; height: 2rem; }
+.pick .icon:empty { display: none; }
+.with-icon { display: inline-flex; align-items: center; gap: 0.375rem; }
+.picks { display: flex; flex-wrap: wrap; gap: 0.125rem 0.75rem; margin-top: 0.25rem; }
+.picks .icon { width: 1.25rem; height: 1.25rem; }
+.who .picks { display: flex; }
+.who .with-icon { display: inline-flex; }
+.who .icon { display: inline-block; }
