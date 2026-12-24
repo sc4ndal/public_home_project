@@ -17,14 +17,16 @@ export const DICE = {
   p: { name: '보라', grade: '희귀', effect: '함께 고른 숫자가 서로 겹치지 않으면 HP 100 회복. 점수는 하양과 같아요.', p: fair },
   l: { name: '회색', grade: '희귀', effect: '고른 조합이 모두 페어, 쓰리 페어, 같은 숫자 4개 이상이면 HP 100 회복. 점수는 하양과 같아요.', p: fair },
   j: { name: '비취 II', grade: '희귀', effect: '5가 나왔을 때 고르면 +50점. 영약의 휘장을 끼면 5도 영약 숫자가 되고, 턴당 횟수를 쓰지 않아요.', p: fair },
+  s: { name: '성흔', grade: '전설', effect: '1이 나오면 아무 숫자로나 고를 수 있고, 점수가 가장 높은 조합으로 계산해요. 턴마다 1번이에요.', p: fair },
+  z: { name: '청금색 II', grade: '희귀', effect: '고르면 나온 숫자 × 6점을 더 받아요. 공개 가이드에서 가져온 효과라 게임 화면과 다를 수 있어요.', p: fair },
   t: { name: '자수정 II', grade: '공명', effect: '2개를 장착하면 둘이 반드시 서로 다른 숫자가 나와요. 2개가 한 세트예요.', p: fair },
   o: { name: '흑요석', grade: '공명', effect: '2개를 장착하면 50% 확률로 둘이 같은 숫자가 나와요. 2개가 한 세트예요.', p: fair },
   w: { name: '하양', grade: '기본', effect: '효과가 없는 것으로 계산했어요.', p: fair },
 };
-export const ORDER = 'mygeirndabvupljto'; // decks.js 열쇠의 글자 순서
+export const ORDER = 'mygeirndabvuspljzto'; // decks.js 열쇠의 글자 순서
 export const PAIR = 'o';
 export const PAIRS = ['o', 't']; // 꼭 2개를 함께 넣는 주사위
-export const LEGENDS = ['b', 'u']; // 전설은 한 덱에 하나만
+export const LEGENDS = ['b', 'u', 's']; // 전설은 한 덱에 하나만
 // 한 덱에 넣을 수 있는 최대 개수와, 갖고 있는 개수
 export const most = (id) => (id === WHITE ? 6 : LEGENDS.includes(id) ? 1 : PAIRS.includes(id) ? 2 : 3);
 export const HAVE = Object.fromEntries([...ORDER].map((id) => [id, id === 'g' || id === 'l' || PAIRS.includes(id) ? 2 : 1]));
@@ -145,6 +147,8 @@ export function synergies(slots, resound = false) {
   if (has('j')) s.push(['비취', '5가 나오면 +50점이라 싱글 5가 100점이 돼요. 영약의 휘장과 함께 끼면 5를 고를 때마다 피해 100도 줘요.']);
   if (has('p')) s.push(['보라', '보라 하나만 싱글로 골라도 HP 100을 회복해요. 하나씩 고르는 전략과 잘 맞지만 점수는 하양과 같아요.']);
   if (has('l')) s.push(['회색', resound ? '페어만 골라 멈추거나 이어 가면 HP 100을 회복해요. 점수는 하양과 같아서 버티는 싸움에 어울려요.' : '쓰리 페어나 같은 숫자 4개 이상만 골라야 HP 100을 회복해서 기회가 적어요. 울림의 휘장과 함께 쓰세요.']);
+  if (has('s')) s.push(['성흔', '1이 나오면 원하는 숫자가 돼요. 트리플이나 스트레이트의 빈자리를 채울 때 쓰면 좋아요. 전설이라 흑금색·월계관과 함께 넣을 수 없어요.']);
+  if (has('z')) s.push(['청금색', '6이 낀 조합에 넣으면 +36점, 5를 싱글로 고르면 +30점이에요.']);
   if (has('t')) s.push(['자수정 2개', '둘이 항상 다른 숫자라 같은 숫자를 모으기 어려워요. 계산한 덱 10가지 모두 하양 2개를 넣었을 때보다 점수가 낮았어요.']);
   if (has(PAIR)) s.push(['흑요석 2개', `함께 던지면 절반 넘게 같은 숫자가 나와서 ${resound ? '페어가' : '트리플과 쿼드가'} 늘어요. 둘 다 남겨 같이 굴려야 효과를 받아요.`]);
   if (has('y')) s.push(['노랑', '첫 굴림에서 1이나 5면 남기고 다른 주사위를 고르세요. 다음 굴림에도 같은 숫자라 무효가 없어요.']);

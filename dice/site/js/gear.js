@@ -6,6 +6,8 @@ export const EMBLEMS = {
   bedrock: { name: '반석의 휘장', effect: '싱글 1의 기본 점수 +50, 싱글 5의 기본 점수 +25.', more: '주사위 4개 이상으로 된 조합은 기본 점수 +20%.', add: 2, up: 31 },
   resound: { name: '울림의 휘장', effect: '같은 숫자 2개(페어)로도 득점해요. 대신 같은 숫자 4개 이상과 쓰리 페어는 무효예요.', more: '한 번에 페어를 2개 이상 고르면 그 페어의 기본 점수 +10%.', base: 8, up: 32, guess: true },
   elixir: { name: '영약의 휘장', effect: '턴마다 2·3·4·6 중 하나가 영약 숫자가 돼요. 싱글로도 고를 수 있고(0점), 고른 1개마다 상대에게 피해 100. 턴마다 3회. Lv.2 기준이에요.', elixir: true },
+  // wait: 짧은 스트레이트의 점수를 몰라 아직 계산하지 못한다
+  ensemble: { name: '군무의 휘장', effect: '스트레이트가 3개부터 득점하고 기본 점수 +20%. 대신 쓰리 페어와 같은 숫자 4개 이상은 무효예요.', wait: true },
 };
 export const CURIOS = {
   none: { name: '비움', effect: '' },
@@ -24,6 +26,7 @@ export const CURIOS = {
   starlight: { name: '흐르는 별빛', effect: '한 턴에 영약의 휘장 효과가 2번 나오면 +150점.', at: 30 },
   shell: { name: '정체된 껍데기', effect: '화염 상태에서 다시 던질 때마다 +75점. 화염 상태가 되는 휘장 정보가 없어 점수에 넣지 않았어요.' },
   candy: { name: '무지개 사탕', effect: '주사위를 던질 때마다 +30점. 많이 굴리는 덱일수록 좋아요.', at: 33 },
+  amber: { name: '곤충 호박석', effect: '결산할 때 고르지 않은 주사위가 정확히 3개면 +150점.', at: 35 },
   bubble: { name: '버블 트랩', effect: '도전마다 첫 2턴 동안 얻는 점수 +10%.', early: 0.1 },
   star: { name: '별의 소리 모조품', effect: '아군 HP +400. 점수는 그대로예요.' },
 };

@@ -38,7 +38,7 @@ test('어떤 덱에서 어느 칸을 바꿔도 만들 수 있는 덱이 된다',
     const { next } = place(slotsFromKey(key), i, id);
     assert.equal(next[i], id);
     assert.ok(isDeck(next.join('')), `${key} ${i} ${id} -> ${next.join('')}`);
-    assert.equal(row(deckKey(next)).length, 35);
+    assert.equal(row(deckKey(next)).length, 37);
     assert.ok(row(deckKey(next)).every(Number.isFinite), deckKey(next));
   }
   assert.ok(!isDeck('omgewn') && !isDeck('mmmmwn') && !isDeck('ggggww') && !isDeck('mg'));
@@ -91,19 +91,26 @@ test('장비: 점수가 줄지 않고, 같은 소장품은 한 번만 낀다', (
   assert.equal(earlyBonus(putCurio(g, 0, 'bubble')), 1.1);
 });
 
+test('성흔은 전설이라 하나만 들어가고, 아이콘이 모두 있다', async () => {
+  const { ICONS } = await import('../site/js/icons.js');
+  for (const id of [...Object.keys(CURIOS), ...Object.keys(EMBLEMS)]) assert.ok(id === 'none' || ICONS[id], id);
+  assert.ok(ALL.every((k) => !(k.includes('s') && /[bu]/.test(k))));
+  assert.ok(row('mggsoo')[8] > row('mggoo')[8] && row('mggsoo')[8] < row('mggboo')[8]);
+});
+
 test('가진 주사위와 개수로만 덱을 만든다', () => {
-  assert.equal(ALL.filter((k) => !k.includes('t')).length, 5376);
+  assert.equal(ALL.filter((k) => !/[sz]/.test(k)).length, 5376);
   assert.equal(new Set(ALL).size, ALL.length);
   const none = Object.fromEntries([...ORDER].map((c) => [c, 0]));
   assert.deepEqual(decksFrom(none), ['']);
   const some = setHave({ ...none, m: 3, n: 2, b: 1, u: 1, o: 2 });
   for (const k of decksFrom(some)) {
-    assert.ok(isDeck(slotsFromKey(k).join('')) && row(k).length === 35 && row(k).every(Number.isFinite), k);
+    assert.ok(isDeck(slotsFromKey(k).join('')) && row(k).length === 37 && row(k).every(Number.isFinite), k);
     assert.ok([...k].every((c) => countOf([...k], c) <= owned(c)), k);
   }
   assert.ok(decksFrom(some).includes('mmmboo') && row('mmmboo')[8] > row('mboo')[8]);
   assert.equal(trim([...'mggboo']).join(''), 'mwwboo');
-  const big = decksFrom(Object.fromEntries([...ORDER].map((c) => [c, 'bu'.includes(c) ? 1 : 'ot'.includes(c) ? 2 : 3])));
+  const big = decksFrom(Object.fromEntries([...ORDER].map((c) => [c, 'bus'.includes(c) ? 1 : 'ot'.includes(c) ? 2 : 3])));
   assert.ok(big.every((k) => row(k).every(Number.isFinite)));
   setHave(null);
 });
