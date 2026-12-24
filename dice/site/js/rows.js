@@ -23,14 +23,17 @@ const plus = (row, more, base) => row.map((x, i) => x + more[i] - base[i]);
 const extra = (key) => [...ORDER].find((c) => key.split(c).length - 1 > (c === 'g' || PAIRS.includes(c) ? 2 : 1));
 // 같은 주사위 여러 개를 직접 계산한 덱 [기본, 울림의 휘장]
 const TWINS = { mmgboo: [1213, 2223], gggboo: [1191, 2170], mmggoo: [930, 1912], mmmboo: [1233, 2276], mm: [700, 1149] };
-export const isEstimate = (key) => extra(key) || /[ajt]/.test(key) || (/[bvusz]/.test(key) && key.includes('y')) || (key.includes('z') && /[vus]/.test(key));
+export const isEstimate = (key) => extra(key) || /[ajktq]/.test(key) || (/[bvusz]/.test(key) && key.includes('y')) || (key.includes('z') && /[vus]/.test(key));
+
+// 자수정과 연보라 2개: 하양 2개 대신 넣었을 때 줄어드는 점수 [기본, 울림] (덱 10가지씩 계산한 평균)
+// 차례대로 그냥, 흑금색, 흑요석, 흑요석+흑금색이 든 덱
+const LOSS = { tt: [[32, 43], [60, 60], [39, 107], [69, 113]], qq: [[27, 37], [52, 53], [33, 92], [55, 90]] };
 
 export function row(key) {
   if (cache.has(key)) return cache.get(key);
-  if (key.includes('tt')) {
-    // 자수정 2개: 하양 2개 대신 넣었을 때 줄어드는 점수 (덱 10가지를 계산한 평균)
-    const r = [...row(key.replace('tt', ''))];
-    const [basic, resound] = key.includes('oo') ? (key.includes('b') ? [69, 113] : [39, 107]) : key.includes('b') ? [60, 60] : [32, 43];
+  for (const [pair, loss] of Object.entries(LOSS)) if (key.includes(pair)) {
+    const r = [...row(key.replace(pair, ''))];
+    const [basic, resound] = loss[(key.includes('oo') ? 2 : 0) + (key.includes('b') ? 1 : 0)];
     r[0] -= basic;
     r[8] -= resound;
     r[17] -= basic;
@@ -49,7 +52,7 @@ export function row(key) {
     cache.set(key, r);
     return r;
   }
-  const base = key.replace(/[ablvpujsz]/g, '');
+  const base = key.replace(/[ablvpujszkc]/g, '');
   const plain = base.replace('y', '');
   let r = DECKS[base];
   if (key.includes('b')) r = base === plain ? GOLD[base] : plus(r, GOLD[plain], DECKS[plain]);
@@ -85,15 +88,19 @@ export function row(key) {
     const more = key.includes('oo') ? 39 : key.includes('b') ? 32 : 19;
     r = r.map((x, i) => x + (i === 0 ? 14 : i === 8 ? more : 0));
   }
+  if (key.includes('k')) {
+    const [basic, more] = key.includes('b') ? [32, key.includes('oo') ? 85 : 70] : [26, key.includes('oo') ? 80 : 45];
+    r = r.map((x, i) => x + (i === 0 ? basic : i === 8 ? more : 0));
+  }
   r = [...r, ...(key.includes('b') ? [54, 82] : [48, 64])];
   // 영약의 휘장: 계산해 둔 덱은 그 값, 나머지는 같은 종류의 덱에서 평균으로 늘어난 점수를 더한 어림값
-  const same = key.replace(/[lp]/g, '');
-  r.push(ELIXIR.exact[same] ?? r[0] + ELIXIR.gain[LEGENDS.find((l) => key.includes(l)) ?? ''] + (key.includes('j') ? 58 : 0));
+  const same = key.replace(/[lpc]/g, '');
+  r.push(ELIXIR.exact[same] ?? r[0] + ELIXIR.gain[LEGENDS.find((l) => key.includes(l)) ?? ''] + (key.includes('j') ? 58 : 0) + (key.includes('k') ? 96 : 0));
   r.push(...MORE[key.includes('b') ? 'gold' : 'plain'], key.includes('u') ? 124 : 91);
   // 휘장 레벨 2: 반석, 울림
   const n = (c) => key.split(c).length - 1;
   const x = [1, n('m'), n('g'), n('e'), n('i'), n('r'), n('n'), n('d'), n('oo'), n('b'), n('v'), n('u'), n('oo') * n('b')];
-  const plainKey = key.replace(/[lpyajsz]/g, '');
+  const plainKey = key.replace(/[lpyajszkc]/g, '');
   for (const { w, exact } of [LEVEL2.bedrock, LEVEL2.resound]) r.push(exact[plainKey] ?? x.reduce((sum, v, i) => sum + v * w[i], 0));
   // 무지개 사탕: 덱 9가지를 6만 턴씩 굴려 센 횟수 × 30점에 맞춘 식
   r.push(33 + 0.034 * r[0], 0.111 * r[8]);
@@ -102,16 +109,18 @@ export function row(key) {
   r.push(91 * Math.exp((617 - r[0]) / 420), 42 * Math.exp((994 - r[8]) / 330));
   r.push(0.062 * r[0] * r[1], 0.1 * r[8] * r[9]);
   r.push(Math.max(0, 0.12 * r[0] - 54), Math.max(0, 0.119 * r[8] - 47));
+  // 프리즘 파편: 덱 8가지
+  r.push(51, 23 * Math.exp((994 - r[8]) / 900));
   cache.set(key, r);
   return r;
 }
 
 // 갖고 있는 주사위로 만들 수 있는 덱. 회색이나 보라가 든 덱은 하양으로 바꾼 덱과 점수가 같아 따로 세지 않는다.
-// 자수정도 계산한 덱마다 하양보다 낮아 세지 않는다.
+// 석회암도 하양과 같고, 자수정과 연보라는 계산한 덱마다 하양보다 낮아 세지 않는다.
 export function decksFrom(have) {
   let keys = [''];
   for (const c of ORDER) {
-    if ('plt'.includes(c)) continue;
+    if ('pltcq'.includes(c)) continue;
     const next = [];
     for (const k of keys) {
       if (LEGENDS.includes(c) && LEGENDS.some((l) => k.includes(l))) { next.push(k); continue; }

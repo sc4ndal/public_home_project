@@ -9,16 +9,16 @@
 #include <bits/stdc++.h>
 using namespace std;
 // 주사위 번호. 새 주사위를 더할 때는 여기, init() 의 확률, gains() 의 효과, main() 의 K 를 함께 고친다
-const char*N[]={"민트","노랑","초록","흑단목","주철II","로즈II","밤하늘","인디고","하양","흑요석","주황","흑금색","연두","월계관","비취","자수정","성흔","청금색"};
-double P[18][7];
+const char*N[]={"민트","노랑","초록","흑단목","주철II","로즈II","밤하늘","인디고","하양","흑요석","주황","흑금색","연두","월계관","비취","자수정","성흔","청금색","비취I","연보라"};
+double P[20][7];
 // 장비: 싱글 1·5 기본 점수 추가, 스트레이트·(쓰리 페어, 쿼드 이상) 기본 점수 비율 추가, 결정체 배열
 struct Gear{float one=0,five=0,straight=0,kind=0;bool crystal=false,key=false;int resound=1,bedrock=1;}gear;
 // 영약의 휘장 Lv.2: ELIXIR 는 이번 턴의 영약 숫자(0 = 없음), LEFT 는 남은 발동 횟수. 주사위 1개를 1회로 센다
 int ELIXIR=0,JX=0;thread_local int LEFT=0;
 // 점수 칸의 간격 G 는 가장 작은 득점보다 크면 안 된다 (아직 계산하지 않은 칸을 읽게 된다)
-int G=50,T=200,AMBER=0,SCOUT=0;float TUBE=0,COOK=0; // 곤충 호박석, 자율 메카스카우트, 악몽 튜브, 요리 에코
+int G=50,T=200,AMBER=0,SCOUT=0,ODD=0;float TUBE=0,COOK=0; // 곤충 호박석, 자율 메카스카우트, 악몽 튜브, 요리 에코. ODD=1 이면 crystal 이 프리즘 파편(모두 홀수)
 struct Opt{short s;float g;bool even;};
-struct Ctx{int d[6];int si,zi,ta,tb,ja,la,oa,ob,oi,bi,yi,eb,in,ir,ro,ni;};
+struct Ctx{int d[6];int ka,qa,qb,si,zi,ta,tb,ja,la,oa,ob,oi,bi,yi,eb,in,ir,ro,ni;};
 // 울림의 휘장: 페어로 득점할 수 있고 쿼드 이상과 쓰리 페어는 무효
 bool resound=false;int PAIR[7]={0,350,100,120,150,200,250}; // 게임의 득점 규칙 화면 값
 int combo(const int*v,int m){int c[7]={0},n=0;for(int i=0;i<6;i++)if(m>>i&1)c[v[i]]++,n++;
@@ -46,12 +46,12 @@ void gains0(const Ctx&x,const int*v,int R,float*out){ // out[고른 칸] = 점�
  const float X=resound&&gear.resound>=2?.1f:0;float b0[64],b1[64],p0[64][3],p1[64][3];for(auto&q:p0)q[0]=q[1]=q[2]=-1;for(auto&q:p1)q[0]=q[1]=q[2]=-1;p0[0][0]=p1[0][0]=0;b0[0]=b1[0]=0;for(int m=1;m<64;m++)b0[m]=b1[m]=-1;
  for(int m=1;m<64;m++){if(m&~R)continue;int low=m&-m;for(int a=0;a<n;a++){int s=cm[a];if(s&~m||!(s&low)||b0[m^s]<0)continue;
    b0[m]=max(b0[m],base[a]+bon[a]+b0[m^s]);b1[m]=max(b1[m],base[a]*1.1f+bon[a]+b1[m^s]);if(X>0){int P2=__builtin_popcount(s)==2;float z=P2*X*base[a]+bon[a];for(int q=0;q<3;q++)if(p0[m^s][q]>=0){int t=min(2,q+P2);p0[m][t]=max(p0[m][t],p0[m^s][q]+base[a]+z);p1[m][t]=max(p1[m][t],p1[m^s][q]+base[a]*1.1f+z);}}}if(X>0){b0[m]=b0[m]<0?-1:b0[m];}
-  bool odd=__builtin_popcount(m)&1;bool q=(x.eb>=0&&m>>x.eb&1&&!odd)||(x.in>=0&&m>>x.in&1&&odd);out[m]=q?max(b1[m],p1[m][2]):max(b0[m],p0[m][2]);if(out[m]>=0&&x.la>=0&&m>>x.la&1&&v[x.la]!=1&&v[x.la]!=5)out[m]+=100;if(out[m]>=0&&x.ja>=0&&m>>x.ja&1&&v[x.ja]==5)out[m]+=50+JX;if(out[m]>=0&&x.zi>=0&&m>>x.zi&1)out[m]+=v[x.zi]*(LEFT>0&&v[x.zi]==ELIXIR?12:6);}
+  bool odd=__builtin_popcount(m)&1;bool q=(x.eb>=0&&m>>x.eb&1&&!odd)||(x.in>=0&&m>>x.in&1&&odd);out[m]=q?max(b1[m],p1[m][2]):max(b0[m],p0[m][2]);if(out[m]>=0&&x.la>=0&&m>>x.la&1&&v[x.la]!=1&&v[x.la]!=5)out[m]+=100;if(out[m]>=0&&x.ja>=0&&m>>x.ja&1&&v[x.ja]==5)out[m]+=50+JX;if(out[m]>=0&&x.ka>=0&&m>>x.ka&1&&(v[x.ka]==5||v[x.ka]==1))out[m]+=50+JX;if(out[m]>=0&&x.zi>=0&&m>>x.zi&1)out[m]+=v[x.zi]*(LEFT>0&&v[x.zi]==ELIXIR?12:6);}
 }
 void gains(const Ctx&x,const int*v,int R,float*out){gains0(x,v,R,out);if(!LEFT)return;float o[64];int k=LEFT;LEFT=0;gains0(x,v,R,o);LEFT=k;for(int m=1;m<64;m++){int c=0;for(int i=0;i<6;i++)c+=m>>i&1&&v[i]==ELIXIR;if(c>k)out[m]=o[m];}}
 struct Hash{size_t operator()(const vector<tuple<short,float,bool>>&o)const{size_t h=1469598103934665603ULL;for(auto&q:o){h=(h^(unsigned short)get<0>(q))*1099511628211ULL;h=(h^(size_t)(get<1>(q)*8+get<2>(q)))*1099511628211ULL;h^=h>>29;}return h;}};
 struct Sol{Ctx x;vector<float>V,B;double ev,bust;};
-Sol solve(vector<int>D,bool wantB=true){Sol S;Ctx&x=S.x;x.si=x.zi=x.ta=x.tb=x.ja=x.la=x.oa=x.ob=x.oi=x.bi=x.yi=x.eb=x.in=x.ir=x.ro=x.ni=-1;for(int i=0;i<6;i++){x.d[i]=D[i];if(D[i]==1)x.yi=i;if(D[i]==3)x.eb=i;if(D[i]==4)x.ir=i;if(D[i]==5)x.ro=i;if(D[i]==6)x.ni=i;if(D[i]==7)x.in=i;if(D[i]==13)x.la=i;if(D[i]==14)x.ja=i;if(D[i]==16)x.si=i;if(D[i]==17)x.zi=i;if(D[i]==15)(x.ta<0?x.ta:x.tb)=i;if(D[i]==10)x.oi=i;if(D[i]==11)x.bi=i;if(D[i]==9)(x.oa<0?x.oa:x.ob)=i;}
+Sol solve(vector<int>D,bool wantB=true){Sol S;Ctx&x=S.x;x.ka=x.qa=x.qb=x.si=x.zi=x.ta=x.tb=x.ja=x.la=x.oa=x.ob=x.oi=x.bi=x.yi=x.eb=x.in=x.ir=x.ro=x.ni=-1;for(int i=0;i<6;i++){x.d[i]=D[i];if(D[i]==1)x.yi=i;if(D[i]==3)x.eb=i;if(D[i]==4)x.ir=i;if(D[i]==5)x.ro=i;if(D[i]==6)x.ni=i;if(D[i]==7)x.in=i;if(D[i]==13)x.la=i;if(D[i]==14)x.ja=i;if(D[i]==16)x.si=i;if(D[i]==18)x.ka=i;if(D[i]==19)(x.qa<0?x.qa:x.qb)=i;if(D[i]==17)x.zi=i;if(D[i]==15)(x.ta<0?x.ta:x.tb)=i;if(D[i]==10)x.oi=i;if(D[i]==11)x.bi=i;if(D[i]==9)(x.oa<0?x.oa:x.ob)=i;}
  // 같은 종류의 주사위는 앞 칸부터 남은 것으로 본다 (같은 상태를 한 번만 계산)
  int canon[64];for(int R=0;R<64;R++){int c=0;for(int i=0;i<6;i++){bool first=1;for(int k=0;k<i;k++)first&=D[k]!=D[i];if(!first)continue;int n=0;for(int k=i;k<6;k++)n+=D[k]==D[i]&&R>>k&1;for(int k=i;k<6&&n;k++)if(D[k]==D[i])c|=1<<k,n--;}canon[R]=c;}
  struct L{int s;vector<pair<float,vector<Opt>>>o;float pb;};vector<L>Ls;
@@ -62,7 +62,7 @@ Sol solve(vector<int>D,bool wantB=true){Sol S;Ctx&x=S.x;x.si=x.zi=x.ta=x.tb=x.ja
   bool yin=x.yi>=0&&R>>x.yi&1;if(y==0&&R!=63)continue;
   L l;const int f=ff%NB,left=ff/NB;LEFT=left;l.s=ff*512+R*8+y;l.pb=0;unordered_map<vector<tuple<short,float,bool>>,double,Hash>mp;
   int v[6]={0};function<void(int,double)>rec=[&](int i,double p){if(i==6){float g[64];gains(x,v,R,g);float wg[64];int wn[64];bool wild=x.si>=0&&f&&(R>>x.si&1)&&v[x.si]==1;if(wild){for(auto&q:wg)q=-1;for(int w=2;w<7;w++){float h[64];v[x.si]=w;gains(x,v,R,h);for(int m=1;m<64;m++)if(m>>x.si&1&&h[m]>wg[m])wg[m]=h[m],wn[m]=w;}v[x.si]=1;}int ny=y;if(yin)ny=(y==0)?v[x.yi]:7;if(x.oi>=0&&R>>x.oi&1)ny=v[x.oi];
-    vector<tuple<short,float,bool>>o;for(int use=0;use<=wild;use++)for(int m=1;m<64;m++)if((use?wg[m]:g[m])>=0){if(use)g[m]=wg[m],v[x.si]=wn[m];int r=R^m;int yy=ny;short s;int hit=0;if(left)for(int i=0;i<6;i++)hit+=m>>i&1&&v[i]==ELIXIR;hit=min(hit,left);s=((left-hit)*NB+(x.si>=0?f&&!use:r?f:0))*512+canon[r?r:63]*8+yy;bool ev=gear.crystal;for(int i=0;i<6;i++)if(m>>i&1&&v[i]%2)ev=false;if(gear.key)ev=__builtin_popcount(m)>2;if(use)v[x.si]=1;o.push_back({s,g[m],ev});}
+    vector<tuple<short,float,bool>>o;for(int use=0;use<=wild;use++)for(int m=1;m<64;m++)if((use?wg[m]:g[m])>=0){if(use)g[m]=wg[m],v[x.si]=wn[m];int r=R^m;int yy=ny;short s;int hit=0;if(left)for(int i=0;i<6;i++)hit+=m>>i&1&&v[i]==ELIXIR;hit=min(hit,left);s=((left-hit)*NB+(x.si>=0?f&&!use:r?f:0))*512+canon[r?r:63]*8+yy;bool ev=gear.crystal;for(int i=0;i<6;i++)if(m>>i&1&&v[i]%2!=ODD)ev=false;if(gear.key)ev=__builtin_popcount(m)>2;if(use)v[x.si]=1;o.push_back({s,g[m],ev});}
     if(o.size()>1){sort(o.begin(),o.end(),[](auto&a,auto&b){return get<0>(a)!=get<0>(b)?get<0>(a)<get<0>(b):get<2>(a)!=get<2>(b)?get<2>(a)<get<2>(b):get<1>(a)>get<1>(b);});o.erase(unique(o.begin(),o.end(),[](auto&a,auto&b){return get<0>(a)==get<0>(b)&&get<2>(a)==get<2>(b);}),o.end());}
     if(o.empty())l.pb+=p;else mp[o]+=p;return;}
    if(!(R>>i&1)){v[i]=0;rec(i+1,p);return;}
@@ -71,6 +71,8 @@ Sol solve(vector<int>D,bool wantB=true){Sol S;Ctx&x=S.x;x.si=x.zi=x.ta=x.tb=x.ja
    if(i==x.la&&ELIXIR&&f){v[i]=ELIXIR;rec(i+1,p);return;}
    // 흑금색(마지막 칸)은 함께 던진 다른 주사위 하나의 숫자를 따라간다. 혼자 던지면 따라갈 것이 없어 각 1/6 로 본다
    if(i==x.bi&&f&&R!=1<<i){int n=__builtin_popcount(R)-1;for(int k=1;k<7;k++){int c=0;for(int q=0;q<i;q++)c+=v[q]==k;if(c){v[i]=k;rec(i+1,p*c/n);}}return;}
+   // 연보라 2개를 함께 던지면 합이 반드시 7
+   if(i==x.qb&&(R>>x.qa&1)){v[i]=7-v[x.qa];rec(i+1,p);return;}
    // 자수정 2개를 함께 던지면 반드시 다른 숫자
    if(i==x.tb&&(R>>x.ta&1)){for(int k=1;k<7;k++)if(k!=v[x.ta]){v[i]=k;rec(i+1,p/5);}return;}
    // 흑요석 2개를 함께 던지면 50%는 같은 숫자, 나머지 50%는 따로 던진 결과
@@ -79,7 +81,7 @@ Sol solve(vector<int>D,bool wantB=true){Sol S;Ctx&x=S.x;x.si=x.zi=x.ta=x.tb=x.ja
   rec(0,1);for(auto&e:mp){vector<Opt>o;for(auto&q:e.first)o.push_back({get<0>(q),get<1>(q),get<2>(q)});l.o.push_back({(float)e.second,o});}Ls.push_back(move(l));}
  // 층 0: 보통. 층 1: 이번 턴에 고른 숫자가 모두 짝수 (결정체 배열을 낀 때만, 멈추면 +200)
  // 표는 T 너머도 "멈춘 값"으로 채워 두어 범위를 검사하지 않고 읽는다
- const int H=T+420,NS=512*NF,W=NS*H;const int Z=gear.crystal||gear.key,END=gear.crystal?200:0; // 층 1 은 빨간 열쇠를 아직 쓰지 않은 상태로도 쓴다
+ const int H=T+420,NS=512*NF,W=NS*H;const int Z=gear.crystal||gear.key,END=gear.crystal?(ODD?120:200):0; // 층 1 은 빨간 열쇠를 아직 쓰지 않은 상태로도 쓴다
  S.V.assign((Z+1)*W,0);S.B.assign((Z+1)*W,0);
  for(int z=0;z<=Z;z++)for(int s=0;s<NS;s++)for(int t=T;t<H;t++)S.V[z*W+s*H+t]=t*G+z*END;
  struct F{int at,even;float f;int at1;float f1;float now;};struct O{float p;int n;};vector<F>fs;vector<O>os;vector<array<int,2>>range;
@@ -93,7 +95,7 @@ Sol solve(vector<int>D,bool wantB=true){Sol S;Ctx&x=S.x;x.si=x.zi=x.ta=x.tb=x.ja
   int k=z*W+l.s*H+t;if(e>stop||(t==0&&(l.s&511)/8==63)){S.V[k]=e;S.B[k]=b;}else{S.V[k]=stop;S.B[k]=0;}}
  int st=Z*W+((NF-1)*512+63*8+y0)*H;LEFT=0;S.ev=S.V[st];S.bust=S.B[st];return S;}
 string nm(vector<int>D){string s;for(int d:D)s+=string(N[d])+" ";return s;}
-void init(){prepare();for(int i=0;i<18;i++)for(int k=1;k<7;k++)P[i][k]=1/6.;
+void init(){prepare();for(int i=0;i<20;i++)for(int k=1;k<7;k++)P[i][k]=1/6.;
  for(int k=1;k<7;k++){P[0][k]=k%2?.7/3:.1;P[12][k]=k%2?.1:.7/3;P[2][k]=(k==1||k==5)?.225:.1375;}}
 
 // extra.js: 노랑 없는 덱에 흑금색이나 주황을 하나 더한 값. 노랑·주황·흑금색이 섞인 덱은 사이트에서 차이를 더해 어림한다.

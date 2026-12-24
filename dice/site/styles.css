@@ -188,3 +188,7 @@ th:last-child, td:last-child { text-align: right; }
 .who .picks { display: flex; }
 .who .with-icon { display: inline-flex; }
 .who .icon { display: inline-block; }
+
+.die-k { --c: oklch(66% 0.16 158); --pip: oklch(88% 0.12 85); }
+.die-c { --c: oklch(88% 0.012 95); --pip: oklch(62% 0.01 95); }
+.die-q { --c: oklch(80% 0.05 310); --pip: oklch(24% 0.02 300); }
