@@ -309,7 +309,7 @@ function render() {
     b.addEventListener('click', () => {
       setDeck(slotsFromKey(k), `추천 덱 ${i + 1}위를 내 덱에 넣었어요.`);
       $('deckTitle').scrollIntoView({ block: 'start' });
-      $('slot0').focus({ preventScroll: true });
+      $('deckTitle').focus({ preventScroll: true });
     });
     li.append(b);
     return li;
