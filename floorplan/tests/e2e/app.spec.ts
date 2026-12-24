@@ -131,6 +131,9 @@ test("샘플: 가구가 놓인 도면을 3D로 보고 걸어 본다", async ({ p
   const stick = page.getByRole("application", { name: "걷기 조이스틱" });
   await expect(stick).toBeVisible();
   const sb = (await stick.boundingBox())!;
+  // 작은 미니맵은 조이스틱 위에서 끝난다 (휴대폰처럼 낮은 화면에서도)
+  const mb0 = (await map.boundingBox())!;
+  expect(mb0.y + mb0.height).toBeLessThanOrEqual(sb.y);
   await page.mouse.move(sb.x + sb.width / 2, sb.y + sb.height / 2);
   await page.mouse.down();
   await page.mouse.move(sb.x + sb.width / 2, sb.y + 5, { steps: 5 });

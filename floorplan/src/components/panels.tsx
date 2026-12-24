@@ -49,7 +49,9 @@ export function ScalePanel({
     <div>
       <PanelTitle step={1} title="축척 맞추기">
         도면에 적힌 치수선(예: 3,300)의 양 끝을 차례로 눌러 주세요. 점은 끌어서 옮길 수 있어요.
-        스페이스바를 누른 채 끌면 도면을 옮겨요.
+        {/* 키보드가 없는 휴대폰·태블릿 화면에서는 두 손가락 안내를 보여 준다 */}
+        <span className="hidden lg:inline">스페이스바를 누른 채 끌면 도면을 옮겨요.</span>
+        <span className="lg:hidden">두 손가락으로 끌면 도면을 옮기고, 벌리면 확대해요.</span>
       </PanelTitle>
 
       <ol className="mb-3 grid grid-cols-2 gap-2 text-[14px]">
@@ -210,7 +212,11 @@ export function WallsPanel({
           <Slider label="붓 크기" value={brushCm} min={2} max={60} unit="cm" onChange={onBrushCm} />
         )}
         {tool === "pan" && (
-          <p className="text-[14px] text-ink-3">끌어서 도면을 옮기고, 두 손가락이나 휠로 확대해요. 다른 도구에서도 스페이스바를 누른 채 끌면 옮겨져요.</p>
+          <p className="text-[14px] text-ink-3">
+            끌어서 도면을 옮기고, 두 손가락이나 휠로 확대해요.
+            <span className="hidden lg:inline"> 다른 도구에서도 스페이스바를 누른 채 끌면 옮겨져요.</span>
+            <span className="lg:hidden"> 다른 도구에서도 두 손가락으로 끌면 옮겨져요.</span>
+          </p>
         )}
         {tool === "area" && (
           <div className="space-y-2">

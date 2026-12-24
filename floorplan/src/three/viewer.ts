@@ -190,7 +190,8 @@ export class Viewer {
   /** 걸어볼 때만 보이는 천장. 집 밖은 alphaMap 으로 뚫는다 */
   private ceiling: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial> | null = null;
   private resizeObserver: ResizeObserver;
-  private clock = new THREE.Clock();
+  /** 프레임 사이 시간. 탭을 숨겼다 돌아오면 큰 값이 나오지 않게 페이지 보임 상태를 따른다 */
+  private timer = new THREE.Timer();
   private disposed = false;
 
   private mode: ViewMode = "orbit";
@@ -247,11 +248,12 @@ export class Viewer {
     this.windowSill = input.windowSill / 100;
     this.doorTop = Math.min(DOOR_TOP / 100, this.wallHeight);
     this.sat = integral(input.mask);
+    this.timer.connect(document);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.domElement.style.display = "block";
     this.renderer.domElement.style.touchAction = "none";
     this.renderer.domElement.setAttribute("aria-label", "3D 평면도");
@@ -946,7 +948,8 @@ export class Viewer {
     if (this.disposed) return;
     // 연출(시작 장면, 카메라 이동)은 실제 시간으로 진행해 느린 기기에서도 제때 끝나게 하고,
     // 걷기 이동은 충돌 검사가 건너뛰지 않게 한 프레임을 짧게 자른다.
-    const elapsed = Math.min(1, this.clock.getDelta());
+    this.timer.update();
+    const elapsed = Math.min(1, this.timer.getDelta());
     const dt = Math.min(0.05, elapsed);
 
     if (this.intro) {
@@ -1358,6 +1361,7 @@ export class Viewer {
   }
 
   dispose() {
+    this.timer.dispose();
     this.disposed = true;
     this.renderer.setAnimationLoop(null);
     this.resizeObserver.disconnect();

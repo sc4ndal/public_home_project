@@ -220,9 +220,12 @@ export function buildFurniture(f: Furniture): THREE.Group {
     }
     case "washer": {
       b.box(W, H, D, 0, H / 2, 0, c, 0.5);
+      // 드럼 문: 밝은 테두리 안에 비치는 유리
       const r = Math.min(W, H) * 0.3;
-      const door = b.cylinder(r, r, 0.03, 0, H * 0.45, D / 2 + 0.01, "#3c4650", 32);
-      door.rotation.x = Math.PI / 2;
+      const rim = b.cylinder(r, r, 0.03, 0, H * 0.45, D / 2 + 0.01, "#d4d8dc", 32);
+      rim.rotation.x = Math.PI / 2;
+      const glassDoor = b.cylinder(r * 0.74, r * 0.74, 0.012, 0, H * 0.45, D / 2 + 0.022, "#6f7c88", 32);
+      glassDoor.rotation.x = Math.PI / 2;
       b.box(W - 0.04, 0.08, 0.01, 0, H - 0.07, D / 2 + 0.003, dark);
       break;
     }

@@ -294,6 +294,9 @@ export default function View3D(props: Props) {
 /** 미니맵 긴 변 (작게/크게, CSS px) */
 const MAP_SMALL = 180;
 const MAP_LARGE = 320;
+/** 작은 미니맵이 조이스틱(왼쪽 아래 120px, 아래 여백 20px)을 가리지 않게 화면 높이에서 비워 둘 높이와, 그래도 지킬 최소 높이 (CSS px) */
+const MAP_JOYSTICK_CLEAR = 12 + 20 + 120 + 8;
+const MAP_MIN_H = 64;
 
 /** 걸어보기 미니맵: 화면 왼쪽 위에 도면 사진을 띄우고 지금 자리와 보는 방향을 표시한다. 누르면 커지고 작아진다 */
 function MiniMap({
@@ -309,8 +312,25 @@ function MiniMap({
 }) {
   const [large, setLarge] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const long = large ? MAP_LARGE : MAP_SMALL;
-  const k = long / Math.max(width, height);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  // 3D 화면 크기: 휴대폰처럼 낮은 화면에서는 작은 미니맵이 조이스틱 위에서 끝나게 줄인다
+  const [box, setBox] = useState<{ w: number; h: number } | null>(null);
+  useEffect(() => {
+    const host = buttonRef.current?.parentElement;
+    if (!host) return;
+    const measure = () => setBox({ w: host.clientWidth, h: host.clientHeight });
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(host);
+    return () => ro.disconnect();
+  }, []);
+  let k = (large ? MAP_LARGE : MAP_SMALL) / Math.max(width, height);
+  if (box) {
+    // 크게 볼 때는 조이스틱 뒤로 들어가도 된다 (조이스틱이 위에 그려진다). 다시 누르면 작아진다
+    const maxW = box.w * (large ? 0.7 : 0.45);
+    const maxH = large ? box.h - 24 : Math.max(MAP_MIN_H, box.h - MAP_JOYSTICK_CLEAR);
+    k = Math.min(k, maxW / width, maxH / height);
+  }
   const w = Math.max(1, Math.round(width * k));
   const h = Math.max(1, Math.round(height * k));
 
@@ -327,13 +347,13 @@ function MiniMap({
 
   return (
     <button
+      ref={buttonRef}
       type="button"
       onClick={() => setLarge((v) => !v)}
       aria-label={large ? "도면 작게 보기" : "도면 크게 보기"}
       data-testid="walk-map"
       className="absolute left-3 top-3 overflow-hidden rounded-xl border border-white/80 bg-white shadow-lg"
-      // 좁은 화면에서는 화면 폭의 45%, 높이의 55% 안에 들어가게 비율을 지켜 줄인다
-      style={{ width: w, maxWidth: "45%", maxHeight: "55%", aspectRatio: `${width} / ${height}` }}
+      style={{ width: w, height: h }}
     >
       <canvas ref={canvasRef} className="block h-full w-full opacity-90" aria-hidden />
       <div ref={markerRef} className="pointer-events-none absolute left-1/2 top-1/2 size-10" aria-hidden>
@@ -371,7 +391,7 @@ function Joystick({ onChange }: { onChange: (x: number, y: number) => void }) {
     <div
       role="application"
       aria-label="걷기 조이스틱"
-      className="absolute bottom-5 left-5 flex size-[120px] touch-none items-center justify-center rounded-full border border-white/50 bg-black/25 backdrop-blur-sm"
+      className="absolute bottom-5 left-5 z-10 flex size-[120px] touch-none items-center justify-center rounded-full border border-white/50 bg-black/25 backdrop-blur-sm"
       onPointerDown={(e) => {
         const rect = e.currentTarget.getBoundingClientRect();
         center.current = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };

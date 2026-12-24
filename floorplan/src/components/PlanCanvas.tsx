@@ -234,7 +234,7 @@ export function PlanCanvas(props: Props) {
         ctx.setLineDash([]);
         if (p.calibLabel) {
           ctx.font = "600 13px Pretendard Variable, Pretendard, sans-serif";
-          drawLabel(ctx, p.calibLabel, (sa.x + sb.x) / 2, (sa.y + sb.y) / 2 - 16, "#193fa6");
+          drawLabel(ctx, p.calibLabel, (sa.x + sb.x) / 2, aboveOrBelow((sa.y + sb.y) / 2, 16), "#193fa6");
         }
       }
       for (const [s, name] of [
@@ -257,7 +257,7 @@ export function PlanCanvas(props: Props) {
         ctx.lineWidth = 1;
         ctx.stroke();
         ctx.font = "700 12px Pretendard Variable, Pretendard, sans-serif";
-        drawLabel(ctx, name, s.x + 18, s.y - 16, "#193fa6");
+        drawLabel(ctx, name, s.x + 18, aboveOrBelow(s.y, 16), "#193fa6");
       }
     }
 
@@ -276,7 +276,7 @@ export function PlanCanvas(props: Props) {
       if (cm) {
         const len = Math.round(Math.hypot(g.b.x - g.a.x, g.b.y - g.a.y) * cm);
         ctx.font = "600 13px Pretendard Variable, Pretendard, sans-serif";
-        drawLabel(ctx, `${len}cm`, (sa.x + sb.x) / 2, (sa.y + sb.y) / 2 - 18, "#193fa6");
+        drawLabel(ctx, `${len}cm`, (sa.x + sb.x) / 2, aboveOrBelow((sa.y + sb.y) / 2, 18), "#193fa6");
       }
     }
 
@@ -290,7 +290,7 @@ export function PlanCanvas(props: Props) {
           const sa = toScreen(g.a);
           const sb = toScreen(g.b);
           ctx.font = "600 13px Pretendard Variable, Pretendard, sans-serif";
-          drawLabel(ctx, `문 ${Math.round(len * cm)}cm`, (sa.x + sb.x) / 2, (sa.y + sb.y) / 2 - 18, "#193fa6");
+          drawLabel(ctx, `문 ${Math.round(len * cm)}cm`, (sa.x + sb.x) / 2, aboveOrBelow((sa.y + sb.y) / 2, 18), "#193fa6");
         }
       }
     }
@@ -774,6 +774,11 @@ export function PlanCanvas(props: Props) {
       />
     </div>
   );
+}
+
+/** 선 위(y - gap)에 쓸 글자 자리. 화면 위 끝에 잘리면 선 아래에 쓴다 */
+function aboveOrBelow(y: number, gap: number) {
+  return y - gap < 12 ? y + gap + 4 : y - gap;
 }
 
 function drawLabel(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color: string) {
