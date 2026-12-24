@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <!-- 보안 정책(CSP). GitHub Pages 는 응답 헤더를 바꿀 수 없어 meta 로 넣는다. 끼워 넣기(클릭재킹)는 js/frame-guard.js 가 막는다 -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; base-uri 'none'; connect-src 'self'; form-action 'none'; object-src 'none'">
   <script src="js/frame-guard.js"></script>
+  <script src="../fresh.js" defer></script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>주사위 덱 비교</title>
   <meta name="description" content="주사위 6개를 골라 덱의 기대 점수, 순위, 시너지를 바로 비교하는 페이지">
@@ -68,7 +69,7 @@
           <p class="sub">체크를 풀면 추천에서 빠져요.</p>
           <div id="have"></div>
         </details>
-        <p class="sub">휘장 레벨 2·3에서 반석과 울림의 휘장에 더 붙는 효과는 아직 점수에 넣지 않았어요.</p>
+        <p class="sub">운명 레벨 4부터는 휘장 Lv.2 효과까지 넣어 계산해요. Lv.3에서 더 붙는 효과는 아직 넣지 않았어요.</p>
         <h3 id="presetTitle">프리셋</h3>
         <form id="presetForm" class="preset-form">
           <label for="presetName">지금 덱과 장비를 저장할 이름</label>

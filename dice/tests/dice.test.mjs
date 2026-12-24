@@ -38,7 +38,7 @@ test('어떤 덱에서 어느 칸을 바꿔도 만들 수 있는 덱이 된다',
     const { next } = place(slotsFromKey(key), i, id);
     assert.equal(next[i], id);
     assert.ok(isDeck(next.join('')), `${key} ${i} ${id} -> ${next.join('')}`);
-    assert.equal(row(deckKey(next)).length, 31);
+    assert.equal(row(deckKey(next)).length, 33);
     assert.ok(row(deckKey(next)).every(Number.isFinite), deckKey(next));
   }
   assert.ok(!isDeck('omgewn') && !isDeck('mmgewn') && !isDeck('gggwww') && !isDeck('mg'));
@@ -70,6 +70,10 @@ test('장비: 점수가 줄지 않고, 같은 소장품은 한 번만 낀다', (
     const f = recommend(row('mggboo'), { ...NO_GEAR, emblem: 'resound', fate });
     assert.equal(f.curios.filter((c) => c !== 'none').length, slotsAt(fate));
     assert.ok(isGear(f));
+  }
+  for (const e of ['bedrock', 'resound']) {
+    const [lv1, lv2] = [3, 4].map((fate) => expected(row('mggboo'), { ...NO_GEAR, emblem: e, fate }));
+    assert.ok(lv2 > lv1, e);
   }
   const top = { ...NO_GEAR, emblem: 'resound', fate: 6 };
   assert.deepEqual(recommend(row('mggboo'), top).curios, ['rhythm', 'alarm', 'key']);

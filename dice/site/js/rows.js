@@ -1,10 +1,12 @@
 import { DECKS } from './decks.js';
 import { GOLD, ORANGE } from './extra.js';
 import { ELIXIR, LAUREL } from './laurel.js';
+import { LEVEL2 } from './level2.js';
 import { LIME, LIME_GOLD } from './lime.js';
 
 // 덱 열쇠 → decks.js 와 같은 자리의 값 15개, 이어서 빨간 열쇠가 더해 주는 점수 [기본, 울림의 휘장],
-// 영약의 휘장 기대 점수, 나머지 소장품이 더해 주는 점수 [기본, 울림의 휘장] 6쌍과 흐르는 별빛.
+// 영약의 휘장 기대 점수, 나머지 소장품이 더해 주는 점수 [기본, 울림의 휘장] 6쌍과 흐르는 별빛,
+// 휘장이 레벨 2일 때 더 받는 점수 [반석, 울림].
 // 빨간 열쇠는 덱 8가지를 계산해 보니 흑금색이 있는지에 따라서만 달라져서 평균을 쓴다.
 // 회색과 보라는 점수에 영향이 없어 하양과 같다. 흑금색은 노랑이 없으면 정확한 값이고, 주황이나 노랑+흑금색이 든 덱은
 // 그 주사위 하나를 하양 대신 넣었을 때의 차이를 더한 근삿값이다.
@@ -48,6 +50,11 @@ export function row(key) {
   const same = key.replace(/[lp]/g, '');
   r.push(ELIXIR.exact[same] ?? r[0] + ELIXIR.gain[key.includes('u') ? 'u' : key.includes('b') ? 'b' : ''] + (key.includes('j') ? 58 : 0));
   r.push(...MORE[key.includes('b') ? 'gold' : 'plain'], key.includes('u') ? 124 : 91);
+  // 휘장 레벨 2: 반석, 울림
+  const n = (c) => key.split(c).length - 1;
+  const x = [1, n('m'), n('g'), n('e'), n('i'), n('r'), n('n'), n('d'), n('oo'), n('b'), n('v'), n('u'), n('oo') * n('b')];
+  const plainKey = key.replace(/[lpyaj]/g, '');
+  for (const { w, exact } of [LEVEL2.bedrock, LEVEL2.resound]) r.push(exact[plainKey] ?? x.reduce((sum, v, i) => sum + v * w[i], 0));
   cache.set(key, r);
   return r;
 }
