@@ -5,6 +5,7 @@ export const EMBLEMS = {
   none: { name: '없음', effect: '점수 보너스가 없어요.' },
   bedrock: { name: '반석의 휘장 Lv.1', effect: '싱글 1의 기본 점수 +50, 싱글 5의 기본 점수 +25.', add: 2 },
   resound: { name: '울림의 휘장 Lv.1', effect: '같은 숫자 2개(페어)로도 득점해요. 대신 같은 숫자 4개 이상과 쓰리 페어는 무효예요.', base: 8, guess: true },
+  elixir: { name: '영약의 휘장 Lv.2', effect: '턴마다 2·3·4·6 중 하나가 영약 숫자가 돼요. 싱글로도 고를 수 있고(0점), 고른 1개마다 상대에게 피해 100. 턴마다 3회.', elixir: true },
 };
 export const CURIOS = {
   none: { name: '비움', effect: '' },
@@ -29,10 +30,29 @@ export const STOPS = {
   },
 };
 export const SLOTS = 3;
-export const NO_GEAR = { emblem: 'none', curios: Array(SLOTS).fill('none') };
+// 운명 레벨이 오르면 소장품 칸이 열린다
+export const slotsAt = (fate) => (fate >= 6 ? 3 : fate >= 4 ? 2 : 1);
+export const emblemLevel = slotsAt; // 휘장 레벨도 같은 때 오른다
+export const FATES = [1800, 2500, 3500, 4250, 5000, 5750, 6500]; // 레벨 1~7 의 HP
+export const NO_GEAR = { emblem: 'none', curios: Array(SLOTS).fill('none'), fate: 4 };
 
 export const isGear = (g) => !!g && Object.hasOwn(EMBLEMS, g.emblem) && Array.isArray(g.curios) && g.curios.length === SLOTS
   && g.curios.every((c, i) => Object.hasOwn(CURIOS, c) && (c === 'none' || g.curios.indexOf(c) === i));
+
+// 옛 저장값에는 운명 레벨이 없다. 닫힌 칸은 비운다.
+export const normal = (g) => {
+  const fate = Number.isInteger(g.fate) && g.fate >= 1 && g.fate <= 7 ? g.fate : 4;
+  return { emblem: g.emblem, curios: g.curios.map((c, i) => (i < slotsAt(fate) ? c : 'none')), fate };
+};
+
+// 이 덱에서 점수를 많이 더해 주는 소장품. keep 에 있는 것은 그대로 두고 빈 칸만 채운다.
+export function recommend(row, gear, keep = []) {
+  const best = Object.keys(CURIOS).filter((c) => CURIOS[c].at && !keep.includes(c))
+    .sort((a, b) => curioGain(row, gear.emblem, b) - curioGain(row, gear.emblem, a));
+  const open = slotsAt(gear.fate);
+  const curios = Array.from({ length: SLOTS }, (_, i) => (i >= open ? 'none' : (keep[i] && keep[i] !== 'none') ? keep[i] : best.shift()));
+  return { ...gear, curios };
+}
 
 // 턴당 기대 점수. 장비를 여러 개 끼면 하나씩 낀 효과를 더한 근삿값이다.
 export const bust = (row, gear) => row[(EMBLEMS[gear.emblem].base ?? 0) + 1];
@@ -45,7 +65,8 @@ export const curioGain = (row, emblem, id) => {
 };
 export const expected = (row, gear) => {
   const e = EMBLEMS[gear.emblem];
-  return gear.curios.reduce((sum, c) => sum + curioGain(row, gear.emblem, c), row[e.base ?? 0] + (e.add ? row[e.add] : 0));
+  const start = e.elixir ? row[17] : row[e.base ?? 0] + (e.add ? row[e.add] : 0);
+  return gear.curios.reduce((sum, c) => sum + curioGain(row, gear.emblem, c), start);
 };
 
 // 첫 2턴에만 붙는 배율

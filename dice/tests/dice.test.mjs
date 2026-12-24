@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DICE, ORDER, countOf, deckKey, firstRoll, isDeck, owned, place, slotsFromKey, synergies } from '../site/js/dice.js';
-import { CURIOS, EMBLEMS, NO_GEAR, curioGain, earlyBonus, expected, isGear, putCurio } from '../site/js/gear.js';
+import { CURIOS, EMBLEMS, NO_GEAR, normal, recommend, slotsAt, curioGain, earlyBonus, expected, isGear, putCurio } from '../site/js/gear.js';
 import { strategy } from '../site/js/strategy.js';
 import { ALL, row } from '../site/js/rows.js';
 import { DECKS } from '../site/js/decks.js';
@@ -38,7 +38,7 @@ test('어떤 덱에서 어느 칸을 바꿔도 만들 수 있는 덱이 된다',
     const { next } = place(slotsFromKey(key), i, id);
     assert.equal(next[i], id);
     assert.ok(isDeck(next.join('')), `${key} ${i} ${id} -> ${next.join('')}`);
-    assert.equal(row(deckKey(next)).length, 17);
+    assert.equal(row(deckKey(next)).length, 18);
     assert.ok(row(deckKey(next)).every(Number.isFinite), deckKey(next));
   }
   assert.ok(!isDeck('omgewn') && !isDeck('mmgewn') && !isDeck('gggwww') && !isDeck('mg'));
@@ -66,6 +66,12 @@ test('장비: 점수가 줄지 않고, 같은 소장품은 한 번만 낀다', (
     assert.ok(Math.abs(expected(row, { emblem: 'bedrock', curios: ['alarm', 'none', 'none'] }) - row[0] - row[2] - row[6]) < 1e-9);
     assert.ok(Math.abs(expected(row, { emblem: 'resound', curios: ['alarm', 'none', 'none'] }) - row[8] - row[13]) < 1e-9);
   }
+  for (let fate = 1; fate <= 7; fate++) {
+    const f = recommend(row('mggboo'), { ...NO_GEAR, emblem: 'resound', fate });
+    assert.equal(f.curios.filter((c) => c !== 'none').length, slotsAt(fate));
+    assert.ok(isGear(f));
+  }
+  assert.deepEqual(normal({ emblem: 'none', curios: ['mech', 'key', 'sword'], fate: 1 }).curios, ['mech', 'none', 'none']);
   let g = putCurio(NO_GEAR, 0, 'mech');
   g = putCurio(g, 1, 'mech');
   assert.deepEqual(g.curios, ['none', 'mech', 'none']);

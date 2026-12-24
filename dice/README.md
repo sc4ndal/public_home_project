@@ -18,3 +18,5 @@
 1. `site/js/dice.js` 의 `DICE`, `ORDER`, `owned` 와 `site/styles.css` 의 `.die-글자` 에 더한다.
 2. `tools/decks.cpp` 에 확률과 효과를 넣고, 파일 맨 위에 적힌 명령으로 `decks.js` 를 다시 만든다.
 3. `node --test tests/*.test.mjs`
+
+`site/js/laurel.js` 는 월계관을 더한 값과 영약의 휘장 점수다. 영약의 휘장은 일부 덱만 정확히 계산했다 (`tools/decks.cpp` 의 `ELIXIR`).
