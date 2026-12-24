@@ -18,14 +18,17 @@ export const DICE = {
   l: { name: '회색', grade: '희귀', effect: '고른 조합이 모두 페어, 쓰리 페어, 같은 숫자 4개 이상이면 HP 100 회복. 점수는 하양과 같아요.', p: fair },
   j: { name: '비취 II', grade: '희귀', effect: '5가 나왔을 때 고르면 +50점. 영약의 휘장을 끼면 5도 영약 숫자가 되고, 턴당 횟수를 쓰지 않아요.', p: fair },
   s: { name: '성흔', grade: '전설', effect: '1이 나오면 아무 숫자로나 고를 수 있고, 점수가 가장 높은 조합으로 계산해요. 턴마다 1번이에요.', p: fair },
+  k: { name: '비취 I', grade: '특수', effect: '1이나 5가 나왔을 때 고르면 +50점. 영약의 휘장을 끼면 1과 5도 영약 숫자가 되고, 턴당 횟수를 쓰지 않아요.', p: fair },
+  c: { name: '석회암 II', grade: '희귀', effect: '고르면 고열 에너지 +1. 화염 계열 휘장이 없으면 점수는 하양과 같아요.', p: fair },
+  q: { name: '연보라', grade: '희귀', effect: '2개를 장착하면 둘의 합이 반드시 7이 돼요. 2개가 한 세트예요.', p: fair },
   z: { name: '청금색 II', grade: '희귀', effect: '고르면 나온 숫자 × 6점을 더 받아요. 영약 숫자가 나오면 × 12점이에요.', p: fair },
   t: { name: '자수정 II', grade: '공명', effect: '2개를 장착하면 둘이 반드시 서로 다른 숫자가 나와요. 2개가 한 세트예요.', p: fair },
   o: { name: '흑요석', grade: '공명', effect: '2개를 장착하면 50% 확률로 둘이 같은 숫자가 나와요. 2개가 한 세트예요.', p: fair },
   w: { name: '하양', grade: '기본', effect: '효과가 없는 것으로 계산했어요.', p: fair },
 };
-export const ORDER = 'mygeirndabvuspljzto'; // decks.js 열쇠의 글자 순서
+export const ORDER = 'mygeirndabvusplcjkzqto'; // decks.js 열쇠의 글자 순서
 export const PAIR = 'o';
-export const PAIRS = ['o', 't']; // 꼭 2개를 함께 넣는 주사위
+export const PAIRS = ['o', 't', 'q']; // 꼭 2개를 함께 넣는 주사위
 export const LEGENDS = ['b', 'u', 's']; // 전설은 한 덱에 하나만
 // 한 덱에 넣을 수 있는 최대 개수와, 갖고 있는 개수
 export const most = (id) => (id === WHITE ? 6 : LEGENDS.includes(id) ? 1 : PAIRS.includes(id) ? 2 : 3);
@@ -103,10 +106,12 @@ export function firstRoll(deck, resound = false) {
   const second = first < 0 ? -1 : slots.indexOf(PAIR, first + 1);
   const third = slots.indexOf('t');
   const fourth = third < 0 ? -1 : slots.indexOf('t', third + 1);
+  const fifth = slots.indexOf('q');
+  const sixth = fifth < 0 ? -1 : slots.indexOf('q', fifth + 1);
   const walk = (i, q) => {
     if (i < 6) {
       for (let k = 0; k < 6; k++) {
-        const pk = gold && i === 5 ? c[k] / 5 : i === fourth ? (k === v[third] ? 0 : 0.2) : i === second ? p[i][k] / 2 + (k === v[first] ? 0.5 : 0) : p[i][k];
+        const pk = gold && i === 5 ? c[k] / 5 : i === sixth ? Number(k + v[fifth] === 5) : i === fourth ? (k === v[third] ? 0 : 0.2) : i === second ? p[i][k] / 2 + (k === v[first] ? 0.5 : 0) : p[i][k];
         v[i] = k;
         c[k]++;
         walk(i + 1, q * pk);
@@ -144,7 +149,10 @@ export function synergies(slots, resound = false) {
   if (has('a')) s.push(['주황', '2·3·4·6이 나왔을 때 다시 굴리면 1이나 5가 나올 확률이 33%에서 40%로 올라요.']);
   if (has('v')) s.push(['연두', resound ? '2·4·6 페어를 만들기 쉽지만 1과 5는 20%만 나와요. 밤하늘과 같은 페어에 넣으면 +100점을 노릴 수 있어요.' : '1과 5가 20%만 나와서 무효가 늘어요. 짝수 트리플을 노릴 때만 어울려요.']);
   if (has('u')) s.push(['월계관', '2·3·4·6이 낀 조합에 넣을 때마다 +100점이에요. 영약의 휘장과 함께 끼면 콤보 전까지 항상 고를 수 있는 숫자가 나와요. 전설이라 흑금색과 함께 넣을 수 없어요.']);
-  if (has('j')) s.push(['비취', '5가 나오면 +50점이라 싱글 5가 100점이 돼요. 영약의 휘장과 함께 끼면 5를 고를 때마다 피해 100도 줘요.']);
+  if (has('k')) s.push(['비취 I', '1이나 5로 고를 때마다 +50점이에요. 영약의 휘장과 함께 끼면 피해 100도 줘서 특히 좋아요.']);
+  if (has('c')) s.push(['석회암', '고열 에너지는 화염 계열 휘장에서만 쓰여요. 지금은 점수가 하양과 같아요.']);
+  if (has('q')) s.push(['연보라 2개', '1과 6, 2와 5, 3과 4처럼 나와서 1이나 5가 하나는 나올 확률이 67%예요. 대신 둘이 같은 숫자가 되지 않아, 계산한 덱 10가지 모두 하양 2개보다 점수가 낮았어요.']);
+  if (has('j')) s.push(['비취 II', '5가 나오면 +50점이라 싱글 5가 100점이 돼요. 영약의 휘장과 함께 끼면 5를 고를 때마다 피해 100도 줘요.']);
   if (has('p')) s.push(['보라', '보라 하나만 싱글로 골라도 HP 100을 회복해요. 하나씩 고르는 전략과 잘 맞지만 점수는 하양과 같아요.']);
   if (has('l')) s.push(['회색', resound ? '페어만 골라 멈추거나 이어 가면 HP 100을 회복해요. 점수는 하양과 같아서 버티는 싸움에 어울려요.' : '쓰리 페어나 같은 숫자 4개 이상만 골라야 HP 100을 회복해서 기회가 적어요. 울림의 휘장과 함께 쓰세요.']);
   if (has('s')) s.push(['성흔', '1이 나오면 원하는 숫자가 돼요. 트리플이나 스트레이트의 빈자리를 채울 때 쓰면 좋아요. 전설이라 흑금색·월계관과 함께 넣을 수 없어요.']);

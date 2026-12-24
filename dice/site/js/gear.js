@@ -30,6 +30,7 @@ export const CURIOS = {
   scout: { name: '자율 메카스카우트', effect: '결산할 때 점수가 900점 미만이면 +150점.', at: 37 },
   tube: { name: '악몽 튜브', effect: '무효가 돼도 이번 턴 점수의 15%를 지켜요.', at: 39 },
   cook: { name: '요리 에코', effect: '결산할 때 점수가 1200점을 넘으면 그 점수의 10%를 더 받아요.', at: 41 },
+  prism: { name: '프리즘 파편', effect: '이번 턴에 고른 숫자가 모두 홀수면 결산할 때 +120점.', at: 43 },
   pan: { name: '휴대용 조리 도구', effect: '우리 HP 비율이 상대보다 낮으면 얻는 모든 점수 +10%.', behind: 0.1 },
   bubble: { name: '버블 트랩', effect: '도전마다 첫 2턴 동안 얻는 점수 +10%.', early: 0.1 },
   star: { name: '별의 소리 모조품', effect: '아군 HP +400. 점수는 그대로예요.' },
