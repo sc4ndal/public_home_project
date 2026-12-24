@@ -1,5 +1,6 @@
 import { DICE, ORDER, PAIR, WHITE, countOf, deckKey, firstRoll, isDeck, owned, place, slotsFromKey, synergies } from './dice.js';
 import { CURIOS, EMBLEMS, NO_GEAR, SLOTS, STOPS, bust, curioGain, earlyBonus, expected, isGear, putCurio } from './gear.js';
+import { strategy } from './strategy.js';
 import { DECKS } from './decks.js';
 
 const $ = (id) => document.getElementById(id);
@@ -253,11 +254,21 @@ function render() {
     $('swapBtn').onclick = () => setDeck(swap.next);
   }
 
+  const plan = strategy(slots, gear.emblem);
+  $('plan').replaceChildren(...plan.steps.map(([t, d]) => {
+    const li = el('li');
+    li.append(el('b', '', t), el('span', '', d));
+    return li;
+  }));
+  $('planNote').textContent = plan.measured
+    ? `메카 모형을 끼고 이 순서대로만 굴려 보니 평균 ${plan.measured[0]}점, 무효 ${plan.measured[1]}%, 턴당 콤보 ${plan.measured[2]}번이 나왔어요.`
+    : '추천 덱에서 확인한 순서를 이 덱의 주사위에 맞춰 적용한 전략이에요. 이 덱으로 따로 굴려 보지는 않았어요.';
+
   $('synergy').replaceChildren(...synergies(slots, gear.emblem === 'resound').flatMap(([t, d]) => [el('dt', '', t), el('dd', '', d)]));
 
   const f = firstRoll(slots, gear.emblem === 'resound');
   $('first').replaceChildren(...[
-    ['스트레이트', f.straight], ['같은 숫자 3개 이상', f.kind], ...(gear.emblem === 'resound' ? [['페어', f.pair]] : [['쓰리 페어', f.pairs]]), ['1이나 5만', f.single], ['꽝', f.none],
+    ['스트레이트', f.straight], ['같은 숫자 3개 이상', f.kind], ...(gear.emblem === 'resound' ? [['페어', f.pair]] : [['쓰리 페어', f.pairs]]), ['1이나 5만', f.single], ['무효', f.none],
   ].map(([t, v]) => {
     const li = el('li');
     const track = el('span', 'track');

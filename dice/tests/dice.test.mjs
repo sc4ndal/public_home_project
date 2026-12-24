@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DICE, ORDER, countOf, deckKey, firstRoll, isDeck, owned, place, slotsFromKey, synergies } from '../site/js/dice.js';
 import { CURIOS, EMBLEMS, NO_GEAR, curioGain, earlyBonus, expected, isGear, putCurio } from '../site/js/gear.js';
+import { strategy } from '../site/js/strategy.js';
 import { DECKS } from '../site/js/decks.js';
 
 test('주사위 확률의 합은 100%', () => {
@@ -68,4 +69,12 @@ test('장비: 점수가 줄지 않고, 같은 소장품은 한 번만 낀다', (
   assert.ok(isGear(g));
   assert.ok(!isGear({ emblem: 'none', curios: ['mech', 'mech', 'none'] }) && !isGear({ emblem: 'x', curios: g.curios }) && !isGear(null));
   assert.equal(earlyBonus(putCurio(g, 0, 'bubble')), 1.1);
+});
+
+test('모든 덱에 엠블럼별 전략이 있다', () => {
+  for (const key of Object.keys(DECKS)) for (const e of Object.keys(EMBLEMS)) {
+    const { steps } = strategy(slotsFromKey(key), e);
+    assert.ok(steps.length >= 6 && steps.every(([t, d]) => t && d && !/undefined|null/.test(t + d)), `${key} ${e}`);
+  }
+  assert.ok(strategy(slotsFromKey('mggnoo'), 'resound').measured);
 });
