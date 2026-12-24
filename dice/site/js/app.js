@@ -262,7 +262,7 @@ function render() {
   }));
   $('planNote').textContent = plan.measured
     ? `메카 모형을 끼고 이 순서대로만 굴려 보니 평균 ${plan.measured[0]}점, 무효 ${plan.measured[1]}%, 턴당 콤보 ${plan.measured[2]}번이 나왔어요.`
-    : isEstimate(key) ? '주황이 들었거나 노랑과 흑금색을 함께 넣은 덱이라 기대 점수가 근삿값이에요. 전략은 추천 덱에서 확인한 순서를 이 덱에 맞춘 것이에요.'
+    : isEstimate(key) ? '주황이 들었거나 노랑을 흑금색·연두와 함께 넣은 덱이라 기대 점수가 근삿값이에요. 전략은 추천 덱에서 확인한 순서를 이 덱에 맞춘 것이에요.'
       : '추천 덱에서 확인한 순서를 이 덱의 주사위에 맞춰 적용한 전략이에요. 이 덱으로 따로 굴려 보지는 않았어요.';
 
   $('synergy').replaceChildren(...synergies(slots, gear.emblem === 'resound').flatMap(([t, d]) => [el('dt', '', t), el('dd', '', d)]));

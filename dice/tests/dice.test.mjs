@@ -38,7 +38,7 @@ test('어떤 덱에서 어느 칸을 바꿔도 만들 수 있는 덱이 된다',
     const { next } = place(slotsFromKey(key), i, id);
     assert.equal(next[i], id);
     assert.ok(isDeck(next.join('')), `${key} ${i} ${id} -> ${next.join('')}`);
-    assert.equal(row(deckKey(next)).length, 15);
+    assert.equal(row(deckKey(next)).length, 17);
     assert.ok(row(deckKey(next)).every(Number.isFinite), deckKey(next));
   }
   assert.ok(!isDeck('omgewn') && !isDeck('mmgewn') && !isDeck('gggwww') && !isDeck('mg'));
@@ -47,7 +47,7 @@ test('어떤 덱에서 어느 칸을 바꿔도 만들 수 있는 덱이 된다',
 });
 
 test('첫 굴림: 확률의 합은 1, 일반 주사위 6개의 무효는 1080/46656', () => {
-  for (const key of ['', 'mgernd', 'mggeoo', 'mggboo', 'ab']) {
+  for (const key of ['', 'mgernd', 'mggeoo', 'mggboo', 'ab', 'bv']) {
     const f = firstRoll(slotsFromKey(key));
     assert.ok(Math.abs(Object.values(f).reduce((a, b) => a + b) - 1) < 1e-9);
   }
