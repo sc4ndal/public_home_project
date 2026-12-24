@@ -332,6 +332,10 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
       const t = e.target as HTMLElement | null;
       const typing = t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
       const mod = e.metaKey || e.ctrlKey;
+      if (menuOpen && e.key === "Escape") {
+        setMenuOpen(false);
+        return;
+      }
       if (mod && e.key.toLowerCase() === "z") {
         if (typing) return;
         e.preventDefault();
