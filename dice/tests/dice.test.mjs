@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DICE, ORDER, countOf, deckKey, firstRoll, isDeck, owned, place, slotsFromKey, synergies } from '../site/js/dice.js';
+import { DICE, ORDER, countOf, deckKey, firstRoll, isDeck, owned, place, setHave, slotsFromKey, synergies, trim } from '../site/js/dice.js';
 import { CURIOS, EMBLEMS, NO_GEAR, normal, recommend, slotsAt, curioGain, earlyBonus, expected, isGear, putCurio } from '../site/js/gear.js';
 import { strategy } from '../site/js/strategy.js';
-import { ALL, row } from '../site/js/rows.js';
+import { ALL, decksFrom, row } from '../site/js/rows.js';
 import { DECKS } from '../site/js/decks.js';
 
 test('주사위 확률의 합은 100%', () => {
@@ -41,7 +41,7 @@ test('어떤 덱에서 어느 칸을 바꿔도 만들 수 있는 덱이 된다',
     assert.equal(row(deckKey(next)).length, 35);
     assert.ok(row(deckKey(next)).every(Number.isFinite), deckKey(next));
   }
-  assert.ok(!isDeck('omgewn') && !isDeck('mmgewn') && !isDeck('gggwww') && !isDeck('mg'));
+  assert.ok(!isDeck('omgewn') && !isDeck('mmmmwn') && !isDeck('ggggww') && !isDeck('mg'));
   assert.equal(owned('g'), 2);
   assert.equal(countOf(place([...'mgernd'], 0, 'o').next, 'o'), 2);
 });
@@ -87,6 +87,23 @@ test('장비: 점수가 줄지 않고, 같은 소장품은 한 번만 낀다', (
   assert.ok(isGear(g));
   assert.ok(!isGear({ emblem: 'none', curios: ['mech', 'mech', 'none'] }) && !isGear({ emblem: 'x', curios: g.curios }) && !isGear(null));
   assert.equal(earlyBonus(putCurio(g, 0, 'bubble')), 1.1);
+});
+
+test('가진 주사위와 개수로만 덱을 만든다', () => {
+  assert.equal(ALL.length, 5376);
+  assert.equal(new Set(ALL).size, ALL.length);
+  const none = Object.fromEntries([...ORDER].map((c) => [c, 0]));
+  assert.deepEqual(decksFrom(none), ['']);
+  const some = setHave({ ...none, m: 3, n: 2, b: 1, u: 1, o: 2 });
+  for (const k of decksFrom(some)) {
+    assert.ok(isDeck(slotsFromKey(k).join('')) && row(k).length === 35 && row(k).every(Number.isFinite), k);
+    assert.ok([...k].every((c) => countOf([...k], c) <= owned(c)), k);
+  }
+  assert.ok(decksFrom(some).includes('mmmboo') && row('mmmboo')[8] > row('mboo')[8]);
+  assert.equal(trim([...'mggboo']).join(''), 'mwwboo');
+  const big = decksFrom(Object.fromEntries([...ORDER].map((c) => [c, 'bu'.includes(c) ? 1 : c === 'o' ? 2 : 3])));
+  assert.ok(big.every((k) => row(k).every(Number.isFinite)));
+  setHave(null);
 });
 
 test('모든 덱에 엠블럼별 전략이 있다', () => {

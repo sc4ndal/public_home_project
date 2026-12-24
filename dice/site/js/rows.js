@@ -1,3 +1,4 @@
+import { HAVE, ORDER } from './dice.js';
 import { DECKS } from './decks.js';
 import { GOLD, ORANGE } from './extra.js';
 import { ELIXIR, LAUREL } from './laurel.js';
@@ -16,10 +17,26 @@ const MORE = { gold: [6, 4, 37, 76, 39, 42, 49, 99, 6, 13, 0, 58], plain: [6, 3,
 const cache = new Map();
 const plus = (row, more, base) => row.map((x, i) => x + more[i] - base[i]);
 
-export const isEstimate = (key) => /[aj]/.test(key) || (/[bvu]/.test(key) && key.includes('y'));
+// 표에 없는 두 번째 주사위 (초록은 세 번째)
+const extra = (key) => [...ORDER].find((c) => key.split(c).length - 1 > (c === 'g' || c === 'o' ? 2 : 1));
+// 같은 주사위 여러 개를 직접 계산한 덱 [기본, 울림의 휘장]
+const TWINS = { mmgboo: [1213, 2223], gggboo: [1191, 2170], mmggoo: [930, 1912], mmmboo: [1233, 2276], mm: [700, 1149] };
+export const isEstimate = (key) => extra(key) || /[aj]/.test(key) || (/[bvu]/.test(key) && key.includes('y'));
 
 export function row(key) {
   if (cache.has(key)) return cache.get(key);
+  const c = extra(key);
+  if (c) {
+    // 하나 더 넣을 때 앞의 하나와 같은 비율로 늘어난다고 본다
+    const one = row(key.replace(c, ''));
+    const two = row(key.replace(c, '').replace(c, ''));
+    const r = [...one];
+    for (const i of [0, 8]) r[i] = TWINS[key]?.[i / 8] ?? one[i] ** 2 / two[i];
+    for (const i of [1, 9]) r[i] = Math.min(1, Math.max(0, 2 * one[i] - two[i]));
+    r[17] += r[0] - one[0];
+    cache.set(key, r);
+    return r;
+  }
   const base = key.replace(/[ablvpuj]/g, '');
   const plain = base.replace('y', '');
   let r = DECKS[base];
@@ -61,8 +78,18 @@ export function row(key) {
   return r;
 }
 
-// 순위에 넣는 덱. 회색이나 보라가 든 덱은 하양으로 바꾼 덱과 점수가 같아 따로 세지 않는다.
-export const ALL = Object.keys(DECKS).flatMap((k) => {
-  const [head, pair] = [k.replace('oo', ''), k.includes('oo') ? 'oo' : ''];
-  return ['', 'a', 'b', 'ab', 'v', 'av', 'bv', 'abv', 'u', 'au', 'vu', 'avu'].flatMap((x) => [x, `${x}j`]).filter((x) => k.length + x.length <= 6).map((x) => head + x + pair);
-});
+// 갖고 있는 주사위로 만들 수 있는 덱. 회색이나 보라가 든 덱은 하양으로 바꾼 덱과 점수가 같아 따로 세지 않는다.
+export function decksFrom(have) {
+  let keys = [''];
+  for (const c of ORDER) {
+    if (c === 'p' || c === 'l') continue;
+    const next = [];
+    for (const k of keys) {
+      if (c === 'u' && k.includes('b')) { next.push(k); continue; }
+      for (let n = 0; n <= have[c] && k.length + n <= 6; n += c === 'o' ? 2 : 1) next.push(k + c.repeat(n));
+    }
+    keys = next;
+  }
+  return keys;
+}
+export const ALL = decksFrom(HAVE);
