@@ -3,9 +3,9 @@
 // at: 소장품이 더해 주는 점수의 자리 (장비 없음 기준 3~7, 울림의 휘장이면 base + 2 부터)
 export const EMBLEMS = {
   none: { name: '없음', effect: '점수 보너스가 없어요.' },
-  bedrock: { name: '반석의 휘장 Lv.1', effect: '싱글 1의 기본 점수 +50, 싱글 5의 기본 점수 +25.', add: 2 },
-  resound: { name: '울림의 휘장 Lv.1', effect: '같은 숫자 2개(페어)로도 득점해요. 대신 같은 숫자 4개 이상과 쓰리 페어는 무효예요.', base: 8, guess: true },
-  elixir: { name: '영약의 휘장 Lv.2', effect: '턴마다 2·3·4·6 중 하나가 영약 숫자가 돼요. 싱글로도 고를 수 있고(0점), 고른 1개마다 상대에게 피해 100. 턴마다 3회.', elixir: true },
+  bedrock: { name: '반석의 휘장', effect: '싱글 1의 기본 점수 +50, 싱글 5의 기본 점수 +25.', more: '주사위 4개 이상으로 된 조합은 기본 점수 +20%.', add: 2, up: 31 },
+  resound: { name: '울림의 휘장', effect: '같은 숫자 2개(페어)로도 득점해요. 대신 같은 숫자 4개 이상과 쓰리 페어는 무효예요.', more: '한 번에 페어를 2개 이상 고르면 그 페어의 기본 점수 +10%.', base: 8, up: 32, guess: true },
+  elixir: { name: '영약의 휘장', effect: '턴마다 2·3·4·6 중 하나가 영약 숫자가 돼요. 싱글로도 고를 수 있고(0점), 고른 1개마다 상대에게 피해 100. 턴마다 3회. Lv.2 기준이에요.', elixir: true },
 };
 export const CURIOS = {
   none: { name: '비움', effect: '' },
@@ -75,7 +75,8 @@ export const curioGain = (row, emblem, id) => {
 };
 export const expected = (row, gear) => {
   const e = EMBLEMS[gear.emblem];
-  const start = e.elixir ? row[17] : row[e.base ?? 0] + (e.add ? row[e.add] : 0);
+  const up = e.up && emblemLevel(gear.fate ?? 1) > 1 ? row[e.up] ?? 0 : 0; // 휘장 레벨 2
+  const start = up + (e.elixir ? row[17] : row[e.base ?? 0] + (e.add ? row[e.add] : 0));
   return gear.curios.reduce((sum, c) => sum + curioGain(row, gear.emblem, c), start);
 };
 

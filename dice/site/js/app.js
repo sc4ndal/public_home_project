@@ -139,7 +139,8 @@ const curioSelects = Array.from({ length: SLOTS }, (_, i) => {
 
 function renderGear(key) {
   emblem.value = gear.emblem;
-  $('emblemEffect').textContent = EMBLEMS[gear.emblem].effect;
+  const { effect, more } = EMBLEMS[gear.emblem];
+  $('emblemEffect').textContent = more && emblemLevel(gear.fate) > 1 ? `${effect} ${more}` : effect;
   $('fate').value = gear.fate;
   const open = slotsAt(gear.fate);
   $('fateNote').textContent = `소장품 ${open}칸, 휘장 레벨 ${emblemLevel(gear.fate)}`;
@@ -296,7 +297,7 @@ function render() {
     return li;
   }));
   $('planNote').textContent = plan.measured
-    ? `메카 모형을 끼고 이 순서대로만 굴려 보니 평균 ${plan.measured[0]}점, 무효 ${plan.measured[1]}%, 턴당 콤보 ${plan.measured[2]}번이 나왔어요.`
+    ? `휘장 레벨 1에 메카 모형을 끼고 이 순서대로만 굴려 보니 평균 ${plan.measured[0]}점, 무효 ${plan.measured[1]}%, 턴당 콤보 ${plan.measured[2]}번이 나왔어요.`
     : isEstimate(key) ? '주황이나 비취가 들었거나 노랑을 흑금색·연두와 함께 넣은 덱이라 기대 점수가 근삿값이에요. 전략은 추천 덱에서 확인한 순서를 이 덱에 맞춘 것이에요.'
       : '추천 덱에서 확인한 순서를 이 덱의 주사위에 맞춰 적용한 전략이에요. 이 덱으로 따로 굴려 보지는 않았어요.';
 

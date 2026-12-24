@@ -43,10 +43,10 @@ void gains0(const Ctx&x,const int*v,int R,float*out){ // out[고른 칸] = 점�
   if(x.ni>=0&&m>>x.ni&1&&!has)e+=100;
   e+=b*(str?gear.straight:group?gear.kind:0);cm[n]=m;base[n]=b;bon[n++]=e;}
  if(!n)return;
- float b0[64],b1[64];b0[0]=b1[0]=0;for(int m=1;m<64;m++)b0[m]=b1[m]=-1;
+ const float X=resound&&gear.resound>=2?.1f:0;float b0[64],b1[64],p0[64][3],p1[64][3];for(auto&q:p0)q[0]=q[1]=q[2]=-1;for(auto&q:p1)q[0]=q[1]=q[2]=-1;p0[0][0]=p1[0][0]=0;b0[0]=b1[0]=0;for(int m=1;m<64;m++)b0[m]=b1[m]=-1;
  for(int m=1;m<64;m++){if(m&~R)continue;int low=m&-m;for(int a=0;a<n;a++){int s=cm[a];if(s&~m||!(s&low)||b0[m^s]<0)continue;
-   b0[m]=max(b0[m],base[a]+bon[a]+b0[m^s]);b1[m]=max(b1[m],base[a]*1.1f+bon[a]+b1[m^s]);}
-  bool odd=__builtin_popcount(m)&1;bool q=(x.eb>=0&&m>>x.eb&1&&!odd)||(x.in>=0&&m>>x.in&1&&odd);out[m]=q?b1[m]:b0[m];if(out[m]>=0&&x.la>=0&&m>>x.la&1&&v[x.la]!=1&&v[x.la]!=5)out[m]+=100;}
+   b0[m]=max(b0[m],base[a]+bon[a]+b0[m^s]);b1[m]=max(b1[m],base[a]*1.1f+bon[a]+b1[m^s]);if(X>0){int P2=__builtin_popcount(s)==2;float z=P2*X*base[a]+bon[a];for(int q=0;q<3;q++)if(p0[m^s][q]>=0){int t=min(2,q+P2);p0[m][t]=max(p0[m][t],p0[m^s][q]+base[a]+z);p1[m][t]=max(p1[m][t],p1[m^s][q]+base[a]*1.1f+z);}}}if(X>0){b0[m]=b0[m]<0?-1:b0[m];}
+  bool odd=__builtin_popcount(m)&1;bool q=(x.eb>=0&&m>>x.eb&1&&!odd)||(x.in>=0&&m>>x.in&1&&odd);out[m]=q?max(b1[m],p1[m][2]):max(b0[m],p0[m][2]);if(out[m]>=0&&x.la>=0&&m>>x.la&1&&v[x.la]!=1&&v[x.la]!=5)out[m]+=100;}
 }
 void gains(const Ctx&x,const int*v,int R,float*out){gains0(x,v,R,out);if(!LEFT)return;float o[64];int k=LEFT;LEFT=0;gains0(x,v,R,o);LEFT=k;for(int m=1;m<64;m++){int c=0;for(int i=0;i<6;i++)c+=m>>i&1&&v[i]==ELIXIR;if(c>k)out[m]=o[m];}}
 struct Hash{size_t operator()(const vector<tuple<short,float,bool>>&o)const{size_t h=1469598103934665603ULL;for(auto&q:o){h=(h^(unsigned short)get<0>(q))*1099511628211ULL;h=(h^(size_t)(get<1>(q)*8+get<2>(q)))*1099511628211ULL;h^=h>>29;}return h;}};
