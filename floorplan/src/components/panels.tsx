@@ -49,6 +49,7 @@ export function ScalePanel({
     <div>
       <PanelTitle step={1} title="축척 맞추기">
         도면에 적힌 치수선(예: 3,300)의 양 끝을 차례로 눌러 주세요. 점은 끌어서 옮길 수 있어요.
+        스페이스바를 누른 채 끌면 도면을 옮겨요.
       </PanelTitle>
 
       <ol className="mb-3 grid grid-cols-2 gap-2 text-[14px]">
@@ -130,7 +131,9 @@ export function WallsPanel({
   onDoorDelete,
   tatamiCount,
   tubCount,
+  fittingNames,
   onClearTatami,
+  onClearFittings,
   areaLeaked,
   areaMarkCount,
   onClearAreaMarks,
@@ -139,10 +142,13 @@ export function WallsPanel({
   areaLeaked: boolean;
   areaMarkCount: number;
   onClearAreaMarks: () => void;
-  /** 찾은 다다미 장 수, 자동으로 놓은 욕조 수 */
+  /** 찾은 다다미 장 수, 자동으로 놓은 욕조 수, 자동으로 놓은 설비(변기·세면대 등) 이름들 */
   tatamiCount: number;
   tubCount: number;
+  fittingNames: string[];
   onClearTatami: () => void;
+  /** 자동으로 놓은 설비를 뺀다 */
+  onClearFittings: () => void;
   doorCount: number;
   selectedDoor: Door | null;
   onDoorFlipSide: () => void;
@@ -203,7 +209,9 @@ export function WallsPanel({
         {(tool === "brush" || tool === "erase") && (
           <Slider label="붓 크기" value={brushCm} min={2} max={60} unit="cm" onChange={onBrushCm} />
         )}
-        {tool === "pan" && <p className="text-[14px] text-ink-3">끌어서 도면을 옮기고, 두 손가락이나 휠로 확대해요.</p>}
+        {tool === "pan" && (
+          <p className="text-[14px] text-ink-3">끌어서 도면을 옮기고, 두 손가락이나 휠로 확대해요. 다른 도구에서도 스페이스바를 누른 채 끌면 옮겨져요.</p>
+        )}
         {tool === "area" && (
           <div className="space-y-2">
             <p className="text-[14px] text-ink-2">
@@ -249,18 +257,32 @@ export function WallsPanel({
         <input type="checkbox" checked={showWalls} onChange={(e) => onShowWalls(e.target.checked)} className="size-5 accent-[var(--color-accent)]" />
       </label>
 
-      {(tatamiCount > 0 || tubCount > 0) && (
+      {(tatamiCount > 0 || tubCount > 0 || fittingNames.length > 0) && (
         <div role="status" className="mt-2 flex items-center justify-between gap-2 rounded-xl bg-accent-soft px-3 py-2 text-[13px] leading-snug text-accent-ink">
           <span>
             {/* 마지막 낱말이 '개'(받침 없음)면 '를', '장'이면 '을' */}
-            도면에서 {[tatamiCount > 0 && `다다미 ${tatamiCount}장`, tubCount > 0 && `욕조 ${tubCount}개`].filter(Boolean).join(", ")}
-            {tubCount > 0 ? "를" : "을"} 찾아 3D에 놓았어요.
+            도면에서{" "}
+            {[
+              tatamiCount > 0 && `다다미 ${tatamiCount}장`,
+              tubCount > 0 && `욕조 ${tubCount}개`,
+              fittingNames.length > 0 && `${[...new Set(fittingNames)].join("·")} ${fittingNames.length}개`,
+            ]
+              .filter(Boolean)
+              .join(", ")}
+            {tubCount > 0 || fittingNames.length > 0 ? "를" : "을"} 찾아 3D에 놓았어요.
           </span>
-          {tatamiCount > 0 && (
-            <Button size="sm" onClick={onClearTatami} className="shrink-0">
-              다다미 빼기
-            </Button>
-          )}
+          <span className="flex shrink-0 flex-col gap-1">
+            {tatamiCount > 0 && (
+              <Button size="sm" onClick={onClearTatami}>
+                다다미 빼기
+              </Button>
+            )}
+            {fittingNames.length > 0 && (
+              <Button size="sm" onClick={onClearFittings}>
+                설비 빼기
+              </Button>
+            )}
+          </span>
         </div>
       )}
 

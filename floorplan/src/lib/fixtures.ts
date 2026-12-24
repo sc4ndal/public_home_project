@@ -1049,7 +1049,7 @@ function counterLine(
 }
 
 /** 네 모서리 q×q 정사각형을 칸이 채운 비율 */
-function cornerFill(inside: Uint8Array, w: number, h: number, q: number) {
+export function cornerFill(inside: Uint8Array, w: number, h: number, q: number) {
   const fill = (x0: number, y0: number) => {
     let n = 0;
     for (let y = y0; y < y0 + q; y++) for (let x = x0; x < x0 + q; x++) n += inside[y * w + x];
@@ -1078,7 +1078,7 @@ function sideTouch(inside: Uint8Array, w: number, h: number, horizontal: boolean
 }
 
 /** 칸과 그 안에 갇힌 구멍(글자·점무늬)을 합친 모양: 바깥 네모 테두리에서 칸이 아닌 곳을 따라 들어가 닿지 않는 곳 */
-function shapeMask(label: Int32Array, width: number, height: number, id: number, b: CellBox) {
+export function shapeMask(label: Int32Array, width: number, height: number, id: number, b: CellBox) {
   const x0 = Math.max(0, b.x0 - 1);
   const y0 = Math.max(0, b.y0 - 1);
   const x1 = Math.min(width - 1, b.x1 + 1);

@@ -122,6 +122,12 @@ test("샘플: 가구가 놓인 도면을 3D로 보고 걸어 본다", async ({ p
   expect(png.length).toBeGreaterThan(30_000); // 빈 화면이면 훨씬 작다
 
   await page.getByRole("radio", { name: "걸어보기" }).click();
+  // 왼쪽 위 미니맵에 지금 자리가 찍히고, 걸으면 따라간다
+  const map = page.getByTestId("walk-map");
+  await expect(map).toBeVisible();
+  const host = page.getByTestId("viewer-3d");
+  await expect(host).toHaveAttribute("data-walk-pos", /^\d+,\d+$/);
+  const before = await host.getAttribute("data-walk-pos");
   const stick = page.getByRole("application", { name: "걷기 조이스틱" });
   await expect(stick).toBeVisible();
   const sb = (await stick.boundingBox())!;
@@ -130,8 +136,13 @@ test("샘플: 가구가 놓인 도면을 3D로 보고 걸어 본다", async ({ p
   await page.mouse.move(sb.x + sb.width / 2, sb.y + 5, { steps: 5 });
   await page.waitForTimeout(600);
   await page.mouse.up();
+  await expect(host).not.toHaveAttribute("data-walk-pos", before!);
+  const mb = (await map.boundingBox())!;
+  await map.click();
+  await expect.poll(async () => (await map.boundingBox())!.width).toBeGreaterThan(mb.width);
 
   await page.getByRole("button", { name: "위에서 보기" }).click();
+  await expect(map).toHaveCount(0);
   await page.getByRole("button", { name: "낮은 벽으로 보기" }).click();
   await expect(page.getByRole("button", { name: "낮은 벽으로 보기" })).toHaveAttribute("aria-pressed", "true");
 
@@ -223,9 +234,27 @@ test("사진 올리기 → 축척 → 벽 고치기 → 가구 → 되돌리기 
   // 거실 가운데에서 침실 가운데까지 400px = 4,000mm
   const a = await planToScreen(page, 1000, 800, 300, 500);
   const b = await planToScreen(page, 1000, 800, 700, 500);
-  await page.mouse.click(a.x, a.y);
-  await page.mouse.click(b.x, b.y);
+  // 스페이스바를 누른 채 끌면 점을 찍지 않고 도면만 옮긴다
+  const shift = { x: 80, y: 40 };
+  await page.mouse.move(a.x, a.y);
+  await page.keyboard.down("Space");
+  await page.mouse.down();
+  await page.mouse.move(a.x + shift.x, a.y + shift.y, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.up("Space");
+  await expect(page.getByText("도면을 눌러 찍기")).toHaveCount(2);
+  // 옮긴 만큼 비켜서 찍으면 같은 자리에 찍힌다
+  await page.mouse.click(a.x + shift.x, a.y + shift.y);
+  await page.mouse.click(b.x + shift.x, b.y + shift.y);
   await page.getByLabel("두 점 사이 실제 길이").fill("4000");
+  await expect(page.getByText("1px = 1.00cm")).toBeVisible();
+  // 찍은 점 위에서 시작해도 스페이스바를 누르면 점이 아니라 도면이 움직인다. 처음 자리로 되돌린다
+  await page.mouse.move(b.x + shift.x, b.y + shift.y);
+  await page.keyboard.down("Space");
+  await page.mouse.down();
+  await page.mouse.move(b.x, b.y, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.up("Space");
   await expect(page.getByText("1px = 1.00cm")).toBeVisible();
 
   await page.getByRole("button", { name: "다음: 벽 확인" }).click();

@@ -1,4 +1,5 @@
 import { CATALOG, SIZE_LIMITS, type CatalogItem } from "./catalog";
+import type { Fitting, FittingKind } from "./fittings";
 import type { Furniture, Point, Rect, WallMask } from "./types";
 import { integral, WALL } from "./walls";
 
@@ -232,27 +233,66 @@ export function touched(f: Furniture): Furniture {
   return copy;
 }
 
+/** 찾은 설비 종류마다 놓을 가구 (목록 이름), 이름을 바꿔 놓을 때의 이름과 높이 */
+const FITTING_ITEMS: Record<FittingKind, { name: string; as?: string; h?: number }> = {
+  toilet: { name: "변기" },
+  washbasin: { name: "세면대" },
+  sink: { name: "싱크대" },
+  wardrobe: { name: "옷장" },
+  storage: { name: "신발장", as: "수납장" },
+  washer: { name: "세탁기" },
+};
+/** 세탁기는 받침보다 조금 작게, 이 범위로 놓는다 (cm) */
+const WASHER_CM = [55, 70] as const;
+/** 설비 자리보다 한쪽마다 이만큼 작게 놓는다 (cm). 자리 테두리의 벽에 살짝 걸쳐 겹침으로 보이지 않게 */
+const FIT_MARGIN_CM = 2;
+
 /**
- * 도면에서 찾은 욕조 자리(boxes, 도면 픽셀)에 욕조를 놓는다.
- * 전에 자동으로 놓고 손대지 않은 욕조는 지우고 새로 놓는다. 이미 욕조가 놓인 자리는 건너뛴다.
- * 수도꼭지가 있는 쪽(등)은 더 가까운 벽을 본다.
+ * 도면에서 찾은 욕조 자리(tubs)와 설비(fittings: 변기·세면대·싱크대·붙박이장·세탁기 자리, 도면 픽셀)에 가구를 놓는다.
+ * 전에 자동으로 놓고 손대지 않은 가구는 지우고 새로 놓는다. 이미 같은 종류가 놓인 자리는 건너뛴다.
+ * 욕조는 수도꼭지가 있는 쪽(등)이 더 가까운 벽을 보고, 설비는 도면에서 찾은 등 쪽을 본다.
  */
-export function placeAutoTubs(furniture: Furniture[], boxes: Rect[], mask: WallMask, cmPx: number | null): Furniture[] {
+export function placeAutoFixtures(
+  furniture: Furniture[],
+  tubs: Rect[],
+  mask: WallMask,
+  cmPx: number | null,
+  fittings: Fitting[] = [],
+): Furniture[] {
   const kept = furniture.filter((f) => !f.auto);
-  const item = CATALOG.find((i) => i.type === "bathtub");
-  if (!item || !cmPx) return kept;
-  const tubs = kept.filter((f) => f.type === "bathtub");
+  if (!cmPx) return kept;
   const size = (px: number) => Math.min(SIZE_LIMITS.max, Math.max(SIZE_LIMITS.min, Math.round(px * cmPx)));
+  const center = (b: Rect) => ({ x: Math.round((b.x + b.w / 2) * 10) / 10, y: Math.round((b.y + b.h / 2) * 10) / 10 });
+  const taken = (type: string, b: Rect) =>
+    kept.some((f) => f.type === type && Math.abs(f.x - (b.x + b.w / 2)) <= b.w / 2 && Math.abs(f.y - (b.y + b.h / 2)) <= b.h / 2);
   const added: Furniture[] = [];
-  for (const b of boxes) {
-    const cx = b.x + b.w / 2;
-    const cy = b.y + b.h / 2;
-    if (tubs.some((t) => Math.abs(t.x - cx) <= b.w / 2 && Math.abs(t.y - cy) <= b.h / 2)) continue;
+  const tub = CATALOG.find((i) => i.type === "bathtub");
+  for (const b of tub ? tubs : []) {
+    if (taken("bathtub", b)) continue;
     const horizontal = b.w >= b.h;
-    const f = createFurniture(item, { x: Math.round(cx * 10) / 10, y: Math.round(cy * 10) / 10 });
+    const f = createFurniture(tub!, center(b));
     f.w = size(horizontal ? b.w : b.h);
     f.d = size(horizontal ? b.h : b.w);
     f.rotation = tubFacing(b, horizontal, mask);
+    f.auto = true;
+    added.push(f);
+  }
+  for (const fit of fittings) {
+    const spec = FITTING_ITEMS[fit.kind];
+    const item = CATALOG.find((i) => i.name === spec.name);
+    if (!item || taken(item.type, fit.box)) continue;
+    const f = createFurniture(item, center(fit.box));
+    // 등이 위·아래면 가로가 폭, 왼쪽·오른쪽이면 세로가 폭
+    const across = fit.back === 0 || fit.back === 180;
+    f.w = Math.max(10, size(across ? fit.box.w : fit.box.h) - 2 * FIT_MARGIN_CM);
+    f.d = Math.max(10, size(across ? fit.box.h : fit.box.w) - 2 * FIT_MARGIN_CM);
+    if (fit.kind === "washer") {
+      f.w = Math.min(WASHER_CM[1], Math.max(WASHER_CM[0], f.w - 4));
+      f.d = Math.min(WASHER_CM[1], Math.max(WASHER_CM[0], f.d - 4));
+    }
+    if (spec.as) f.name = spec.as;
+    if (spec.h) f.h = spec.h;
+    f.rotation = fit.back;
     f.auto = true;
     added.push(f);
   }

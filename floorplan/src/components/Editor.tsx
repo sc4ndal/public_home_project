@@ -3,7 +3,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import type { CatalogItem } from "../lib/catalog";
 import { detectInBackground } from "../lib/detect-client";
 import { flipHinge, flipSide, makeDoorShape } from "../lib/doors";
-import { createFurniture, findConflicts, findFreePlace, newId, placeAutoTubs, snapToWall, touched } from "../lib/furniture";
+import { createFurniture, findConflicts, findFreePlace, newId, placeAutoFixtures, snapToWall, touched } from "../lib/furniture";
 import { downloadBlob, readPixels, safeFileName } from "../lib/image";
 import { cmPerPx } from "../lib/scale";
 import { deleteProject, getProject, MAX_AREA_MARKS, saveProject, storageMode, toExportFile } from "../lib/storage";
@@ -134,11 +134,11 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
       try {
         pixels.current ??= readPixels(bitmap);
         const cm = cmPerPx(p.calibration);
-        const { mask: data, doors, style, threshold, tatami, tubs } = await detectInBackground(pixels.current, p.width, p.height, params, cm);
+        const { mask: data, doors, style, threshold, tatami, tubs, fittings } = await detectInBackground(pixels.current, p.width, p.height, params, cm);
         update((cur) => {
           const mask = { width: cur.width, height: cur.height, data };
-          // 자동으로 놓고 손대지 않은 욕조는 새로 찾은 자리로 바꾼다
-          return { ...cur, detect: params, mask, doors, tatami, furniture: placeAutoTubs(cur.furniture, tubs, mask, cm) };
+          // 자동으로 놓고 손대지 않은 욕조·설비는 새로 찾은 자리로 바꾼다
+          return { ...cur, detect: params, mask, doors, tatami, furniture: placeAutoFixtures(cur.furniture, tubs, mask, cm, fittings) };
         }, withHistory ? undefined : false);
         setUsedStyle(style);
         setUsedThreshold(threshold);
@@ -641,8 +641,10 @@ export function Editor({ id, onExit }: { id: string; onExit: () => void }) {
                   onNext={() => goto("furnish")}
                   doorCount={project.doors.length}
                   tatamiCount={project.tatami.length}
-                  tubCount={project.furniture.filter((f) => f.auto).length}
+                  tubCount={project.furniture.filter((f) => f.auto && f.type === "bathtub").length}
+                  fittingNames={project.furniture.filter((f) => f.auto && f.type !== "bathtub").map((f) => f.name)}
                   onClearTatami={() => update((p) => ({ ...p, tatami: [] }))}
+                  onClearFittings={() => update((p) => ({ ...p, furniture: p.furniture.filter((f) => !f.auto || f.type === "bathtub") }))}
                   areaLeaked={areaMap?.leaked ?? false}
                   areaMarkCount={project.areaMarks.length}
                   onClearAreaMarks={() => update((p) => ({ ...p, areaMarks: [] }))}

@@ -32,9 +32,10 @@ const withIds = (r: Raw): DetectResult => ({
   threshold: r.threshold,
   tatami: r.tatami,
   tubs: r.tubs,
+  fittings: r.fittings,
 });
 
-/** 별도 스레드에서 벽(과 창문·문, 다다미·욕조)을 찾는다. 워커를 쓸 수 없으면 이 스레드에서 계산한다. */
+/** 별도 스레드에서 벽(과 창문·문, 다다미·욕조·설비)을 찾는다. 워커를 쓸 수 없으면 이 스레드에서 계산한다. */
 export function detectInBackground(
   pixels: Uint8ClampedArray,
   width: number,

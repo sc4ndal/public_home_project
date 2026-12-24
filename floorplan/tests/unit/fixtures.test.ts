@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { clearTubRims, findBathtubs, findFixtures } from "../../src/lib/fixtures";
-import { placeAutoTubs, touched } from "../../src/lib/furniture";
+import { placeAutoFixtures, touched } from "../../src/lib/furniture";
 import type { Furniture, Rect } from "../../src/lib/types";
 import { WALL } from "../../src/lib/walls";
 
@@ -292,17 +292,17 @@ describe("자동 욕조 놓기", () => {
   const box = { x: 32, y: 404, w: 160, h: 75 };
 
   it("찾은 자리에 욕조를 놓고, 수도꼭지 쪽(등)을 가까운 벽으로 돌린다", () => {
-    const [tub] = placeAutoTubs([], [box], mask, 1);
+    const [tub] = placeAutoFixtures([], [box], mask, 1);
     expect(tub).toMatchObject({ type: "bathtub", x: 112, y: 441.5, w: 160, d: 75, rotation: 0, auto: true });
     // 세로로 긴 자리: 오른쪽 벽이 가까우면 오른쪽(90도)
-    const tall = placeAutoTubs([], [{ x: 1000, y: 420, w: 68, h: 150 }], mask, 1);
+    const tall = placeAutoFixtures([], [{ x: 1000, y: 420, w: 68, h: 150 }], mask, 1);
     expect(tall[0]).toMatchObject({ w: 150, d: 68, rotation: 90 });
   });
 
   it("다시 찾으면 손대지 않은 자동 욕조만 바꾸고, 손댄 욕조와 다른 가구는 그대로 둔다", () => {
-    const first = placeAutoTubs([], [box], mask, 1);
+    const first = placeAutoFixtures([], [box], mask, 1);
     const sofa: Furniture = { id: "s", type: "sofa", name: "소파", x: 700, y: 200, rotation: 0, w: 200, d: 90, h: 80, color: "#888888" };
-    const again = placeAutoTubs([...first, sofa], [box], mask, 1);
+    const again = placeAutoFixtures([...first, sofa], [box], mask, 1);
     expect(again).toHaveLength(2);
     expect(again.find((f) => f.type === "bathtub")!.id).not.toBe(first[0].id);
     expect(again).toContainEqual(sofa);
@@ -310,12 +310,12 @@ describe("자동 욕조 놓기", () => {
     // 사용자가 옮긴 욕조는 자동 표시가 없어지고, 그 자리에는 새로 놓지 않는다
     const moved = touched({ ...first[0], x: 120 });
     expect(moved.auto).toBeUndefined();
-    const kept = placeAutoTubs([moved, sofa], [box], mask, 1);
+    const kept = placeAutoFixtures([moved, sofa], [box], mask, 1);
     expect(kept).toEqual([moved, sofa]);
   });
 
   it("축척이 없으면 자동 욕조를 모두 뺀다", () => {
-    const first = placeAutoTubs([], [box], mask, 1);
-    expect(placeAutoTubs(first, [box], mask, null)).toEqual([]);
+    const first = placeAutoFixtures([], [box], mask, 1);
+    expect(placeAutoFixtures(first, [box], mask, null)).toEqual([]);
   });
 });

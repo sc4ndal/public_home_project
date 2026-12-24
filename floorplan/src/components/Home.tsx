@@ -2,7 +2,7 @@ import { FileUp, ImagePlus, Sparkles, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { CATALOG } from "../lib/catalog";
 import { detectInBackground } from "../lib/detect-client";
-import { createFurniture, newId, placeAutoTubs } from "../lib/furniture";
+import { createFurniture, newId, placeAutoFixtures } from "../lib/furniture";
 import { ACCEPT_TYPES, MAX_UPLOAD_BYTES, prepareImage, readPixels, samplePlanImage, thumbnail, type PreparedImage } from "../lib/image";
 import { SAMPLE_AREA, SAMPLE_CALIBRATION, SAMPLE_FURNITURE } from "../lib/sample-plan";
 import { cmPerPx } from "../lib/scale";
@@ -27,7 +27,7 @@ async function createProject(
   const cmPx = opts.calibration ? cmPerPx(opts.calibration) : null;
   const detected = cmPx
     ? await detectInBackground(readPixels(prep.bitmap), prep.width, prep.height, DEFAULT_DETECT, cmPx)
-    : { mask: new Uint8Array(prep.width * prep.height), doors: [], tatami: [], tubs: [] };
+    : { mask: new Uint8Array(prep.width * prep.height), doors: [], tatami: [], tubs: [], fittings: [] };
   const mask = { width: prep.width, height: prep.height, data: detected.mask };
   const now = Date.now();
   const project: Project = {
@@ -46,8 +46,8 @@ async function createProject(
     areaMarks: [],
     wallHeight: DEFAULT_WALL_HEIGHT,
     windowSill: DEFAULT_WINDOW_SILL,
-    // 가구를 정해 주지 않았으면 도면의 욕조 표시 자리에 욕조를 놓는다
-    furniture: opts.furniture ?? placeAutoTubs([], detected.tubs, mask, cmPx),
+    // 가구를 정해 주지 않았으면 도면의 욕조·설비 표시 자리에 욕조·변기·세면대·싱크대·붙박이장·세탁기를 놓는다
+    furniture: opts.furniture ?? placeAutoFixtures([], detected.tubs, mask, cmPx, detected.fittings),
     thumbnail: thumbnail(prep.bitmap),
   };
   await saveProject(project);

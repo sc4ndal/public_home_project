@@ -1,8 +1,8 @@
 import { Camera, DoorClosed, DoorOpen, Eye, Footprints, Maximize, Orbit, PanelTopClose, RotateCcw, RotateCw, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { downloadBlob, safeFileName } from "../lib/image";
 import type { AreaMark, Door, Furniture, Rect, WallMask } from "../lib/types";
-import { Viewer, type DoorsState, type SelectionScreen, type ViewMode } from "../three/viewer";
+import { Viewer, type DoorsState, type SelectionScreen, type ViewMode, type WalkPose } from "../three/viewer";
 import { Button, cn, IconButton, Segmented, Slider } from "./ui";
 
 type Props = {
@@ -42,6 +42,8 @@ export default function View3D(props: Props) {
   const [saving, setSaving] = useState(false);
   const [doors, setDoors] = useState<DoorsState>({ total: props.doors.length, open: 0, near: null });
   const labelRef = useRef<HTMLDivElement>(null);
+  const pose = useRef<WalkPose | null>(null);
+  const mapMarker = useRef<HTMLDivElement | null>(null);
   // 뷰어 콜백은 한 번만 넘기고, 늘 최신 props 를 부르게 한다
   const latest = useRef(props);
   latest.current = props;
@@ -58,6 +60,26 @@ export default function View3D(props: Props) {
     label.style.visibility = s ? "visible" : "hidden";
     if (s) label.style.transform = `translate(${s.top.x}px, ${s.top.y}px) translate(-50%, -100%)`;
   };
+
+  /** 미니맵의 지금 자리 표시를 옮긴다 (React 를 거치지 않는다) */
+  const placeMarker = useCallback(() => {
+    const el = mapMarker.current;
+    const p = pose.current;
+    const host = hostRef.current;
+    if (host) host.dataset.walkPos = p ? `${Math.round(p.x)},${Math.round(p.y)}` : "";
+    if (!el || !p) return;
+    el.style.left = `${(p.x / latest.current.width) * 100}%`;
+    el.style.top = `${(p.y / latest.current.height) * 100}%`;
+    // 표시는 위쪽(도면 -y)을 보고 그렸으니 보는 방향만큼 시계 방향으로 돌린다
+    el.style.transform = `translate(-50%, -50%) rotate(${(Math.atan2(p.dirX, -p.dirY) * 180) / Math.PI}deg)`;
+  }, []);
+  const markerRef = useCallback(
+    (el: HTMLDivElement | null) => {
+      mapMarker.current = el;
+      placeMarker();
+    },
+    [placeMarker],
+  );
 
   useEffect(() => {
     const host = hostRef.current;
@@ -88,6 +110,10 @@ export default function View3D(props: Props) {
       onRotate: (id, deg, done) => latest.current.onRotate(id, deg, done),
       onSelectionScreen: placeLabel,
       onDoors: setDoors,
+      onWalkPose: (p) => {
+        pose.current = p;
+        placeMarker();
+      },
     });
     v.setSelected(props.selectedId);
     v.setConflicts(props.conflicts);
@@ -175,6 +201,7 @@ export default function View3D(props: Props) {
           </div>
         )}
         {mode === "walk" && <Joystick onChange={(x, y) => viewer.current?.setMoveInput(x, y)} />}
+        {mode === "walk" && <MiniMap bitmap={props.bitmap} width={props.width} height={props.height} markerRef={markerRef} />}
         {mode === "walk" && doors.near && (
           <button
             type="button"
@@ -261,6 +288,61 @@ export default function View3D(props: Props) {
         )}
       </div>
     </div>
+  );
+}
+
+/** 미니맵 긴 변 (작게/크게, CSS px) */
+const MAP_SMALL = 180;
+const MAP_LARGE = 320;
+
+/** 걸어보기 미니맵: 화면 왼쪽 위에 도면 사진을 띄우고 지금 자리와 보는 방향을 표시한다. 누르면 커지고 작아진다 */
+function MiniMap({
+  bitmap,
+  width,
+  height,
+  markerRef,
+}: {
+  bitmap: ImageBitmap;
+  width: number;
+  height: number;
+  markerRef: (el: HTMLDivElement | null) => void;
+}) {
+  const [large, setLarge] = useState(false);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const long = large ? MAP_LARGE : MAP_SMALL;
+  const k = long / Math.max(width, height);
+  const w = Math.max(1, Math.round(width * k));
+  const h = Math.max(1, Math.round(height * k));
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  }, [bitmap, w, h]);
+
+  return (
+    <button
+      type="button"
+      onClick={() => setLarge((v) => !v)}
+      aria-label={large ? "도면 작게 보기" : "도면 크게 보기"}
+      data-testid="walk-map"
+      className="absolute left-3 top-3 overflow-hidden rounded-xl border border-white/80 bg-white shadow-lg"
+      // 좁은 화면에서는 화면 폭의 45%, 높이의 55% 안에 들어가게 비율을 지켜 줄인다
+      style={{ width: w, maxWidth: "45%", maxHeight: "55%", aspectRatio: `${width} / ${height}` }}
+    >
+      <canvas ref={canvasRef} className="block h-full w-full opacity-90" aria-hidden />
+      <div ref={markerRef} className="pointer-events-none absolute left-1/2 top-1/2 size-10" aria-hidden>
+        <svg viewBox="-20 -20 40 40" className="size-full overflow-visible">
+          <path d="M0 0 L-12 -17 A21 21 0 0 1 12 -17 Z" fill="rgba(229,72,77,0.35)" />
+          <circle r="5" fill="#e5484d" stroke="white" strokeWidth="2" />
+        </svg>
+      </div>
+    </button>
   );
 }
 
