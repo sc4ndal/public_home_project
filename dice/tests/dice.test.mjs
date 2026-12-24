@@ -38,7 +38,7 @@ test('어떤 덱에서 어느 칸을 바꿔도 만들 수 있는 덱이 된다',
     const { next } = place(slotsFromKey(key), i, id);
     assert.equal(next[i], id);
     assert.ok(isDeck(next.join('')), `${key} ${i} ${id} -> ${next.join('')}`);
-    assert.equal(row(deckKey(next)).length, 33);
+    assert.equal(row(deckKey(next)).length, 35);
     assert.ok(row(deckKey(next)).every(Number.isFinite), deckKey(next));
   }
   assert.ok(!isDeck('omgewn') && !isDeck('mmgewn') && !isDeck('gggwww') && !isDeck('mg'));
@@ -76,8 +76,8 @@ test('장비: 점수가 줄지 않고, 같은 소장품은 한 번만 낀다', (
     assert.ok(lv2 > lv1, e);
   }
   const top = { ...NO_GEAR, emblem: 'resound', fate: 6 };
-  assert.deepEqual(recommend(row('mggboo'), top).curios, ['rhythm', 'alarm', 'key']);
-  assert.deepEqual(recommend(row('mggboo'), top, [], ['rhythm']).curios, ['alarm', 'key', 'mech']);
+  assert.deepEqual(recommend(row('mggboo'), top).curios, ['candy', 'rhythm', 'alarm']);
+  assert.deepEqual(recommend(row('mggboo'), top, [], ['rhythm', 'candy']).curios, ['alarm', 'key', 'mech']);
   assert.equal(recommend(row('mggboo'), { ...top, emblem: 'elixir' }).curios[0], 'starlight');
   assert.equal(curioGain(row('mggboo'), 'resound', 'starlight'), 0);
   assert.deepEqual(normal({ emblem: 'none', curios: ['mech', 'key', 'sword'], fate: 1 }).curios, ['mech', 'none', 'none']);

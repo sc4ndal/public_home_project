@@ -6,7 +6,7 @@ import { LIME, LIME_GOLD } from './lime.js';
 
 // 덱 열쇠 → decks.js 와 같은 자리의 값 15개, 이어서 빨간 열쇠가 더해 주는 점수 [기본, 울림의 휘장],
 // 영약의 휘장 기대 점수, 나머지 소장품이 더해 주는 점수 [기본, 울림의 휘장] 6쌍과 흐르는 별빛,
-// 휘장이 레벨 2일 때 더 받는 점수 [반석, 울림].
+// 휘장이 레벨 2일 때 더 받는 점수 [반석, 울림], 무지개 사탕 [기본, 울림의 휘장].
 // 빨간 열쇠는 덱 8가지를 계산해 보니 흑금색이 있는지에 따라서만 달라져서 평균을 쓴다.
 // 회색과 보라는 점수에 영향이 없어 하양과 같다. 흑금색은 노랑이 없으면 정확한 값이고, 주황이나 노랑+흑금색이 든 덱은
 // 그 주사위 하나를 하양 대신 넣었을 때의 차이를 더한 근삿값이다.
@@ -55,6 +55,8 @@ export function row(key) {
   const x = [1, n('m'), n('g'), n('e'), n('i'), n('r'), n('n'), n('d'), n('oo'), n('b'), n('v'), n('u'), n('oo') * n('b')];
   const plainKey = key.replace(/[lpyaj]/g, '');
   for (const { w, exact } of [LEVEL2.bedrock, LEVEL2.resound]) r.push(exact[plainKey] ?? x.reduce((sum, v, i) => sum + v * w[i], 0));
+  // 무지개 사탕: 덱 9가지를 6만 턴씩 굴려 센 횟수 × 30점에 맞춘 식
+  r.push(33 + 0.034 * r[0], 0.111 * r[8]);
   cache.set(key, r);
   return r;
 }
