@@ -35,7 +35,7 @@ const savedGear = store.get('gear');
 let gear = normal(isGear(savedGear) ? savedGear : { emblem: 'resound', curios: ['mech', 'alarm', 'none'] });
 
 const score = (key, g = gear) => expected(row(key), g);
-const ranking = () => [...ALL].sort((a, b) => score(b) - score(a));
+const ranking = () => ALL.map((k) => [k, score(k)]).sort((a, b) => b[1] - a[1]).map(([k]) => k);
 slots ??= slotsFromKey(ranking()[0]);
 const names = (key) => [...new Set(slotsFromKey(key))].map((c) => {
   const n = countOf(slotsFromKey(key), c);
@@ -109,10 +109,27 @@ $('fate').addEventListener('change', () => {
   const fate = Number($('fate').value);
   const more = slotsAt(fate) > slotsAt(gear.fate);
   const next = normal({ ...gear, fate });
-  const filled = more ? recommend(row(deckKey(slots)), next, next.curios) : next;
+  const filled = more ? recommend(row(deckKey(slots)), next, next.curios, skip) : next;
   setDeck(slots, more ? '새로 열린 소장품 칸에 추천 소장품을 넣었어요.' : '', filled);
 });
-$('fillCurios').addEventListener('click', () => setDeck(slots, '이 덱에 맞는 소장품을 넣었어요.', recommend(row(deckKey(slots)), gear)));
+$('fillCurios').addEventListener('click', () => setDeck(slots, '이 덱에 맞는 소장품을 넣었어요.', recommend(row(deckKey(slots)), gear, [], skip)));
+// 갖고 있지 않은 소장품은 추천에서 뺀다
+const savedSkip = store.get('skip');
+let skip = Array.isArray(savedSkip) ? savedSkip.filter((c) => Object.hasOwn(CURIOS, c)) : [];
+for (const [id, x] of Object.entries(CURIOS)) {
+  if (!x.at) continue;
+  const label = el('label', '', x.name);
+  const box = el('input');
+  box.type = 'checkbox';
+  box.checked = !skip.includes(id);
+  box.addEventListener('change', () => {
+    skip = box.checked ? skip.filter((c) => c !== id) : [...skip, id];
+    store.set('skip', skip);
+    render();
+  });
+  label.prepend(box);
+  $('have').append(label);
+}
 const curioSelects = Array.from({ length: SLOTS }, (_, i) => {
   const select = $(`curio${i}`);
   for (const [id, x] of Object.entries(CURIOS)) select.append(new Option(x.name, id));
@@ -134,7 +151,7 @@ function renderGear(key) {
   $('gearNote').hidden = !(EMBLEMS[gear.emblem].guess || EMBLEMS[gear.emblem].elixir);
   $('gearNote').textContent = EMBLEMS[gear.emblem].elixir
     ? '영약의 휘장은 피해 100을 100점으로 쳐서 더한 값이에요. 일부 덱만 따로 계산했고 나머지는 어림값이에요.'
-    : '페어 점수는 게임 화면 값이에요. 노랑·주황이 든 덱의 점수와 소장품 효과는 근삿값이에요.';
+    : '페어 점수는 게임 화면 값이에요. 노랑·주황·비취가 든 덱의 점수와 소장품 효과는 근삿값이에요.';
 
   const stop = STOPS[gear.emblem] ?? STOPS.basic;
   $('stops').replaceChildren(...[...stop.at, null].map((x, i) => {
@@ -148,7 +165,7 @@ function renderGear(key) {
   $('early').hidden = early === 1;
   $('early').textContent = `버블 트랩으로 첫 2턴은 평균 ${Math.round(score(key) * early)}점이에요.`;
 
-  const gains = Object.entries(CURIOS).filter(([, x]) => x.at).map(([id, x]) => [x.name, curioGain(row(key), gear.emblem, id)]);
+  const gains = Object.entries(CURIOS).filter(([id, x]) => x.at && !skip.includes(id) && curioGain(row(key), gear.emblem, id) > 0).map(([id, x]) => [x.name, curioGain(row(key), gear.emblem, id)]);
   gains.push([`${CURIOS.bubble.name} (첫 2턴만)`, score(key) * CURIOS.bubble.early]);
   gains.sort((a, b) => b[1] - a[1]);
   const max = gains[0][1];
@@ -280,7 +297,7 @@ function render() {
   }));
   $('planNote').textContent = plan.measured
     ? `메카 모형을 끼고 이 순서대로만 굴려 보니 평균 ${plan.measured[0]}점, 무효 ${plan.measured[1]}%, 턴당 콤보 ${plan.measured[2]}번이 나왔어요.`
-    : isEstimate(key) ? '주황이 들었거나 노랑을 흑금색·연두와 함께 넣은 덱이라 기대 점수가 근삿값이에요. 전략은 추천 덱에서 확인한 순서를 이 덱에 맞춘 것이에요.'
+    : isEstimate(key) ? '주황이나 비취가 들었거나 노랑을 흑금색·연두와 함께 넣은 덱이라 기대 점수가 근삿값이에요. 전략은 추천 덱에서 확인한 순서를 이 덱에 맞춘 것이에요.'
       : '추천 덱에서 확인한 순서를 이 덱의 주사위에 맞춰 적용한 전략이에요. 이 덱으로 따로 굴려 보지는 않았어요.';
 
   $('synergy').replaceChildren(...synergies(slots, gear.emblem === 'resound').flatMap(([t, d]) => [el('dt', '', t), el('dd', '', d)]));

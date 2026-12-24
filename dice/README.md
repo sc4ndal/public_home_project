@@ -20,3 +20,5 @@
 3. `node --test tests/*.test.mjs`
 
 `site/js/laurel.js` 는 월계관을 더한 값과 영약의 휘장 점수다. 영약의 휘장은 일부 덱만 정확히 계산했다 (`tools/decks.cpp` 의 `ELIXIR`).
+
+격려의 손부터 흐르는 별빛까지의 소장품 점수와 비취는 일부 덱을 계산해 평균 낸 근삿값이고 `site/js/rows.js` 에 적혀 있다.

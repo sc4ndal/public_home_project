@@ -73,6 +73,7 @@ select { width: 100%; min-height: 2.75rem; padding: 0 0.75rem; border: 1px solid
 .die-v { --c: oklch(86% 0.17 112); --pip: oklch(30% 0.06 110); }
 .die-p { --c: oklch(60% 0.15 325); --pip: oklch(96% 0.03 100); }
 .die-u { --c: oklch(68% 0.11 195); --pip: oklch(88% 0.15 95); }
+.die-j { --c: oklch(74% 0.15 163); --pip: oklch(90% 0.09 85); }
 .die-l { --c: oklch(80% 0.035 215); --pip: oklch(27% 0.03 230); }
 .die-o { --c: oklch(25% 0.03 280); --pip: oklch(80% 0.15 82); }
 .die-d { --c: oklch(59% 0.13 262); --pip: oklch(98% 0.01 262); }
@@ -150,3 +151,9 @@ th:last-child, td:last-child { text-align: right; }
   .foot { padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
   html { scroll-padding-bottom: 5rem; }
 }
+
+.have { margin-top: 12px; }
+.have summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.have div { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0 12px; }
+.have label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.have input { width: 20px; height: 20px; flex: none; }

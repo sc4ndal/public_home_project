@@ -235,4 +235,4 @@ export const LAUREL = {
  "ggnoo":[844.0,0.311,1717.4,0.365],
  "ggdoo":[848.5,0.313,1659.9,0.364],
 };
-export const ELIXIR = { gain: {"u": 811, "b": 593, "": 543}, exact: {"mgguoo": 1750.2, "mgnuoo": 1693.1, "ggnuoo": 1681.4, "mgeuoo": 1696.3, "mgvuoo": 1510.5, "ggvuoo": 1507.8, "gnvuoo": 1482.2, "ggeuoo": 1684.5, "genuoo": 1638.4, "mgduoo": 1685.2, "ggruoo": 1688.1, "mggnvu": 1472.5, "mggenu": 1650.8, "uoo": 1455.2, "u": 1303.7, "mggboo": 1796.6, "mgnboo": 1739.6, "ggnboo": 1724.2, "mgeboo": 1736.9, "mggnoo": 1525.0, "": 1019.5, "mgernd": 1354.0} };
+export const ELIXIR = { gain: {"u": 811, "b": 593, "": 543}, exact: {"mgbjoo": 1756.2, "ggbjoo": 1739.7, "mggebj": 1609.2, "mgujoo": 1727.0, "mggjoo": 1549.6, "mgnjoo": 1490.3, "mgjoo": 1440.7, "mguoo": 1644.1, "mgboo": 1679.4, "mgguoo": 1750.2, "mgnuoo": 1693.1, "ggnuoo": 1681.4, "mgeuoo": 1696.3, "mgvuoo": 1510.5, "ggvuoo": 1507.8, "gnvuoo": 1482.2, "ggeuoo": 1684.5, "genuoo": 1638.4, "mgduoo": 1685.2, "ggruoo": 1688.1, "mggnvu": 1472.5, "mggenu": 1650.8, "uoo": 1455.2, "u": 1303.7, "mggboo": 1796.6, "mgnboo": 1739.6, "ggnboo": 1724.2, "mgeboo": 1736.9, "mggnoo": 1525.0, "": 1019.5, "mgernd": 1354.0} };
