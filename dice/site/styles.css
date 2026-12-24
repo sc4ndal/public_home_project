@@ -74,6 +74,7 @@ select { width: 100%; min-height: 2.75rem; padding: 0 0.75rem; border: 1px solid
 .die-p { --c: oklch(60% 0.15 325); --pip: oklch(96% 0.03 100); }
 .die-u { --c: oklch(68% 0.11 195); --pip: oklch(88% 0.15 95); }
 .die-j { --c: oklch(74% 0.15 163); --pip: oklch(90% 0.09 85); }
+.die-t { --c: linear-gradient(135deg, oklch(42% 0.22 285), oklch(50% 0.24 310)); --pip: oklch(98% 0.01 300); }
 .die-l { --c: oklch(80% 0.035 215); --pip: oklch(27% 0.03 230); }
 .die-o { --c: oklch(25% 0.03 280); --pip: oklch(80% 0.15 82); }
 .die-d { --c: oklch(59% 0.13 262); --pip: oklch(98% 0.01 262); }

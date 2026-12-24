@@ -1,4 +1,4 @@
-import { DICE, LEGENDS, ORDER, PAIR, WHITE, countOf, deckKey, firstRoll, isDeck, most, owned, place, setHave, slotsFromKey, synergies, trim } from './dice.js';
+import { DICE, LEGENDS, ORDER, PAIRS, WHITE, countOf, deckKey, firstRoll, isDeck, most, owned, place, setHave, slotsFromKey, synergies, trim } from './dice.js';
 import { FATES, emblemLevel, normal, recommend, slotsAt, CURIOS, EMBLEMS, NO_GEAR, SLOTS, STOPS, bust, curioGain, earlyBonus, expected, isGear, putCurio } from './gear.js';
 import { strategy } from './strategy.js';
 import { decksFrom, isEstimate, row } from './rows.js';
@@ -86,8 +86,8 @@ function choose(i, id) {
   let message = '';
   if (touched >= 0) {
     if (LEGENDS.includes(id) && LEGENDS.includes(slots[touched]) && slots[touched] !== id) message = `전설 주사위는 하나만 넣을 수 있어 ${touched + 1}번 칸의 ${DICE[slots[touched]].name} 대신 ${DICE[next[touched]].name} 주사위를 넣었어요.`;
-    else if (id === PAIR && countOf(slots, PAIR) === 0) message = `흑요석은 2개가 한 세트라 ${touched + 1}번 칸에도 넣었어요.`;
-    else if (slots[i] === PAIR && next[touched] === WHITE) message = `흑요석 세트를 빼서 ${touched + 1}번 칸은 하양이 됐어요.`;
+    else if (PAIRS.includes(id) && countOf(slots, id) === 0) message = `${DICE[id].name} 주사위는 2개가 한 세트라 ${touched + 1}번 칸에도 넣었어요.`;
+    else if (PAIRS.includes(slots[i]) && next[touched] === WHITE) message = `${DICE[slots[i]].name} 세트를 빼서 ${touched + 1}번 칸은 하양이 됐어요.`;
     else message = `${touched + 1}번 칸의 ${DICE[id].name} 주사위와 맞바꿨어요.`;
   }
   setDeck(next, message);
@@ -101,7 +101,7 @@ const cells = slots.map((_, i) => {
   const select = el('select');
   select.id = `slot${i}`;
   label.htmlFor = select.id;
-  for (const id of [...ORDER, WHITE]) select.append(new Option(id === PAIR ? '흑요석 (2개 세트)' : DICE[id].name, id));
+  for (const id of [...ORDER, WHITE]) select.append(new Option(PAIRS.includes(id) ? `${DICE[id].name} (2개 세트)` : DICE[id].name, id));
   select.addEventListener('change', () => choose(i, select.value));
   const effect = el('p', 'slot-effect');
   const odds = el('ol', 'odds');
@@ -140,10 +140,10 @@ for (const id of ORDER) {
   const show = () => { count.disabled = !have[id]; if (have[id]) count.value = have[id]; };
   const dot = el('span', `dot die-${id}`);
   dot.setAttribute('aria-hidden', 'true');
-  const label = check(id === PAIR ? '흑요석 (2개 세트)' : DICE[id].name, have[id] > 0, (on) => { have[id] = on ? (id === PAIR ? 2 : 1) : 0; show(); changeOwned(); });
+  const label = check(PAIRS.includes(id) ? `${DICE[id].name} (2개 세트)` : DICE[id].name, have[id] > 0, (on) => { have[id] = on ? (PAIRS.includes(id) ? 2 : 1) : 0; show(); changeOwned(); });
   label.children[0].after(dot);
   li.append(label);
-  if (most(id) > 1 && id !== PAIR) li.append(count);
+  if (most(id) > 1 && !PAIRS.includes(id)) li.append(count);
   count.addEventListener('change', () => { have[id] = Number(count.value); changeOwned(); });
   show();
   $('ownDice').append(li);
@@ -285,9 +285,9 @@ function difference(key, best) {
 function bestSwap(key) {
   let best = null;
   slots.forEach((from, i) => {
-    if (from === PAIR) return;
+    if (PAIRS.includes(from)) return;
     for (const to of ORDER) {
-      if (to === PAIR || countOf(slots, to) >= owned(to)) continue;
+      if (PAIRS.includes(to) || countOf(slots, to) >= owned(to)) continue;
       const next = slots.map((s, k) => (k === i ? to : s));
       if (!isDeck(next.join(''))) continue;
       const gain = score(deckKey(next)) - score(key);
@@ -349,7 +349,7 @@ function render() {
   }));
   $('planNote').textContent = plan.measured
     ? `휘장 레벨 1에 메카 모형을 끼고 이 순서대로만 굴려 보니 평균 ${plan.measured[0]}점, 무효 ${plan.measured[1]}%, 턴당 콤보 ${plan.measured[2]}번이 나왔어요.`
-    : isEstimate(key) ? '주황·비취나 같은 주사위 여러 개가 들었거나, 노랑을 흑금색·연두와 함께 넣은 덱이라 기대 점수가 근삿값이에요. 전략은 추천 덱에서 확인한 순서를 이 덱에 맞춘 것이에요.'
+    : isEstimate(key) ? '주황·비취·자수정이나 같은 주사위 여러 개가 들었거나, 노랑을 흑금색·연두와 함께 넣은 덱이라 기대 점수가 근삿값이에요. 전략은 추천 덱에서 확인한 순서를 이 덱에 맞춘 것이에요.'
       : '추천 덱에서 확인한 순서를 이 덱의 주사위에 맞춰 적용한 전략이에요. 이 덱으로 따로 굴려 보지는 않았어요.';
 
   $('synergy').replaceChildren(...synergies(slots, gear.emblem === 'resound').flatMap(([t, d]) => [el('dt', '', t), el('dd', '', d)]));

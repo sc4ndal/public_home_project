@@ -44,6 +44,8 @@ test('어떤 덱에서 어느 칸을 바꿔도 만들 수 있는 덱이 된다',
   assert.ok(!isDeck('omgewn') && !isDeck('mmmmwn') && !isDeck('ggggww') && !isDeck('mg'));
   assert.equal(owned('g'), 2);
   assert.equal(countOf(place([...'mgernd'], 0, 'o').next, 'o'), 2);
+  assert.equal(place([...'mgttoo'], 1, 't').next.join('').length, 6);
+  assert.ok(row('mgbtt')[8] < row('mgb')[8]);
 });
 
 test('첫 굴림: 확률의 합은 1, 일반 주사위 6개의 무효는 1080/46656', () => {
@@ -90,7 +92,7 @@ test('장비: 점수가 줄지 않고, 같은 소장품은 한 번만 낀다', (
 });
 
 test('가진 주사위와 개수로만 덱을 만든다', () => {
-  assert.equal(ALL.length, 5376);
+  assert.equal(ALL.filter((k) => !k.includes('t')).length, 5376);
   assert.equal(new Set(ALL).size, ALL.length);
   const none = Object.fromEntries([...ORDER].map((c) => [c, 0]));
   assert.deepEqual(decksFrom(none), ['']);
@@ -101,7 +103,7 @@ test('가진 주사위와 개수로만 덱을 만든다', () => {
   }
   assert.ok(decksFrom(some).includes('mmmboo') && row('mmmboo')[8] > row('mboo')[8]);
   assert.equal(trim([...'mggboo']).join(''), 'mwwboo');
-  const big = decksFrom(Object.fromEntries([...ORDER].map((c) => [c, 'bu'.includes(c) ? 1 : c === 'o' ? 2 : 3])));
+  const big = decksFrom(Object.fromEntries([...ORDER].map((c) => [c, 'bu'.includes(c) ? 1 : 'ot'.includes(c) ? 2 : 3])));
   assert.ok(big.every((k) => row(k).every(Number.isFinite)));
   setHave(null);
 });

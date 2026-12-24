@@ -1,4 +1,4 @@
-import { HAVE, ORDER } from './dice.js';
+import { HAVE, ORDER, PAIRS } from './dice.js';
 import { DECKS } from './decks.js';
 import { GOLD, ORANGE } from './extra.js';
 import { ELIXIR, LAUREL } from './laurel.js';
@@ -18,13 +18,23 @@ const cache = new Map();
 const plus = (row, more, base) => row.map((x, i) => x + more[i] - base[i]);
 
 // 표에 없는 두 번째 주사위 (초록은 세 번째)
-const extra = (key) => [...ORDER].find((c) => key.split(c).length - 1 > (c === 'g' || c === 'o' ? 2 : 1));
+const extra = (key) => [...ORDER].find((c) => key.split(c).length - 1 > (c === 'g' || PAIRS.includes(c) ? 2 : 1));
 // 같은 주사위 여러 개를 직접 계산한 덱 [기본, 울림의 휘장]
 const TWINS = { mmgboo: [1213, 2223], gggboo: [1191, 2170], mmggoo: [930, 1912], mmmboo: [1233, 2276], mm: [700, 1149] };
-export const isEstimate = (key) => extra(key) || /[aj]/.test(key) || (/[bvu]/.test(key) && key.includes('y'));
+export const isEstimate = (key) => extra(key) || /[ajt]/.test(key) || (/[bvu]/.test(key) && key.includes('y'));
 
 export function row(key) {
   if (cache.has(key)) return cache.get(key);
+  if (key.includes('tt')) {
+    // 자수정 2개: 하양 2개 대신 넣었을 때 줄어드는 점수 (덱 10가지를 계산한 평균)
+    const r = [...row(key.replace('tt', ''))];
+    const [basic, resound] = key.includes('oo') ? (key.includes('b') ? [69, 113] : [39, 107]) : key.includes('b') ? [60, 60] : [32, 43];
+    r[0] -= basic;
+    r[8] -= resound;
+    r[17] -= basic;
+    cache.set(key, r);
+    return r;
+  }
   const c = extra(key);
   if (c) {
     // 하나 더 넣을 때 앞의 하나와 같은 비율로 늘어난다고 본다
@@ -86,7 +96,7 @@ export function decksFrom(have) {
     const next = [];
     for (const k of keys) {
       if (c === 'u' && k.includes('b')) { next.push(k); continue; }
-      for (let n = 0; n <= have[c] && k.length + n <= 6; n += c === 'o' ? 2 : 1) next.push(k + c.repeat(n));
+      for (let n = 0; n <= have[c] && k.length + n <= 6; n += PAIRS.includes(c) ? 2 : 1) next.push(k + c.repeat(n));
     }
     keys = next;
   }
