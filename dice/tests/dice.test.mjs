@@ -99,7 +99,7 @@ test('성흔은 전설이라 하나만 들어가고, 아이콘이 모두 있다'
 });
 
 test('가진 주사위와 개수로만 덱을 만든다', () => {
-  assert.equal(ALL.filter((k) => !/[sz]/.test(k)).length, 5376);
+  assert.equal(ALL.filter((k) => !/[sz]|yy/.test(k)).length, 5376);
   assert.equal(new Set(ALL).size, ALL.length);
   const none = Object.fromEntries([...ORDER].map((c) => [c, 0]));
   assert.deepEqual(decksFrom(none), ['']);

@@ -42,7 +42,12 @@ const firstSkip = store.get('skipSet') ? [] : NOT_YET;
 store.set('skipSet', 1);
 let skip = [...new Set([...(Array.isArray(savedSkip) ? savedSkip : []), ...firstSkip])].filter((c) => c !== 'none' && (Object.hasOwn(CURIOS, c) || Object.hasOwn(EMBLEMS, c)));
 store.set('skip', skip);
-let have = setHave(store.get('have'));
+const savedHave = store.get('have');
+// 노랑이 2개인 것을 나중에 확인했다: 예전에 저장한 개수도 한 번만 맞춘다
+if (savedHave?.y === 1 && !store.get('haveSet')) savedHave.y = 2;
+store.set('haveSet', 1);
+let have = setHave(savedHave);
+if (savedHave) store.set('have', have);
 let decks = decksFrom(have);
 
 gear = { ...gear, curios: gear.curios.map((c) => (skip.includes(c) ? 'none' : c)) };

@@ -18,7 +18,7 @@ export const DICE = {
   l: { name: '회색', grade: '희귀', effect: '고른 조합이 모두 페어, 쓰리 페어, 같은 숫자 4개 이상이면 HP 100 회복. 점수는 하양과 같아요.', p: fair },
   j: { name: '비취 II', grade: '희귀', effect: '5가 나왔을 때 고르면 +50점. 영약의 휘장을 끼면 5도 영약 숫자가 되고, 턴당 횟수를 쓰지 않아요.', p: fair },
   s: { name: '성흔', grade: '전설', effect: '1이 나오면 아무 숫자로나 고를 수 있고, 점수가 가장 높은 조합으로 계산해요. 턴마다 1번이에요.', p: fair },
-  z: { name: '청금색 II', grade: '희귀', effect: '고르면 나온 숫자 × 6점을 더 받아요. 공개 가이드에서 가져온 효과라 게임 화면과 다를 수 있어요.', p: fair },
+  z: { name: '청금색 II', grade: '희귀', effect: '고르면 나온 숫자 × 6점을 더 받아요. 영약 숫자가 나오면 × 12점이에요.', p: fair },
   t: { name: '자수정 II', grade: '공명', effect: '2개를 장착하면 둘이 반드시 서로 다른 숫자가 나와요. 2개가 한 세트예요.', p: fair },
   o: { name: '흑요석', grade: '공명', effect: '2개를 장착하면 50% 확률로 둘이 같은 숫자가 나와요. 2개가 한 세트예요.', p: fair },
   w: { name: '하양', grade: '기본', effect: '효과가 없는 것으로 계산했어요.', p: fair },
@@ -29,7 +29,7 @@ export const PAIRS = ['o', 't']; // 꼭 2개를 함께 넣는 주사위
 export const LEGENDS = ['b', 'u', 's']; // 전설은 한 덱에 하나만
 // 한 덱에 넣을 수 있는 최대 개수와, 갖고 있는 개수
 export const most = (id) => (id === WHITE ? 6 : LEGENDS.includes(id) ? 1 : PAIRS.includes(id) ? 2 : 3);
-export const HAVE = Object.fromEntries([...ORDER].map((id) => [id, id === 'g' || id === 'l' || PAIRS.includes(id) ? 2 : 1]));
+export const HAVE = Object.fromEntries([...ORDER].map((id) => [id, 'gly'.includes(id) || PAIRS.includes(id) ? 2 : 1]));
 let have = { ...HAVE };
 export const owned = (id) => (id === WHITE ? 6 : have[id]);
 export const setHave = (next) => {
