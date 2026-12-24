@@ -17,21 +17,23 @@ export const DICE = {
   p: { name: '보라', grade: '희귀', effect: '함께 고른 숫자가 서로 겹치지 않으면 HP 100 회복. 점수는 하양과 같아요.', p: fair },
   l: { name: '회색', grade: '희귀', effect: '고른 조합이 모두 페어, 쓰리 페어, 같은 숫자 4개 이상이면 HP 100 회복. 점수는 하양과 같아요.', p: fair },
   j: { name: '비취 II', grade: '희귀', effect: '5가 나왔을 때 고르면 +50점. 영약의 휘장을 끼면 5도 영약 숫자가 되고, 턴당 횟수를 쓰지 않아요.', p: fair },
+  t: { name: '자수정 II', grade: '공명', effect: '2개를 장착하면 둘이 반드시 서로 다른 숫자가 나와요. 2개가 한 세트예요.', p: fair },
   o: { name: '흑요석', grade: '공명', effect: '2개를 장착하면 50% 확률로 둘이 같은 숫자가 나와요. 2개가 한 세트예요.', p: fair },
   w: { name: '하양', grade: '기본', effect: '효과가 없는 것으로 계산했어요.', p: fair },
 };
-export const ORDER = 'mygeirndabvupljo'; // decks.js 열쇠의 글자 순서
-export const PAIR = 'o'; // 꼭 2개를 함께 넣는 주사위
+export const ORDER = 'mygeirndabvupljto'; // decks.js 열쇠의 글자 순서
+export const PAIR = 'o';
+export const PAIRS = ['o', 't']; // 꼭 2개를 함께 넣는 주사위
 export const LEGENDS = ['b', 'u']; // 전설은 한 덱에 하나만
 // 한 덱에 넣을 수 있는 최대 개수와, 갖고 있는 개수
-export const most = (id) => (id === WHITE ? 6 : LEGENDS.includes(id) ? 1 : id === PAIR ? 2 : 3);
-export const HAVE = Object.fromEntries([...ORDER].map((id) => [id, id === 'g' || id === 'l' || id === PAIR ? 2 : 1]));
+export const most = (id) => (id === WHITE ? 6 : LEGENDS.includes(id) ? 1 : PAIRS.includes(id) ? 2 : 3);
+export const HAVE = Object.fromEntries([...ORDER].map((id) => [id, id === 'g' || id === 'l' || PAIRS.includes(id) ? 2 : 1]));
 let have = { ...HAVE };
 export const owned = (id) => (id === WHITE ? 6 : have[id]);
 export const setHave = (next) => {
   for (const id of ORDER) {
     const n = next?.[id];
-    have[id] = Number.isInteger(n) && n >= 0 && n <= most(id) && !(id === PAIR && n === 1) ? n : HAVE[id];
+    have[id] = Number.isInteger(n) && n >= 0 && n <= most(id) && !(PAIRS.includes(id) && n === 1) ? n : HAVE[id];
   }
   return { ...have };
 };
@@ -51,7 +53,7 @@ export const slotsFromKey = (key) => {
 // 주소나 저장된 값에서 읽은 글자 6개가 만들 수 있는 덱인지
 export const isDeck = (s) => typeof s === 'string' && s.length === 6
   && [...s].every((c) => Object.hasOwn(DICE, c) && countOf([...s], c) <= most(c))
-  && countOf([...s], PAIR) !== 1 && LEGENDS.filter((c) => s.includes(c)).length < 2;
+  && PAIRS.every((c) => countOf([...s], c) !== 1) && LEGENDS.filter((c) => s.includes(c)).length < 2;
 
 // i번 칸에 id 를 넣은 덱. 가진 수를 넘으면 그 주사위가 있던 칸과 맞바꾸고, 흑요석은 짝까지 함께 넣고 뺀다.
 // touched: 고른 칸 말고 함께 바뀐 칸 (없으면 -1)
@@ -66,24 +68,24 @@ export function place(slots, i, id) {
     return { next, touched: j };
   }
   next[i] = id;
+  let touched = -1;
   const rival = LEGENDS.includes(id) ? next.findIndex((c, k) => k !== i && LEGENDS.includes(c)) : -1;
   if (rival >= 0) {
-    next[rival] = old === PAIR ? WHITE : old;
-    if (old === PAIR) next[next.indexOf(PAIR)] = WHITE;
-    return { next, touched: rival };
+    next[rival] = PAIRS.includes(old) ? WHITE : old;
+    touched = rival;
   }
-  if (id === PAIR) {
+  if (PAIRS.includes(id)) {
     const free = next.indexOf(WHITE);
-    const j = free >= 0 ? free : (i + 1) % 6;
-    next[j] = PAIR;
-    return { next, touched: j };
+    touched = free >= 0 ? free : (i + 1) % 6;
+    next[touched] = id;
   }
-  if (old === PAIR) {
-    const j = next.indexOf(PAIR);
+  // 짝을 잃은 세트는 하양으로 바꾼다
+  for (const p of PAIRS) if (countOf(next, p) === 1) {
+    const j = next.indexOf(p);
     next[j] = WHITE;
-    return { next, touched: j };
+    if (touched < 0) touched = j;
   }
-  return { next, touched: -1 };
+  return { next, touched };
 }
 
 // 첫 굴림(6개)의 확률. 한 굴림은 위에서부터 한 칸에만 들어간다.
@@ -97,10 +99,12 @@ export function firstRoll(deck, resound = false) {
   const v = [];
   const first = slots.indexOf(PAIR);
   const second = first < 0 ? -1 : slots.indexOf(PAIR, first + 1);
+  const third = slots.indexOf('t');
+  const fourth = third < 0 ? -1 : slots.indexOf('t', third + 1);
   const walk = (i, q) => {
     if (i < 6) {
       for (let k = 0; k < 6; k++) {
-        const pk = gold && i === 5 ? c[k] / 5 : i === second ? p[i][k] / 2 + (k === v[first] ? 0.5 : 0) : p[i][k];
+        const pk = gold && i === 5 ? c[k] / 5 : i === fourth ? (k === v[third] ? 0 : 0.2) : i === second ? p[i][k] / 2 + (k === v[first] ? 0.5 : 0) : p[i][k];
         v[i] = k;
         c[k]++;
         walk(i + 1, q * pk);
@@ -141,6 +145,7 @@ export function synergies(slots, resound = false) {
   if (has('j')) s.push(['비취', '5가 나오면 +50점이라 싱글 5가 100점이 돼요. 영약의 휘장과 함께 끼면 5를 고를 때마다 피해 100도 줘요.']);
   if (has('p')) s.push(['보라', '보라 하나만 싱글로 골라도 HP 100을 회복해요. 하나씩 고르는 전략과 잘 맞지만 점수는 하양과 같아요.']);
   if (has('l')) s.push(['회색', resound ? '페어만 골라 멈추거나 이어 가면 HP 100을 회복해요. 점수는 하양과 같아서 버티는 싸움에 어울려요.' : '쓰리 페어나 같은 숫자 4개 이상만 골라야 HP 100을 회복해서 기회가 적어요. 울림의 휘장과 함께 쓰세요.']);
+  if (has('t')) s.push(['자수정 2개', '둘이 항상 다른 숫자라 같은 숫자를 모으기 어려워요. 계산한 덱 10가지 모두 하양 2개를 넣었을 때보다 점수가 낮았어요.']);
   if (has(PAIR)) s.push(['흑요석 2개', `함께 던지면 절반 넘게 같은 숫자가 나와서 ${resound ? '페어가' : '트리플과 쿼드가'} 늘어요. 둘 다 남겨 같이 굴려야 효과를 받아요.`]);
   if (has('y')) s.push(['노랑', '첫 굴림에서 1이나 5면 남기고 다른 주사위를 고르세요. 다음 굴림에도 같은 숫자라 무효가 없어요.']);
   if (!s.length) s.push(['하양만', '효과가 없는 덱이에요. 비교 기준으로 쓰세요.']);
