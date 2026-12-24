@@ -9,8 +9,8 @@
 #include <bits/stdc++.h>
 using namespace std;
 // 주사위 번호. 새 주사위를 더할 때는 여기, init() 의 확률, gains() 의 효과, main() 의 K 를 함께 고친다
-const char*N[]={"민트","노랑","초록","흑단목","주철II","로즈II","밤하늘","인디고","하양","흑요석","주황","흑금색","연두","월계관","비취","자수정","성흔","청금색","비취I","연보라"};
-double P[20][7];
+const char*N[]={"민트","노랑","초록","흑단목","주철II","로즈II","밤하늘","인디고","하양","흑요석","주황","흑금색","연두","월계관","비취","자수정","성흔","청금색","비취I","연보라","자수정I"};
+double P[21][7];
 // 장비: 싱글 1·5 기본 점수 추가, 스트레이트·(쓰리 페어, 쿼드 이상) 기본 점수 비율 추가, 결정체 배열
 struct Gear{float one=0,five=0,straight=0,kind=0;bool crystal=false,key=false;int resound=1,bedrock=1;}gear;
 // 영약의 휘장 Lv.2: ELIXIR 는 이번 턴의 영약 숫자(0 = 없음), LEFT 는 남은 발동 횟수. 주사위 1개를 1회로 센다
@@ -18,7 +18,7 @@ int ELIXIR=0,JX=0;thread_local int LEFT=0;
 // 점수 칸의 간격 G 는 가장 작은 득점보다 크면 안 된다 (아직 계산하지 않은 칸을 읽게 된다)
 int G=50,T=200,AMBER=0,SCOUT=0,ODD=0;float TUBE=0,COOK=0; // 곤충 호박석, 자율 메카스카우트, 악몽 튜브, 요리 에코. ODD=1 이면 crystal 이 프리즘 파편(모두 홀수)
 struct Opt{short s;float g;bool even;};
-struct Ctx{int d[6];int ka,qa,qb,si,zi,ta,tb,ja,la,oa,ob,oi,bi,yi,eb,in,ir,ro,ni;};
+struct Ctx{int d[6];int xa,xb,ka,qa,qb,si,zi,ta,tb,ja,la,oa,ob,oi,bi,yi,eb,in,ir,ro,ni;};
 // 울림의 휘장: 페어로 득점할 수 있고 쿼드 이상과 쓰리 페어는 무효
 bool resound=false;int PAIR[7]={0,350,100,120,150,200,250}; // 게임의 득점 규칙 화면 값
 int combo(const int*v,int m){int c[7]={0},n=0;for(int i=0;i<6;i++)if(m>>i&1)c[v[i]]++,n++;
@@ -51,7 +51,7 @@ void gains0(const Ctx&x,const int*v,int R,float*out){ // out[고른 칸] = 점�
 void gains(const Ctx&x,const int*v,int R,float*out){gains0(x,v,R,out);if(!LEFT)return;float o[64];int k=LEFT;LEFT=0;gains0(x,v,R,o);LEFT=k;for(int m=1;m<64;m++){int c=0;for(int i=0;i<6;i++)c+=m>>i&1&&v[i]==ELIXIR;if(c>k)out[m]=o[m];}}
 struct Hash{size_t operator()(const vector<tuple<short,float,bool>>&o)const{size_t h=1469598103934665603ULL;for(auto&q:o){h=(h^(unsigned short)get<0>(q))*1099511628211ULL;h=(h^(size_t)(get<1>(q)*8+get<2>(q)))*1099511628211ULL;h^=h>>29;}return h;}};
 struct Sol{Ctx x;vector<float>V,B;double ev,bust;};
-Sol solve(vector<int>D,bool wantB=true){Sol S;Ctx&x=S.x;x.ka=x.qa=x.qb=x.si=x.zi=x.ta=x.tb=x.ja=x.la=x.oa=x.ob=x.oi=x.bi=x.yi=x.eb=x.in=x.ir=x.ro=x.ni=-1;for(int i=0;i<6;i++){x.d[i]=D[i];if(D[i]==1)x.yi=i;if(D[i]==3)x.eb=i;if(D[i]==4)x.ir=i;if(D[i]==5)x.ro=i;if(D[i]==6)x.ni=i;if(D[i]==7)x.in=i;if(D[i]==13)x.la=i;if(D[i]==14)x.ja=i;if(D[i]==16)x.si=i;if(D[i]==18)x.ka=i;if(D[i]==19)(x.qa<0?x.qa:x.qb)=i;if(D[i]==17)x.zi=i;if(D[i]==15)(x.ta<0?x.ta:x.tb)=i;if(D[i]==10)x.oi=i;if(D[i]==11)x.bi=i;if(D[i]==9)(x.oa<0?x.oa:x.ob)=i;}
+Sol solve(vector<int>D,bool wantB=true){Sol S;Ctx&x=S.x;x.xa=x.xb=x.ka=x.qa=x.qb=x.si=x.zi=x.ta=x.tb=x.ja=x.la=x.oa=x.ob=x.oi=x.bi=x.yi=x.eb=x.in=x.ir=x.ro=x.ni=-1;for(int i=0;i<6;i++){x.d[i]=D[i];if(D[i]==1)x.yi=i;if(D[i]==3)x.eb=i;if(D[i]==4)x.ir=i;if(D[i]==5)x.ro=i;if(D[i]==6)x.ni=i;if(D[i]==7)x.in=i;if(D[i]==13)x.la=i;if(D[i]==14)x.ja=i;if(D[i]==16)x.si=i;if(D[i]==18)x.ka=i;if(D[i]==20)(x.xa<0?x.xa:x.xb)=i;if(D[i]==19)(x.qa<0?x.qa:x.qb)=i;if(D[i]==17)x.zi=i;if(D[i]==15)(x.ta<0?x.ta:x.tb)=i;if(D[i]==10)x.oi=i;if(D[i]==11)x.bi=i;if(D[i]==9)(x.oa<0?x.oa:x.ob)=i;}
  // 같은 종류의 주사위는 앞 칸부터 남은 것으로 본다 (같은 상태를 한 번만 계산)
  int canon[64];for(int R=0;R<64;R++){int c=0;for(int i=0;i<6;i++){bool first=1;for(int k=0;k<i;k++)first&=D[k]!=D[i];if(!first)continue;int n=0;for(int k=i;k<6;k++)n+=D[k]==D[i]&&R>>k&1;for(int k=i;k<6&&n;k++)if(D[k]==D[i])c|=1<<k,n--;}canon[R]=c;}
  struct L{int s;vector<pair<float,vector<Opt>>>o;float pb;};vector<L>Ls;
@@ -71,6 +71,8 @@ Sol solve(vector<int>D,bool wantB=true){Sol S;Ctx&x=S.x;x.ka=x.qa=x.qb=x.si=x.zi
    if(i==x.la&&ELIXIR&&f){v[i]=ELIXIR;rec(i+1,p);return;}
    // 흑금색(마지막 칸)은 함께 던진 다른 주사위 하나의 숫자를 따라간다. 혼자 던지면 따라갈 것이 없어 각 1/6 로 본다
    if(i==x.bi&&f&&R!=1<<i){int n=__builtin_popcount(R)-1;for(int k=1;k<7;k++){int c=0;for(int q=0;q<i;q++)c+=v[q]==k;if(c){v[i]=k;rec(i+1,p*c/n);}}return;}
+   // 자수정 I 2개: 절반은 바로 옆 숫자 (1과 6은 옆 숫자가 하나뿐)
+   if(i==x.xb&&(R>>x.xa&1)){int a=v[x.xa],n=(a>1)+(a<6);for(int k=1;k<7;k++){v[i]=k;rec(i+1,p*(1/12.+(abs(k-a)==1?.5/n:0)));}return;}
    // 연보라 2개를 함께 던지면 합이 반드시 7
    if(i==x.qb&&(R>>x.qa&1)){v[i]=7-v[x.qa];rec(i+1,p);return;}
    // 자수정 2개를 함께 던지면 반드시 다른 숫자
@@ -95,7 +97,7 @@ Sol solve(vector<int>D,bool wantB=true){Sol S;Ctx&x=S.x;x.ka=x.qa=x.qb=x.si=x.zi
   int k=z*W+l.s*H+t;if(e>stop||(t==0&&(l.s&511)/8==63)){S.V[k]=e;S.B[k]=b;}else{S.V[k]=stop;S.B[k]=0;}}
  int st=Z*W+((NF-1)*512+63*8+y0)*H;LEFT=0;S.ev=S.V[st];S.bust=S.B[st];return S;}
 string nm(vector<int>D){string s;for(int d:D)s+=string(N[d])+" ";return s;}
-void init(){prepare();for(int i=0;i<20;i++)for(int k=1;k<7;k++)P[i][k]=1/6.;
+void init(){prepare();for(int i=0;i<21;i++)for(int k=1;k<7;k++)P[i][k]=1/6.;
  for(int k=1;k<7;k++){P[0][k]=k%2?.7/3:.1;P[12][k]=k%2?.1:.7/3;P[2][k]=(k==1||k==5)?.225:.1375;}}
 
 // extra.js: 노랑 없는 덱에 흑금색이나 주황을 하나 더한 값. 노랑·주황·흑금색이 섞인 덱은 사이트에서 차이를 더해 어림한다.
