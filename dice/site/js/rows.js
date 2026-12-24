@@ -23,11 +23,11 @@ const plus = (row, more, base) => row.map((x, i) => x + more[i] - base[i]);
 const extra = (key) => [...ORDER].find((c) => key.split(c).length - 1 > (c === 'g' || PAIRS.includes(c) ? 2 : 1));
 // 같은 주사위 여러 개를 직접 계산한 덱 [기본, 울림의 휘장]
 const TWINS = { mmgboo: [1213, 2223], gggboo: [1191, 2170], mmggoo: [930, 1912], mmmboo: [1233, 2276], mm: [700, 1149] };
-export const isEstimate = (key) => extra(key) || /[ajktq]/.test(key) || (/[bvusz]/.test(key) && key.includes('y')) || (key.includes('z') && /[vus]/.test(key));
+export const isEstimate = (key) => extra(key) || /[ajktqx]/.test(key) || (/[bvusz]/.test(key) && key.includes('y')) || (key.includes('z') && /[vus]/.test(key));
 
-// 자수정과 연보라 2개: 하양 2개 대신 넣었을 때 줄어드는 점수 [기본, 울림] (덱 10가지씩 계산한 평균)
+// 자수정 I·II 와 연보라 2개: 하양 2개 대신 넣었을 때 줄어드는 점수 [기본, 울림] (덱 10가지씩 계산한 평균)
 // 차례대로 그냥, 흑금색, 흑요석, 흑요석+흑금색이 든 덱
-const LOSS = { tt: [[32, 43], [60, 60], [39, 107], [69, 113]], qq: [[27, 37], [52, 53], [33, 92], [55, 90]] };
+const LOSS = { tt: [[32, 43], [60, 60], [39, 107], [69, 113]], qq: [[27, 37], [52, 53], [33, 92], [55, 90]], xx: [[20, 30], [39, 45], [25, 60], [41, 66]] };
 
 export function row(key) {
   if (cache.has(key)) return cache.get(key);
@@ -120,7 +120,7 @@ export function row(key) {
 export function decksFrom(have) {
   let keys = [''];
   for (const c of ORDER) {
-    if ('pltcq'.includes(c)) continue;
+    if ('pltcqx'.includes(c)) continue;
     const next = [];
     for (const k of keys) {
       if (LEGENDS.includes(c) && LEGENDS.some((l) => k.includes(l))) { next.push(k); continue; }

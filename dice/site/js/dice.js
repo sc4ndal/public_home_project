@@ -22,13 +22,14 @@ export const DICE = {
   c: { name: '석회암 II', grade: '희귀', effect: '고르면 고열 에너지 +1. 화염 계열 휘장이 없으면 점수는 하양과 같아요.', p: fair },
   q: { name: '연보라', grade: '희귀', effect: '2개를 장착하면 둘의 합이 반드시 7이 돼요. 2개가 한 세트예요.', p: fair },
   z: { name: '청금색 II', grade: '희귀', effect: '고르면 나온 숫자 × 6점을 더 받아요. 영약 숫자가 나오면 × 12점이에요.', p: fair },
+  x: { name: '자수정 I', grade: '공명', effect: '2개를 장착하면 50% 확률로 서로 바로 옆 숫자가 나와요. 2개가 한 세트예요.', p: fair },
   t: { name: '자수정 II', grade: '공명', effect: '2개를 장착하면 둘이 반드시 서로 다른 숫자가 나와요. 2개가 한 세트예요.', p: fair },
   o: { name: '흑요석', grade: '공명', effect: '2개를 장착하면 50% 확률로 둘이 같은 숫자가 나와요. 2개가 한 세트예요.', p: fair },
   w: { name: '하양', grade: '기본', effect: '효과가 없는 것으로 계산했어요.', p: fair },
 };
-export const ORDER = 'mygeirndabvusplcjkzqto'; // decks.js 열쇠의 글자 순서
+export const ORDER = 'mygeirndabvusplcjkzqxto'; // decks.js 열쇠의 글자 순서
 export const PAIR = 'o';
-export const PAIRS = ['o', 't', 'q']; // 꼭 2개를 함께 넣는 주사위
+export const PAIRS = ['o', 't', 'q', 'x']; // 꼭 2개를 함께 넣는 주사위
 export const LEGENDS = ['b', 'u', 's']; // 전설은 한 덱에 하나만
 // 한 덱에 넣을 수 있는 최대 개수와, 갖고 있는 개수
 export const most = (id) => (id === WHITE ? 6 : LEGENDS.includes(id) ? 1 : PAIRS.includes(id) ? 2 : 3);
@@ -108,10 +109,13 @@ export function firstRoll(deck, resound = false) {
   const fourth = third < 0 ? -1 : slots.indexOf('t', third + 1);
   const fifth = slots.indexOf('q');
   const sixth = fifth < 0 ? -1 : slots.indexOf('q', fifth + 1);
+  const seventh = slots.indexOf('x');
+  const eighth = seventh < 0 ? -1 : slots.indexOf('x', seventh + 1);
+  const near = (k, a) => 1 / 12 + (Math.abs(k - a) === 1 ? 0.5 / ((a > 0) + (a < 5)) : 0);
   const walk = (i, q) => {
     if (i < 6) {
       for (let k = 0; k < 6; k++) {
-        const pk = gold && i === 5 ? c[k] / 5 : i === sixth ? Number(k + v[fifth] === 5) : i === fourth ? (k === v[third] ? 0 : 0.2) : i === second ? p[i][k] / 2 + (k === v[first] ? 0.5 : 0) : p[i][k];
+        const pk = gold && i === 5 ? c[k] / 5 : i === eighth ? near(k, v[seventh]) : i === sixth ? Number(k + v[fifth] === 5) : i === fourth ? (k === v[third] ? 0 : 0.2) : i === second ? p[i][k] / 2 + (k === v[first] ? 0.5 : 0) : p[i][k];
         v[i] = k;
         c[k]++;
         walk(i + 1, q * pk);
@@ -157,7 +161,8 @@ export function synergies(slots, resound = false) {
   if (has('l')) s.push(['회색', resound ? '페어만 골라 멈추거나 이어 가면 HP 100을 회복해요. 점수는 하양과 같아서 버티는 싸움에 어울려요.' : '쓰리 페어나 같은 숫자 4개 이상만 골라야 HP 100을 회복해서 기회가 적어요. 울림의 휘장과 함께 쓰세요.']);
   if (has('s')) s.push(['성흔', '1이 나오면 원하는 숫자가 돼요. 트리플이나 스트레이트의 빈자리를 채울 때 쓰면 좋아요. 전설이라 흑금색·월계관과 함께 넣을 수 없어요.']);
   if (has('z')) s.push(['청금색', '6이 낀 조합에 넣으면 +36점, 5를 싱글로 고르면 +30점이에요.']);
-  if (has('t')) s.push(['자수정 2개', '둘이 항상 다른 숫자라 같은 숫자를 모으기 어려워요. 계산한 덱 10가지 모두 하양 2개를 넣었을 때보다 점수가 낮았어요.']);
+  if (has('x')) s.push(['자수정 I 2개', '3과 4처럼 이어지는 숫자가 잘 나와요. 5개 이상 이어져야 득점하는 휘장에서는 계산한 덱 10가지 모두 하양 2개보다 점수가 낮았어요. 스트레이트가 3개부터 되는 군무의 휘장에 어울리는 효과예요.']);
+  if (has('t')) s.push(['자수정 II 2개', '둘이 항상 다른 숫자라 같은 숫자를 모으기 어려워요. 계산한 덱 10가지 모두 하양 2개를 넣었을 때보다 점수가 낮았어요.']);
   if (has(PAIR)) s.push(['흑요석 2개', `함께 던지면 절반 넘게 같은 숫자가 나와서 ${resound ? '페어가' : '트리플과 쿼드가'} 늘어요. 둘 다 남겨 같이 굴려야 효과를 받아요.`]);
   if (has('y')) s.push(['노랑', '첫 굴림에서 1이나 5면 남기고 다른 주사위를 고르세요. 다음 굴림에도 같은 숫자라 무효가 없어요.']);
   if (!s.length) s.push(['하양만', '효과가 없는 덱이에요. 비교 기준으로 쓰세요.']);

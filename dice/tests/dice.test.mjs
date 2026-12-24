@@ -46,6 +46,9 @@ test('어떤 덱에서 어느 칸을 바꿔도 만들 수 있는 덱이 된다',
   assert.equal(countOf(place([...'mgernd'], 0, 'o').next, 'o'), 2);
   assert.equal(place([...'mgttoo'], 1, 't').next.join('').length, 6);
   assert.ok(row('mgbqq')[8] < row('mgb')[8] && row('mgbkoo')[17] > row('mggboo')[17]);
+  assert.ok(row('mgbxx')[8] < row('mgb')[8] && row('mgbxx')[8] > row('mgbtt')[8]);
+  const odds = Object.values(firstRoll([...'xxwwww']));
+  assert.ok(Math.abs(odds.reduce((a, b) => a + b) - 1) < 1e-9);
   assert.ok(row('mgbtt')[8] < row('mgb')[8]);
 });
 
@@ -111,7 +114,7 @@ test('가진 주사위와 개수로만 덱을 만든다', () => {
   }
   assert.ok(decksFrom(some).includes('mmmboo') && row('mmmboo')[8] > row('mboo')[8]);
   assert.equal(trim([...'mggboo']).join(''), 'mwwboo');
-  const big = decksFrom(Object.fromEntries([...ORDER].map((c) => [c, 'bus'.includes(c) ? 1 : 'otq'.includes(c) ? 2 : 3])));
+  const big = decksFrom(Object.fromEntries([...ORDER].map((c) => [c, 'bus'.includes(c) ? 1 : 'otqx'.includes(c) ? 2 : 3])));
   assert.ok(big.every((k) => row(k).every(Number.isFinite)));
   setHave(null);
 });
