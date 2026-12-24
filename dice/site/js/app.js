@@ -36,10 +36,16 @@ const savedGear = store.get('gear');
 let gear = normal(isGear(savedGear) ? savedGear : { ...NO_GEAR, emblem: 'resound' });
 // 갖고 있지 않은 소장품은 추천에서 뺀다
 const savedSkip = store.get('skip');
-let skip = Array.isArray(savedSkip) ? savedSkip.filter((c) => c !== 'none' && (Object.hasOwn(CURIOS, c) || Object.hasOwn(EMBLEMS, c))) : [];
+// 보상 화면에서만 본 소장품은 처음에 없는 것으로 둔다
+const NOT_YET = ['hand', 'energy', 'horn', 'rhythm', 'pearl', 'rift', 'starlight', 'shell'];
+const firstSkip = store.get('skipSet') ? [] : NOT_YET;
+store.set('skipSet', 1);
+let skip = [...new Set([...(Array.isArray(savedSkip) ? savedSkip : []), ...firstSkip])].filter((c) => c !== 'none' && (Object.hasOwn(CURIOS, c) || Object.hasOwn(EMBLEMS, c)));
+store.set('skip', skip);
 let have = setHave(store.get('have'));
 let decks = decksFrom(have);
 
+gear = { ...gear, curios: gear.curios.map((c) => (skip.includes(c) ? 'none' : c)) };
 const score = (key, g = gear) => expected(row(key), g);
 const ranking = () => decks.map((k) => [k, score(k)]).sort((a, b) => b[1] - a[1]).map(([k]) => k);
 slots ??= slotsFromKey(ranking()[0]);
@@ -220,6 +226,7 @@ function renderGear(key) {
 
   const gains = Object.entries(CURIOS).filter(([id, x]) => x.at && !skip.includes(id) && curioGain(row(key), gear.emblem, id) > 0).map(([id, x]) => [x.name, curioGain(row(key), gear.emblem, id), id]);
   if (!skip.includes('bubble')) gains.push([`${CURIOS.bubble.name} (첫 2턴만)`, score(key) * CURIOS.bubble.early, 'bubble']);
+  if (!skip.includes('pan')) gains.push([`${CURIOS.pan.name} (HP가 밀릴 때만)`, score(key) * CURIOS.pan.behind, 'pan']);
   $('noGains').hidden = gains.length > 0;
   gains.sort((a, b) => b[1] - a[1]);
   const max = gains[0]?.[1];
