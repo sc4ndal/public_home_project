@@ -1,7 +1,7 @@
 import { DICE, ORDER, PAIR, WHITE, countOf, deckKey, firstRoll, isDeck, owned, place, slotsFromKey, synergies } from './dice.js';
 import { CURIOS, EMBLEMS, NO_GEAR, SLOTS, STOPS, bust, curioGain, earlyBonus, expected, isGear, putCurio } from './gear.js';
 import { strategy } from './strategy.js';
-import { DECKS } from './decks.js';
+import { ALL, isEstimate, row } from './rows.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => {
@@ -34,8 +34,8 @@ let slots = fromHash() ?? (isDeck(saved) ? [...saved] : null);
 const savedGear = store.get('gear');
 let gear = isGear(savedGear) ? savedGear : { emblem: 'resound', curios: ['mech', 'none', 'none'] };
 
-const score = (key, g = gear) => expected(DECKS[key], g);
-const ranking = () => Object.keys(DECKS).sort((a, b) => score(b) - score(a));
+const score = (key, g = gear) => expected(row(key), g);
+const ranking = () => [...ALL].sort((a, b) => score(b) - score(a));
 slots ??= slotsFromKey(ranking()[0]);
 const names = (key) => [...new Set(slotsFromKey(key))].map((c) => {
   const n = countOf(slotsFromKey(key), c);
@@ -131,7 +131,7 @@ function renderGear(key) {
   $('early').hidden = early === 1;
   $('early').textContent = `버블 트랩으로 첫 2턴은 평균 ${Math.round(score(key) * early)}점이에요.`;
 
-  const gains = Object.entries(CURIOS).filter(([, x]) => x.at).map(([id, x]) => [x.name, curioGain(DECKS[key], gear.emblem, id)]);
+  const gains = Object.entries(CURIOS).filter(([, x]) => x.at).map(([id, x]) => [x.name, curioGain(row(key), gear.emblem, id)]);
   gains.push([`${CURIOS.bubble.name} (첫 2턴만)`, score(key) * CURIOS.bubble.early]);
   gains.sort((a, b) => b[1] - a[1]);
   const max = gains[0][1];
@@ -243,7 +243,7 @@ function render() {
   $('dockEv').textContent = Math.round(ev);
   $('dockRank').textContent = `${rank}위`;
   $('rankOf').textContent = `덱 ${order.length}가지 중`;
-  $('bust').textContent = pct(bust(DECKS[key], gear));
+  $('bust').textContent = pct(bust(row(key), gear));
   const gap = Math.round(top) - Math.round(ev);
   $('gap').textContent = rank === 1 ? '가장 좋은 덱이에요' : gap ? `1위보다 ${gap}점 낮아요` : '1위와 거의 같아요';
 
@@ -262,7 +262,8 @@ function render() {
   }));
   $('planNote').textContent = plan.measured
     ? `메카 모형을 끼고 이 순서대로만 굴려 보니 평균 ${plan.measured[0]}점, 무효 ${plan.measured[1]}%, 턴당 콤보 ${plan.measured[2]}번이 나왔어요.`
-    : '추천 덱에서 확인한 순서를 이 덱의 주사위에 맞춰 적용한 전략이에요. 이 덱으로 따로 굴려 보지는 않았어요.';
+    : isEstimate(key) ? '주황이 들었거나 노랑과 흑금색을 함께 넣은 덱이라 기대 점수가 근삿값이에요. 전략은 추천 덱에서 확인한 순서를 이 덱에 맞춘 것이에요.'
+      : '추천 덱에서 확인한 순서를 이 덱의 주사위에 맞춰 적용한 전략이에요. 이 덱으로 따로 굴려 보지는 않았어요.';
 
   $('synergy').replaceChildren(...synergies(slots, gear.emblem === 'resound').flatMap(([t, d]) => [el('dt', '', t), el('dd', '', d)]));
 

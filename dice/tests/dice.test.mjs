@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { DICE, ORDER, countOf, deckKey, firstRoll, isDeck, owned, place, slotsFromKey, synergies } from '../site/js/dice.js';
 import { CURIOS, EMBLEMS, NO_GEAR, curioGain, earlyBonus, expected, isGear, putCurio } from '../site/js/gear.js';
 import { strategy } from '../site/js/strategy.js';
+import { ALL, row } from '../site/js/rows.js';
 import { DECKS } from '../site/js/decks.js';
 
 test('주사위 확률의 합은 100%', () => {
@@ -27,24 +28,26 @@ test('초록 2개, 흑요석 세트까지 만들 수 있는 모든 덱의 값이
 test('추천 1위 덱', () => {
   const best = Object.keys(DECKS).reduce((a, b) => (DECKS[b][0] > DECKS[a][0] ? b : a));
   assert.equal(best, 'mggeoo');
+  assert.ok([0, 8].every((i) => ALL.reduce((a, b) => (row(b)[i] > row(a)[i] ? b : a)) === 'mggboo'));
   const resound = Object.keys(DECKS).reduce((a, b) => (DECKS[b][8] > DECKS[a][8] ? b : a));
   assert.equal(resound, 'mggnoo');
 });
 
 test('어떤 덱에서 어느 칸을 바꿔도 만들 수 있는 덱이 된다', () => {
-  for (const key of Object.keys(DECKS)) for (let i = 0; i < 6; i++) for (const id of Object.keys(DICE)) {
+  for (const key of [...ALL, 'mgbllg'.split('').sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)).join('')]) for (let i = 0; i < 6; i++) for (const id of Object.keys(DICE)) {
     const { next } = place(slotsFromKey(key), i, id);
     assert.equal(next[i], id);
     assert.ok(isDeck(next.join('')), `${key} ${i} ${id} -> ${next.join('')}`);
-    assert.ok(DECKS[deckKey(next)]);
+    assert.equal(row(deckKey(next)).length, 15);
+    assert.ok(row(deckKey(next)).every(Number.isFinite), deckKey(next));
   }
   assert.ok(!isDeck('omgewn') && !isDeck('mmgewn') && !isDeck('gggwww') && !isDeck('mg'));
   assert.equal(owned('g'), 2);
   assert.equal(countOf(place([...'mgernd'], 0, 'o').next, 'o'), 2);
 });
 
-test('첫 굴림: 확률의 합은 1, 일반 주사위 6개의 꽝은 1080/46656', () => {
-  for (const key of ['', 'mgernd', 'mggeoo']) {
+test('첫 굴림: 확률의 합은 1, 일반 주사위 6개의 무효는 1080/46656', () => {
+  for (const key of ['', 'mgernd', 'mggeoo', 'mggboo', 'ab']) {
     const f = firstRoll(slotsFromKey(key));
     assert.ok(Math.abs(Object.values(f).reduce((a, b) => a + b) - 1) < 1e-9);
   }
@@ -72,9 +75,9 @@ test('장비: 점수가 줄지 않고, 같은 소장품은 한 번만 낀다', (
 });
 
 test('모든 덱에 엠블럼별 전략이 있다', () => {
-  for (const key of Object.keys(DECKS)) for (const e of Object.keys(EMBLEMS)) {
+  for (const key of ALL) for (const e of Object.keys(EMBLEMS)) {
     const { steps } = strategy(slotsFromKey(key), e);
     assert.ok(steps.length >= 6 && steps.every(([t, d]) => t && d && !/undefined|null/.test(t + d)), `${key} ${e}`);
   }
-  assert.ok(strategy(slotsFromKey('mggnoo'), 'resound').measured);
+  assert.ok(strategy(slotsFromKey('mggboo'), 'resound').measured);
 });
