@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DICE, ORDER, countOf, deckKey, firstRoll, isDeck, owned, place, slotsFromKey, synergies } from '../site/js/dice.js';
-import { CURIOS, EMBLEMS, NO_GEAR, earlyBonus, expected, isGear, putCurio } from '../site/js/gear.js';
+import { CURIOS, EMBLEMS, NO_GEAR, curioGain, earlyBonus, expected, isGear, putCurio } from '../site/js/gear.js';
 import { DECKS } from '../site/js/decks.js';
 
 test('주사위 확률의 합은 100%', () => {
@@ -15,7 +15,7 @@ test('초록 2개, 흑요석 세트까지 만들 수 있는 모든 덱의 값이
     const key = [...(others + green + pair)].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)).join('');
     if (key.length > 6) continue;
     n++;
-    assert.equal(DECKS[key]?.length, 8, key);
+    assert.equal(DECKS[key]?.length, 15, key);
     assert.equal(deckKey(slotsFromKey(key)), key);
     assert.ok(isDeck(slotsFromKey(key).join('')));
     assert.ok(synergies(slotsFromKey(key)).length);
@@ -26,6 +26,8 @@ test('초록 2개, 흑요석 세트까지 만들 수 있는 모든 덱의 값이
 test('추천 1위 덱', () => {
   const best = Object.keys(DECKS).reduce((a, b) => (DECKS[b][0] > DECKS[a][0] ? b : a));
   assert.equal(best, 'mggeoo');
+  const resound = Object.keys(DECKS).reduce((a, b) => (DECKS[b][8] > DECKS[a][8] ? b : a));
+  assert.equal(resound, 'mggnoo');
 });
 
 test('어떤 덱에서 어느 칸을 바꿔도 만들 수 있는 덱이 된다', () => {
@@ -55,7 +57,10 @@ test('흑요석 세트를 넣으면 같은 숫자 3개 이상이 더 자주 나�
 test('장비: 점수가 줄지 않고, 같은 소장품은 한 번만 낀다', () => {
   for (const [key, row] of Object.entries(DECKS)) {
     assert.equal(expected(row, NO_GEAR), row[0]);
-    for (const x of [...Object.values(EMBLEMS), ...Object.values(CURIOS)]) if (x.at) assert.ok(row[x.at] >= 0, `${key} ${x.name}`);
+    for (const e of Object.keys(EMBLEMS)) for (const c of Object.keys(CURIOS)) assert.ok(curioGain(row, e, c) >= 0, `${key} ${e} ${c}`);
+    assert.equal(expected(row, { ...NO_GEAR, emblem: 'resound' }), row[8]);
+    assert.ok(Math.abs(expected(row, { emblem: 'bedrock', curios: ['alarm', 'none', 'none'] }) - row[0] - row[2] - row[6]) < 1e-9);
+    assert.ok(Math.abs(expected(row, { emblem: 'resound', curios: ['alarm', 'none', 'none'] }) - row[8] - row[13]) < 1e-9);
   }
   let g = putCurio(NO_GEAR, 0, 'mech');
   g = putCurio(g, 1, 'mech');

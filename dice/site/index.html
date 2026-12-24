@@ -81,7 +81,7 @@
           <button id="swapBtn" type="button">바꾸기</button>
         </div>
         <p id="early" class="sub" hidden></p>
-        <p id="gearNote" class="warn" hidden>페어 한 쌍이 몇 점인지 아직 몰라서, 울림의 휘장 효과는 점수에 넣지 않았어요.</p>
+        <p id="gearNote" class="warn" hidden>페어 점수는 추정값이에요. 1은 200점, 5는 100점(싱글의 2배), 2·3·4·6은 숫자 × 20점으로 계산했어요.</p>
         <p class="note">매번 기대 점수가 가장 높은 선택을 했을 때의 평균이에요. 장비를 여러 개 끼면 하나씩 낀 효과를 더한 근삿값이고, 꽝 확률은 장비가 없을 때 값이에요.</p>
       </section>
     </div>
@@ -102,19 +102,12 @@
     <div class="cols">
       <section aria-labelledby="stopTitle">
         <h2 id="stopTitle">언제 멈출까</h2>
-        <p class="sub">지금 고를 수 있는 점수까지 더한 이번 턴 누적이 기준 이상이면, 득점 주사위를 다 고르고 멈추세요. 추천 1위 덱에 반석의 휘장과 메카 모형을 낀 경우에 맞춘 간단한 기준이에요.</p>
+        <p class="sub">지금 고를 수 있는 점수까지 더한 이번 턴 누적이 기준 이상이면, 득점 주사위를 다 고르고 멈추세요.</p>
         <table>
           <thead><tr><th scope="col">더 굴릴 때 남는 주사위</th><th scope="col">멈추는 점수</th></tr></thead>
-          <tbody>
-            <tr><td>1개</td><td>500</td></tr>
-            <tr><td>2개</td><td>450</td></tr>
-            <tr><td>3개</td><td>600</td></tr>
-            <tr><td>4개</td><td>1500</td></tr>
-            <tr><td>5개</td><td>4000</td></tr>
-            <tr><td>6개 모두 득점</td><td>다시 굴리기</td></tr>
-          </tbody>
+          <tbody id="stops"></tbody>
         </table>
-        <p class="sub">1과 5만 나왔고 더 굴릴 거라면 하나만 고르세요. 흑단목이 있으면 흑단목부터, 흑요석은 마지막에 골라요. 이 기준만 따르면 평균 약 935점, 꽝은 15%예요.</p>
+        <p id="stopTip" class="sub"></p>
       </section>
       <section aria-labelledby="scoreTitle">
         <h2 id="scoreTitle">득점 규칙</h2>
@@ -126,6 +119,7 @@
             <tr><td>2-3-4-5-6</td><td>750</td></tr>
             <tr><td>1-2-3-4-5-6</td><td>1500</td></tr>
             <tr><td>쓰리 페어</td><td>1000</td></tr>
+            <tr><td>페어 (울림의 휘장, 추정)</td><td>1은 200, 나머지는 숫자 × 20</td></tr>
             <tr><td>트리플 1</td><td>1000</td></tr>
             <tr><td>트리플 2 / 3 / 4 / 5 / 6</td><td>200 / 300 / 400 / 500 / 600</td></tr>
             <tr><td>같은 숫자 4 / 5 / 6개</td><td>트리플 ×2 / ×4 / ×8</td></tr>

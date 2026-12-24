@@ -1,6 +1,6 @@
-// 모든 덱의 턴당 기대 점수와 꽝 확률을 계산해 site/js/decks.js 를 만든다 (CPU 2개에서 5분쯤).
+// 모든 덱의 턴당 기대 점수와 꽝 확률을 계산해 site/js/decks.js 를 만든다 (CPU 2개에서 25분쯤).
 //   g++ -O3 -march=native -ffast-math -fopenmp tools/decks.cpp -o /tmp/decks && /tmp/decks > site/js/decks.js
-// 방법: 누적 점수(50점 간격, 사이는 선형 보간)와 남은 주사위, 노랑의 상태마다 가능한 모든 굴림을 세어
+// 방법: 누적 점수(50점 간격, 울림의 휘장은 40점, 사이는 선형 보간)와 남은 주사위, 노랑의 상태마다 가능한 모든 굴림을 세어
 // "멈추기"와 "더 굴리기" 중 기대 점수가 큰 쪽을 고르는 동적 계획법.
 // 초록은 2개까지, 흑요석은 2개 한 세트로만 넣는다.
 // 6개가 모두 득점하면 6개를 다시 굴린다(콤보). 득점이 없으면 그 턴 0점. 기본 점수 % 보너스는 서로 더한다.
@@ -12,28 +12,32 @@ const char*N[]={"민트","노랑","초록","흑단목","주철II","로즈II","�
 double P[10][7];
 // 장비: 싱글 1·5 기본 점수 추가, 스트레이트·(쓰리 페어, 쿼드 이상) 기본 점수 비율 추가, 결정체 배열
 struct Gear{float one=0,five=0,straight=0,kind=0;bool crystal=false;}gear;
-const int G=50,T=200;
+// 점수 칸의 간격 G 는 가장 작은 득점보다 크면 안 된다 (아직 계산하지 않은 칸을 읽게 된다)
+int G=50,T=200;
 struct Opt{short s;float g;bool even;};
 struct Ctx{int d[6];int oa,ob,yi,eb,in,ir,ro,ni;};
+// 울림의 휘장: 페어로 득점할 수 있고 쿼드 이상과 쓰리 페어는 무효
+bool resound=false;int PAIR[7]={0,200,40,60,80,100,120}; // 1·5 는 싱글의 2배, 2·3·4·6 은 5와 같은 비율(숫자 x 20)로 잡은 추정값
 int combo(const int*v,int m){int c[7]={0},n=0;for(int i=0;i<6;i++)if(m>>i&1)c[v[i]]++,n++;
  if(n==1)return c[1]?100:c[5]?50:0;
+ if(resound){if(n==2)for(int k=1;k<7;k++)if(c[k]==2)return PAIR[k];if(n==4)return 0;for(int k=1;k<7;k++)if(n>=4&&c[k]==n)return 0;}
  for(int k=1;k<7;k++)if(c[k]==n&&n>=3){int b=k==1?1000:k*100;return b<<(n-3);}
  if(n==5){bool a=1,b=1;for(int k=1;k<=5;k++){a&=c[k]==1;b&=c[k+1]==1;}return a?500:b?750:0;}
- if(n==6){bool a=1;for(int k=1;k<7;k++)a&=c[k]==1;if(a)return 1500;int p=0;for(int k=1;k<7;k++)p+=c[k]==2;if(p==3)return 1000;}
+ if(n==6){bool a=1;for(int k=1;k<7;k++)a&=c[k]==1;if(a)return 1500;int p=0;for(int k=1;k<7;k++)p+=c[k]==2;if(p==3&&!resound)return 1000;}
  return 0;}
 // 굴림을 7진수로 적은 번호마다 조합 점수를 미리 구해 둔다 (0 = 고르지 않은 칸)
 int POW7[6];vector<short>COMBO;
-struct Prep{Prep(){for(int i=0,p=1;i<6;i++,p*=7)POW7[i]=p;COMBO.resize(117649);for(int c=0;c<117649;c++){int v[6],m=0;for(int i=0,q=c;i<6;i++,q/=7){v[i]=q%7;if(v[i])m|=1<<i;}COMBO[c]=m?combo(v,m):0;}}}prep;
+void prepare(){for(int i=0,p=1;i<6;i++,p*=7)POW7[i]=p;COMBO.resize(117649);for(int c=0;c<117649;c++){int v[6],m=0;for(int i=0,q=c;i<6;i++,q/=7){v[i]=q%7;if(v[i])m|=1<<i;}COMBO[c]=m?combo(v,m):0;}}
 void gains(const Ctx&x,const int*v,int R,float*out){ // out[고른 칸] = 점수, 득점이 아니면 -1
  int id[64];id[0]=0;int cm[63],n=0;float base[63],bon[63];
  for(int m=1;m<64;m++){int i=__builtin_ctz(m);id[m]=id[m&(m-1)]+POW7[i]*v[i];out[m]=-1;if(m&~R)continue;int raw=COMBO[id[m]];if(!raw)continue;
   int c=__builtin_popcount(m);bool has=0,same=1;int f=v[i];for(int k=0;k<6;k++)if(m>>k&1){has|=v[k]==1||v[k]==5;same&=v[k]==f;}
-  bool single=c==1,kind=c>=3&&same,tp=c==6&&raw==1000&&!same,str=!kind&&!tp&&!single;
+  bool single=c==1,pair=c==2,kind=c>=3&&same,tp=c==6&&raw==1000&&!same,str=!kind&&!tp&&!single&&!pair;bool group=pair||tp||(kind&&c>=4);
   float b=raw,e=0;if(single)b+=raw==100?gear.one:gear.five;
-  if(x.ir>=0&&m>>x.ir&1&&(tp||(kind&&c>=4)))e+=50;
+  if(x.ir>=0&&m>>x.ir&1&&group)e+=50;
   if(x.ro>=0&&m>>x.ro&1&&(single||str))e+=50;
   if(x.ni>=0&&m>>x.ni&1&&!has)e+=100;
-  e+=b*(str?gear.straight:tp||(kind&&c>=4)?gear.kind:0);cm[n]=m;base[n]=b;bon[n++]=e;}
+  e+=b*(str?gear.straight:group?gear.kind:0);cm[n]=m;base[n]=b;bon[n++]=e;}
  if(!n)return;
  float b0[64],b1[64];b0[0]=b1[0]=0;for(int m=1;m<64;m++)b0[m]=b1[m]=-1;
  for(int m=1;m<64;m++){if(m&~R)continue;int low=m&-m;for(int a=0;a<n;a++){int s=cm[a];if(s&~m||!(s&low)||b0[m^s]<0)continue;
@@ -74,7 +78,7 @@ Sol solve(vector<int>D,bool wantB=true){Sol S;Ctx&x=S.x;x.oa=x.ob=x.yi=x.eb=x.in
   int k=z*W+l.s*H+t;if(e>stop||(t==0&&l.s/8==63)){S.V[k]=e;S.B[k]=b;}else{S.V[k]=stop;S.B[k]=0;}}
  int st=Z*W+(63*8+(x.yi<0?7:0))*H;S.ev=S.V[st];S.bust=S.B[st];return S;}
 string nm(vector<int>D){string s;for(int d:D)s+=string(N[d])+" ";return s;}
-void init(){for(int i=0;i<10;i++)for(int k=1;k<7;k++)P[i][k]=1/6.;
+void init(){prepare();for(int i=0;i<10;i++)for(int k=1;k<7;k++)P[i][k]=1/6.;
  for(int k=1;k<7;k++){P[0][k]=k%2?.7/3:.1;P[2][k]=(k==1||k==5)?.225:.1375;}}
 
 int main(){init();const char*K="mygeirndwo"; // 민트 노랑 초록 흑단목 주철 로즈 밤하늘 인디고 하양 흑요석
@@ -83,10 +87,11 @@ int main(){init();const char*K="mygeirndwo"; // 민트 노랑 초록 흑단목 �
   vector<int>D;string s;for(int i=0;i<8;i++)if(m>>i&1)for(int q=0;q<(i==2&&g2?2:1);q++)D.push_back(i),s+=K[i];
   if(ob)D.push_back(9),D.push_back(9),s+="oo";
   if(D.size()>6)continue;while(D.size()<6)D.push_back(8);Ds.push_back(D);ks.push_back(s);}
+ // 0: 장비 없음, 1~6: 장비 하나, 7: 울림의 휘장, 8~12: 울림의 휘장 + 소장품 하나
  Gear g[7];g[1].one=50,g[1].five=25;g[2].one=25;g[3].five=25;g[4].straight=.1;g[5].kind=.1;g[6].crystal=true;
- vector<array<float,8>>o(Ds.size());
- for(int c=0;c<7;c++){gear=g[c];
+ vector<array<float,15>>o(Ds.size());
+ for(int c=0;c<13;c++){resound=c>=7;G=resound?40:50;T=10000/G;prepare();gear=c<7?g[c]:c==7?Gear():g[c-6];bool base=c==0||c==7;int at=c<7?0:8;
   #pragma omp parallel for schedule(dynamic)
-  for(size_t i=0;i<Ds.size();i++){auto s=solve(Ds[i],!c);if(!c)o[i][0]=s.ev,o[i][1]=s.bust;else o[i][c+1]=s.ev-o[i][0];}}
- puts("// tools/decks.cpp 가 만든 파일. 손으로 고치지 않는다.\n// 열쇠: 덱에 든 특수 주사위 글자(나머지는 하양).\n// 값: 장비 없을 때 [기대 점수, 꽝 확률], 이어서 장비 하나를 더했을 때 늘어나는 점수\n// [반석의 휘장 Lv.1, 메카 모형, 모조 장검, 자전거 모형, 낡은 알람시계, 결정체 배열]\nexport const DECKS = {");
- for(size_t i=0;i<Ds.size();i++){printf(" \"%s\":[",ks[i].c_str());for(int k=0;k<8;k++)printf(k==1?"%.3f%s":"%.1f%s",o[i][k],k<7?",":"");puts("],");}puts("};");}
+  for(size_t i=0;i<Ds.size();i++){auto s=solve(Ds[i],base);if(base)o[i][at]=s.ev,o[i][at+1]=s.bust;else o[i][c+(c<7?1:2)]=s.ev-o[i][at];}}
+ puts("// tools/decks.cpp 가 만든 파일. 손으로 고치지 않는다.\n// 열쇠: 덱에 든 특수 주사위 글자(나머지는 하양).\n// 값: 장비 없을 때 [기대 점수, 꽝 확률], 이어서 장비 하나를 더했을 때 늘어나는 점수\n// [반석의 휘장 Lv.1, 메카 모형, 모조 장검, 자전거 모형, 낡은 알람시계, 결정체 배열],\n// 이어서 울림의 휘장을 꼈을 때 [기대 점수, 꽝 확률, 메카, 장검, 자전거, 알람시계, 결정체]\nexport const DECKS = {");
+ for(size_t i=0;i<Ds.size();i++){printf(" \"%s\":[",ks[i].c_str());for(int k=0;k<15;k++)printf(k==1||k==9?"%.3f%s":"%.1f%s",o[i][k],k<14?",":"");puts("],");}puts("};");}
