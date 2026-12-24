@@ -10,12 +10,15 @@ export const DICE = {
   r: { name: '로즈 솔트 II', grade: '희귀', effect: '속한 조합이 스트레이트나 싱글이면 +50점.', p: fair },
   n: { name: '밤하늘', grade: '특수', effect: '속한 조합에 1과 5가 없으면 +100점.', p: fair },
   d: { name: '인디고', grade: '희귀', effect: '이번에 고른 주사위가 홀수 개면 모든 조합의 기본 점수 +10%.', p: fair },
+  a: { name: '주황', grade: '희귀', effect: '다시 던지면 반드시 지난번과 다른 숫자가 나와요.', p: fair },
+  b: { name: '흑금색', grade: '전설', effect: '던지면 다른 주사위 하나의 숫자를 복사해요. 그 턴에 콤보가 나면 효과가 사라져요.', p: fair },
+  l: { name: '회색', grade: '희귀', effect: '고른 조합이 모두 페어, 쓰리 페어, 같은 숫자 4개 이상이면 HP 100 회복. 점수는 하양과 같아요.', p: fair },
   o: { name: '흑요석', grade: '공명', effect: '2개를 장착하면 50% 확률로 둘이 같은 숫자가 나와요. 2개가 한 세트예요.', p: fair },
   w: { name: '하양', grade: '기본', effect: '효과가 없는 것으로 계산했어요.', p: fair },
 };
-export const ORDER = 'mygeirndo'; // decks.js 열쇠의 글자 순서
+export const ORDER = 'mygeirndablo'; // decks.js 열쇠의 글자 순서
 export const PAIR = 'o'; // 꼭 2개를 함께 넣는 주사위
-export const owned = (id) => (id === WHITE ? 6 : id === 'g' || id === PAIR ? 2 : 1);
+export const owned = (id) => (id === WHITE ? 6 : id === 'g' || id === 'l' || id === PAIR ? 2 : 1);
 export const countOf = (slots, id) => slots.filter((s) => s === id).length;
 
 export const deckKey = (slots) => [...ORDER].map((c) => c.repeat(countOf(slots, c))).join('');
@@ -57,7 +60,10 @@ export function place(slots, i, id) {
 }
 
 // 첫 굴림(6개)의 확률. 한 굴림은 위에서부터 한 칸에만 들어간다.
-export function firstRoll(slots, resound = false) {
+export function firstRoll(deck, resound = false) {
+  // 흑금색은 다른 주사위의 숫자를 복사하므로 맨 뒤에서 정한다
+  const gold = deck.includes('b');
+  const slots = gold ? [...deck.filter((s) => s !== 'b'), 'b'] : deck;
   const p = slots.map((s) => DICE[s].p.map((x) => x / 100));
   const out = { straight: 0, kind: 0, pairs: 0, pair: 0, single: 0, none: 0 };
   const c = [0, 0, 0, 0, 0, 0];
@@ -67,7 +73,7 @@ export function firstRoll(slots, resound = false) {
   const walk = (i, q) => {
     if (i < 6) {
       for (let k = 0; k < 6; k++) {
-        const pk = i === second ? p[i][k] / 2 + (k === v[first] ? 0.5 : 0) : p[i][k];
+        const pk = gold && i === 5 ? c[k] / 5 : i === second ? p[i][k] / 2 + (k === v[first] ? 0.5 : 0) : p[i][k];
         v[i] = k;
         c[k]++;
         walk(i + 1, q * pk);
@@ -101,6 +107,9 @@ export function synergies(slots, resound = false) {
   if (has('r')) s.push(['로즈 솔트', '1이나 5가 나오면 가장 먼저 고르세요. 싱글 1은 150점, 5는 100점이 돼요.']);
   if (has('n')) s.push(['밤하늘', resound ? '2·3·4·6 페어나 트리플에 넣을 때마다 +100점이에요.' : '2·3·4·6 트리플에 넣으면 +100점이에요. 222가 200점에서 300점이 돼요.']);
   if (has('i')) s.push(['주철', resound ? '페어에 넣으면 +50점이에요. 트리플에는 붙지 않아요.' : '쓰리 페어나 같은 숫자 4개 이상에 넣어야 +50점이에요. 트리플에는 붙지 않아요.']);
+  if (has('b')) s.push(['흑금색', resound ? '다른 주사위를 따라가서 페어가 거의 항상 하나는 나와요. 그래서 콤보 전까지 무효가 드물어요.' : '다른 주사위를 따라가서 1이나 5가 겹치고 트리플 이상이 잘 나와요. 첫 콤보 전까지만 효과가 있어요.']);
+  if (has('a')) s.push(['주황', '2·3·4·6이 나왔을 때 다시 굴리면 1이나 5가 나올 확률이 33%에서 40%로 올라요.']);
+  if (has('l')) s.push(['회색', resound ? '페어만 골라 멈추거나 이어 가면 HP 100을 회복해요. 점수는 하양과 같아서 버티는 싸움에 어울려요.' : '쓰리 페어나 같은 숫자 4개 이상만 골라야 HP 100을 회복해서 기회가 적어요. 울림의 휘장과 함께 쓰세요.']);
   if (has(PAIR)) s.push(['흑요석 2개', `함께 던지면 절반 넘게 같은 숫자가 나와서 ${resound ? '페어가' : '트리플과 쿼드가'} 늘어요. 둘 다 남겨 같이 굴려야 효과를 받아요.`]);
   if (has('y')) s.push(['노랑', '첫 굴림에서 1이나 5면 남기고 다른 주사위를 고르세요. 다음 굴림에도 같은 숫자라 무효가 없어요.']);
   if (!s.length) s.push(['하양만', '효과가 없는 덱이에요. 비교 기준으로 쓰세요.']);
