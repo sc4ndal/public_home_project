@@ -1,8 +1,10 @@
-// 엠블럼과 소장품. at: decks.js 값에서 늘어나는 점수가 있는 자리 (없으면 점수 계산에 넣지 않는다)
+// 엠블럼과 소장품. decks.js 의 값에서 어느 자리를 쓰는지 적는다.
+// base: 그 엠블럼을 꼈을 때 기대 점수가 있는 자리 (없으면 0), add: 더할 점수가 있는 자리
+// at: 소장품이 더해 주는 점수의 자리 (장비 없음 기준 3~7, 울림의 휘장이면 base + 2 부터)
 export const EMBLEMS = {
   none: { name: '없음', effect: '점수 보너스가 없어요.' },
-  bedrock: { name: '반석의 휘장 Lv.1', effect: '싱글 1의 기본 점수 +50, 싱글 5의 기본 점수 +25.', at: 2 },
-  resound: { name: '울림의 휘장 Lv.1', effect: '같은 숫자 2개(페어)로도 득점해요. 대신 같은 숫자 4개 이상과 쓰리 페어는 무효예요.', unknown: true },
+  bedrock: { name: '반석의 휘장 Lv.1', effect: '싱글 1의 기본 점수 +50, 싱글 5의 기본 점수 +25.', add: 2 },
+  resound: { name: '울림의 휘장 Lv.1', effect: '같은 숫자 2개(페어)로도 득점해요. 대신 같은 숫자 4개 이상과 쓰리 페어는 무효예요.', base: 8, guess: true },
 };
 export const CURIOS = {
   none: { name: '비움', effect: '' },
@@ -14,6 +16,17 @@ export const CURIOS = {
   bubble: { name: '버블 트랩', effect: '도전마다 첫 2턴 동안 얻는 점수 +10%.', early: 0.1 },
   star: { name: '별의 소리 모조품', effect: '아군 HP +400. 점수는 그대로예요.' },
 };
+// 멈추는 기준: 남는 주사위 1~5개일 때 이 점수 이상이면 멈춘다 (추천 1위 덱에 맞춘 값)
+export const STOPS = {
+  basic: {
+    at: [500, 450, 600, 1500, 4000],
+    tip: '1과 5만 나왔고 더 굴릴 거라면 하나만 고르세요. 흑단목이 있으면 흑단목부터, 흑요석은 마지막에 골라요. 반석의 휘장과 메카 모형을 낀 1위 덱에 맞춘 기준이고, 이대로만 하면 평균 약 935점, 꽝은 15%예요.',
+  },
+  resound: {
+    at: [900, 1400, 4500, null, null],
+    tip: '6개를 모두 쓸 수 있으면 다 고르고, 아니면 한두 개만 골라 나머지를 다시 굴리세요. 흑요석 2개만 남았다면 4500점까지는 더 굴려도 좋아요. 메카 모형을 낀 1위 덱에 맞춘 기준이에요.',
+  },
+};
 export const SLOTS = 3;
 export const NO_GEAR = { emblem: 'none', curios: Array(SLOTS).fill('none') };
 
@@ -21,8 +34,17 @@ export const isGear = (g) => !!g && Object.hasOwn(EMBLEMS, g.emblem) && Array.is
   && g.curios.every((c, i) => Object.hasOwn(CURIOS, c) && (c === 'none' || g.curios.indexOf(c) === i));
 
 // 턴당 기대 점수. 장비를 여러 개 끼면 하나씩 낀 효과를 더한 근삿값이다.
-export const expected = (row, gear) => [EMBLEMS[gear.emblem], ...gear.curios.map((c) => CURIOS[c])]
-  .reduce((sum, x) => sum + (x.at ? row[x.at] : 0), row[0]);
+export const bust = (row, gear) => row[(EMBLEMS[gear.emblem].base ?? 0) + 1];
+export const curioGain = (row, emblem, id) => {
+  const { at } = CURIOS[id];
+  if (!at) return 0;
+  const { base } = EMBLEMS[emblem];
+  return row[base ? base + at - 1 : at];
+};
+export const expected = (row, gear) => {
+  const e = EMBLEMS[gear.emblem];
+  return gear.curios.reduce((sum, c) => sum + curioGain(row, gear.emblem, c), row[e.base ?? 0] + (e.add ? row[e.add] : 0));
+};
 
 // 첫 2턴에만 붙는 배율
 export const earlyBonus = (gear) => gear.curios.reduce((m, c) => m + (CURIOS[c].early ?? 0), 1);

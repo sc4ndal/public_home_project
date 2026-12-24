@@ -1,5 +1,5 @@
 import { DICE, ORDER, PAIR, WHITE, countOf, deckKey, firstRoll, isDeck, owned, place, slotsFromKey, synergies } from './dice.js';
-import { CURIOS, EMBLEMS, NO_GEAR, SLOTS, earlyBonus, expected, isGear, putCurio } from './gear.js';
+import { CURIOS, EMBLEMS, NO_GEAR, SLOTS, STOPS, bust, curioGain, earlyBonus, expected, isGear, putCurio } from './gear.js';
 import { DECKS } from './decks.js';
 
 const $ = (id) => document.getElementById(id);
@@ -31,7 +31,7 @@ const saved = store.get('deck');
 let slots = fromHash() ?? (isDeck(saved) ? [...saved] : null);
 
 const savedGear = store.get('gear');
-let gear = isGear(savedGear) ? savedGear : { emblem: 'bedrock', curios: ['mech', 'none', 'none'] };
+let gear = isGear(savedGear) ? savedGear : { emblem: 'resound', curios: ['mech', 'none', 'none'] };
 
 const score = (key, g = gear) => expected(DECKS[key], g);
 const ranking = () => Object.keys(DECKS).sort((a, b) => score(b) - score(a));
@@ -116,13 +116,21 @@ function renderGear(key) {
     select.value = gear.curios[i];
     $(`curioEffect${i}`).textContent = CURIOS[gear.curios[i]].effect;
   });
-  $('gearNote').hidden = !EMBLEMS[gear.emblem].unknown;
+  $('gearNote').hidden = !EMBLEMS[gear.emblem].guess;
+
+  const stop = STOPS[gear.emblem] ?? STOPS.basic;
+  $('stops').replaceChildren(...[...stop.at, null].map((x, i) => {
+    const tr = el('tr');
+    tr.append(el('td', '', i === 5 ? '6개 모두 득점' : `${i + 1}개`), el('td', '', x ?? '다시 굴리기'));
+    return tr;
+  }));
+  $('stopTip').textContent = stop.tip;
 
   const early = earlyBonus(gear);
   $('early').hidden = early === 1;
   $('early').textContent = `버블 트랩으로 첫 2턴은 평균 ${Math.round(score(key) * early)}점이에요.`;
 
-  const gains = Object.values(CURIOS).filter((x) => x.at).map((x) => [x.name, DECKS[key][x.at]]);
+  const gains = Object.entries(CURIOS).filter(([, x]) => x.at).map(([id, x]) => [x.name, curioGain(DECKS[key], gear.emblem, id)]);
   gains.push([`${CURIOS.bubble.name} (첫 2턴만)`, score(key) * CURIOS.bubble.early]);
   gains.sort((a, b) => b[1] - a[1]);
   const max = gains[0][1];
@@ -234,7 +242,7 @@ function render() {
   $('dockEv').textContent = Math.round(ev);
   $('dockRank').textContent = `${rank}위`;
   $('rankOf').textContent = `덱 ${order.length}가지 중`;
-  $('bust').textContent = pct(DECKS[key][1]);
+  $('bust').textContent = pct(bust(DECKS[key], gear));
   const gap = Math.round(top) - Math.round(ev);
   $('gap').textContent = rank === 1 ? '가장 좋은 덱이에요' : gap ? `1위보다 ${gap}점 낮아요` : '1위와 거의 같아요';
 
@@ -245,11 +253,11 @@ function render() {
     $('swapBtn').onclick = () => setDeck(swap.next);
   }
 
-  $('synergy').replaceChildren(...synergies(slots).flatMap(([t, d]) => [el('dt', '', t), el('dd', '', d)]));
+  $('synergy').replaceChildren(...synergies(slots, gear.emblem === 'resound').flatMap(([t, d]) => [el('dt', '', t), el('dd', '', d)]));
 
-  const f = firstRoll(slots);
+  const f = firstRoll(slots, gear.emblem === 'resound');
   $('first').replaceChildren(...[
-    ['스트레이트', f.straight], ['같은 숫자 3개 이상', f.kind], ['쓰리 페어', f.pairs], ['1이나 5만', f.single], ['꽝', f.none],
+    ['스트레이트', f.straight], ['같은 숫자 3개 이상', f.kind], ...(gear.emblem === 'resound' ? [['페어', f.pair]] : [['쓰리 페어', f.pairs]]), ['1이나 5만', f.single], ['꽝', f.none],
   ].map(([t, v]) => {
     const li = el('li');
     const track = el('span', 'track');

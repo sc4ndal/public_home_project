@@ -57,9 +57,9 @@ export function place(slots, i, id) {
 }
 
 // 첫 굴림(6개)의 확률. 한 굴림은 위에서부터 한 칸에만 들어간다.
-export function firstRoll(slots) {
+export function firstRoll(slots, resound = false) {
   const p = slots.map((s) => DICE[s].p.map((x) => x / 100));
-  const out = { straight: 0, kind: 0, pairs: 0, single: 0, none: 0 };
+  const out = { straight: 0, kind: 0, pairs: 0, pair: 0, single: 0, none: 0 };
   const c = [0, 0, 0, 0, 0, 0];
   const v = [];
   const first = slots.indexOf(PAIR);
@@ -78,7 +78,8 @@ export function firstRoll(slots) {
     const mid = c[1] && c[2] && c[3] && c[4];
     if (mid && (c[0] || c[5])) out.straight += q;
     else if (c.some((x) => x >= 3)) out.kind += q;
-    else if (c.filter((x) => x === 2).length === 3) out.pairs += q;
+    else if (resound && c.includes(2)) out.pair += q;
+    else if (!resound && c.filter((x) => x === 2).length === 3) out.pairs += q;
     else if (c[0] || c[4]) out.single += q;
     else out.none += q;
   };
@@ -87,9 +88,10 @@ export function firstRoll(slots) {
 }
 
 // 덱에 든 주사위가 서로 어떻게 맞물리는지
-export function synergies(slots) {
+export function synergies(slots, resound = false) {
   const has = (x) => slots.includes(x);
   const s = [];
+  if (resound) s.push(['울림의 휘장', '페어도 고를 수 있어 한 번 굴릴 때 꽝이 적고, 6개를 다 써서 다시 굴리는 콤보로 이어 가기 쉬워요.']);
   if (has('e') && has('d')) s.push(['흑단목 + 인디고', '둘을 같이 고르면 개수가 짝수든 홀수든 항상 +10%예요.']);
   else if (has('e')) s.push(['흑단목', '짝수 개를 골라야 +10%예요. 인디고가 함께 있으면 홀수일 때도 받아요.']);
   else if (has('d')) s.push(['인디고', '홀수 개를 골라야 +10%예요. 흑단목이 함께 있으면 짝수일 때도 받아요.']);
@@ -97,9 +99,9 @@ export function synergies(slots) {
   if (lucky > 1) s.push([has('m') ? `민트 + 초록${lucky > 2 ? ' 2개' : ''}` : '초록 2개', '하나하나가 45% 이상 1이나 5로 나와요. 마지막까지 남겨 다시 굴리면 꽝이 줄어요.']);
   else if (has('m') || has('g')) s.push([has('m') ? '민트' : '초록', '1이나 5가 45% 안팎으로 나와요. 다른 주사위를 먼저 고르고 남겨 두세요.']);
   if (has('r')) s.push(['로즈 솔트', '1이나 5가 나오면 가장 먼저 고르세요. 싱글 1은 150점, 5는 100점이 돼요.']);
-  if (has('n')) s.push(['밤하늘', '2·3·4·6 트리플에 넣으면 +100점이에요. 222가 200점에서 300점이 돼요.']);
-  if (has('i')) s.push(['주철', '쓰리 페어나 같은 숫자 4개 이상에 넣어야 +50점이에요. 트리플에는 붙지 않아요.']);
-  if (has(PAIR)) s.push(['흑요석 2개', '함께 던지면 절반 넘게 같은 숫자가 나와서 트리플과 쿼드가 늘어요. 둘 다 남겨 같이 굴려야 효과를 받아요.']);
+  if (has('n')) s.push(['밤하늘', resound ? '2·3·4·6 페어나 트리플에 넣을 때마다 +100점이에요.' : '2·3·4·6 트리플에 넣으면 +100점이에요. 222가 200점에서 300점이 돼요.']);
+  if (has('i')) s.push(['주철', resound ? '페어에 넣으면 +50점이에요. 트리플에는 붙지 않아요.' : '쓰리 페어나 같은 숫자 4개 이상에 넣어야 +50점이에요. 트리플에는 붙지 않아요.']);
+  if (has(PAIR)) s.push(['흑요석 2개', `함께 던지면 절반 넘게 같은 숫자가 나와서 ${resound ? '페어가' : '트리플과 쿼드가'} 늘어요. 둘 다 남겨 같이 굴려야 효과를 받아요.`]);
   if (has('y')) s.push(['노랑', '첫 굴림에서 1이나 5면 남기고 다른 주사위를 고르세요. 다음 굴림에도 같은 숫자라 꽝이 없어요.']);
   if (!s.length) s.push(['하양만', '효과가 없는 덱이에요. 비교 기준으로 쓰세요.']);
   return s;
