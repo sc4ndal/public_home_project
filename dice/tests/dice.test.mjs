@@ -1,20 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DICE, ORDER, deckKey, slotsFromKey, firstRoll, synergies } from '../site/js/dice.js';
+import { DICE, ORDER, countOf, deckKey, firstRoll, isDeck, owned, place, slotsFromKey, synergies } from '../site/js/dice.js';
+import { CURIOS, EMBLEMS, NO_GEAR, earlyBonus, expected, isGear, putCurio } from '../site/js/gear.js';
 import { DECKS } from '../site/js/decks.js';
 
 test('주사위 확률의 합은 100%', () => {
   for (const [id, d] of Object.entries(DICE)) assert.ok(Math.abs(d.p.reduce((a, b) => a + b) - 100) < 1e-9, id);
 });
 
-test('특수 주사위 0~6개로 만든 모든 덱의 값이 있다', () => {
+test('초록 2개, 흑요석 세트까지 만들 수 있는 모든 덱의 값이 있다', () => {
   let n = 0;
-  for (let m = 0; m < 256; m++) {
-    const key = [...ORDER].filter((_, i) => (m >> i) & 1).join('');
+  for (const pair of ['', 'oo']) for (const green of ['', 'g', 'gg']) for (let m = 0; m < 128; m++) {
+    const others = [...'myeirnd'].filter((_, i) => (m >> i) & 1).join('');
+    const key = [...(others + green + pair)].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)).join('');
     if (key.length > 6) continue;
     n++;
     assert.equal(DECKS[key]?.length, 8, key);
     assert.equal(deckKey(slotsFromKey(key)), key);
+    assert.ok(isDeck(slotsFromKey(key).join('')));
     assert.ok(synergies(slotsFromKey(key)).length);
   }
   assert.equal(n, Object.keys(DECKS).length);
@@ -22,13 +25,42 @@ test('특수 주사위 0~6개로 만든 모든 덱의 값이 있다', () => {
 
 test('추천 1위 덱', () => {
   const best = Object.keys(DECKS).reduce((a, b) => (DECKS[b][0] > DECKS[a][0] ? b : a));
-  assert.equal(best, 'mgernd');
+  assert.equal(best, 'mggeoo');
+});
+
+test('어떤 덱에서 어느 칸을 바꿔도 만들 수 있는 덱이 된다', () => {
+  for (const key of Object.keys(DECKS)) for (let i = 0; i < 6; i++) for (const id of Object.keys(DICE)) {
+    const { next } = place(slotsFromKey(key), i, id);
+    assert.equal(next[i], id);
+    assert.ok(isDeck(next.join('')), `${key} ${i} ${id} -> ${next.join('')}`);
+    assert.ok(DECKS[deckKey(next)]);
+  }
+  assert.ok(!isDeck('omgewn') && !isDeck('mmgewn') && !isDeck('gggwww') && !isDeck('mg'));
+  assert.equal(owned('g'), 2);
+  assert.equal(countOf(place([...'mgernd'], 0, 'o').next, 'o'), 2);
 });
 
 test('첫 굴림: 확률의 합은 1, 일반 주사위 6개의 꽝은 1080/46656', () => {
-  for (const key of ['', 'mgernd']) {
+  for (const key of ['', 'mgernd', 'mggeoo']) {
     const f = firstRoll(slotsFromKey(key));
     assert.ok(Math.abs(Object.values(f).reduce((a, b) => a + b) - 1) < 1e-9);
   }
   assert.ok(Math.abs(firstRoll(slotsFromKey('')).none - 1080 / 46656) < 1e-9);
+});
+
+test('흑요석 세트를 넣으면 같은 숫자 3개 이상이 더 자주 나온다', () => {
+  assert.ok(firstRoll(slotsFromKey('oo')).kind > firstRoll(slotsFromKey('')).kind + 0.05);
+});
+
+test('장비: 점수가 줄지 않고, 같은 소장품은 한 번만 낀다', () => {
+  for (const [key, row] of Object.entries(DECKS)) {
+    assert.equal(expected(row, NO_GEAR), row[0]);
+    for (const x of [...Object.values(EMBLEMS), ...Object.values(CURIOS)]) if (x.at) assert.ok(row[x.at] >= 0, `${key} ${x.name}`);
+  }
+  let g = putCurio(NO_GEAR, 0, 'mech');
+  g = putCurio(g, 1, 'mech');
+  assert.deepEqual(g.curios, ['none', 'mech', 'none']);
+  assert.ok(isGear(g));
+  assert.ok(!isGear({ emblem: 'none', curios: ['mech', 'mech', 'none'] }) && !isGear({ emblem: 'x', curios: g.curios }) && !isGear(null));
+  assert.equal(earlyBonus(putCurio(g, 0, 'bubble')), 1.1);
 });

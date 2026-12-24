@@ -20,14 +20,51 @@
   <main id="top" class="wrap">
     <header class="head">
       <h1>주사위 덱 비교</h1>
-      <p>칸마다 주사위를 바꾸면 점수가 바로 다시 계산돼요.</p>
+      <p>추천 덱에서 시작해 칸마다 바꿔 보고, 마음에 드는 덱은 프리셋으로 저장하세요.</p>
     </header>
+
+    <section class="reco" aria-labelledby="rankTitle">
+      <h2 id="rankTitle">추천 덱 5개</h2>
+      <p class="sub">아래에서 고른 엠블럼과 소장품까지 넣어 계산한 순서예요. 누르면 내 덱에 들어가요.</p>
+      <ol id="ranking" class="ranking"></ol>
+    </section>
 
     <div class="layout">
       <section class="deck" aria-labelledby="deckTitle">
         <h2 id="deckTitle">내 덱</h2>
-        <div id="presets" class="chips" role="group" aria-label="덱 불러오기"></div>
+        <p id="status" class="status" role="status"></p>
         <ol id="slots" class="slots"></ol>
+        <h3>엠블럼과 소장품</h3>
+        <div class="gear">
+          <div class="gear-slot">
+            <label for="emblem">엠블럼</label>
+            <select id="emblem"></select>
+            <p id="emblemEffect" class="slot-effect"></p>
+          </div>
+          <div class="gear-slot">
+            <label for="curio0">소장품 1</label>
+            <select id="curio0"></select>
+            <p id="curioEffect0" class="slot-effect"></p>
+          </div>
+          <div class="gear-slot">
+            <label for="curio1">소장품 2 (운명 레벨 4부터)</label>
+            <select id="curio1"></select>
+            <p id="curioEffect1" class="slot-effect"></p>
+          </div>
+          <div class="gear-slot">
+            <label for="curio2">소장품 3 (운명 레벨 6부터)</label>
+            <select id="curio2"></select>
+            <p id="curioEffect2" class="slot-effect"></p>
+          </div>
+        </div>
+        <h3 id="presetTitle">프리셋</h3>
+        <form id="presetForm" class="preset-form">
+          <label for="presetName">지금 덱과 장비를 저장할 이름</label>
+          <input id="presetName" type="text" maxlength="20" autocomplete="off" placeholder="예: 안정형">
+          <button type="submit">저장</button>
+        </form>
+        <p id="presetEmpty" class="sub">저장한 프리셋이 없어요. 이 기기의 브라우저에만 저장돼요.</p>
+        <ul id="presets" class="presets" aria-labelledby="presetTitle"></ul>
       </section>
 
       <section class="result" aria-labelledby="resultTitle">
@@ -43,7 +80,9 @@
           <p>하나만 바꾼다면<b id="swapText"></b></p>
           <button id="swapBtn" type="button">바꾸기</button>
         </div>
-        <p class="note">매번 기대 점수가 가장 높은 선택을 했을 때의 평균이에요. 점수를 노려 더 굴리는 만큼 꽝도 나와요.</p>
+        <p id="early" class="sub" hidden></p>
+        <p id="gearNote" class="warn" hidden>페어 한 쌍이 몇 점인지 아직 몰라서, 울림의 휘장 효과는 점수에 넣지 않았어요.</p>
+        <p class="note">매번 기대 점수가 가장 높은 선택을 했을 때의 평균이에요. 장비를 여러 개 끼면 하나씩 낀 효과를 더한 근삿값이고, 꽝 확률은 장비가 없을 때 값이에요.</p>
       </section>
     </div>
 
@@ -55,35 +94,27 @@
       <section aria-labelledby="firstTitle">
         <h2 id="firstTitle">첫 굴림에 나올 확률</h2>
         <ul id="first" class="first"></ul>
+        <h2 class="next">이 덱에서 소장품이 더해 주는 점수</h2>
+        <ul id="gains" class="first"></ul>
       </section>
     </div>
-
-    <section aria-labelledby="rankTitle">
-      <h2 id="rankTitle">덱 순위 10위까지</h2>
-      <p class="sub">누르면 위 칸에 그 덱이 들어가요.</p>
-      <ol id="ranking" class="ranking"></ol>
-      <fieldset class="rules">
-        <legend>계산 규칙</legend>
-        <label><input type="checkbox" id="ruleHot" checked autocomplete="off"><span>6개가 모두 득점하면 6개를 다시 굴릴 수 있어요</span></label>
-        <label><input type="checkbox" id="ruleIron" autocomplete="off"><span>주철의 "페어"에 트리플도 들어가요</span></label>
-      </fieldset>
-    </section>
 
     <div class="cols">
       <section aria-labelledby="stopTitle">
         <h2 id="stopTitle">언제 멈출까</h2>
-        <p class="sub">지금 고를 수 있는 점수까지 더한 이번 턴 누적이 기준 이상이면, 득점 주사위를 다 고르고 멈추세요. 추천 1위 덱에 맞춘 간단한 기준이에요.</p>
+        <p class="sub">지금 고를 수 있는 점수까지 더한 이번 턴 누적이 기준 이상이면, 득점 주사위를 다 고르고 멈추세요. 추천 1위 덱에 반석의 휘장과 메카 모형을 낀 경우에 맞춘 간단한 기준이에요.</p>
         <table>
           <thead><tr><th scope="col">더 굴릴 때 남는 주사위</th><th scope="col">멈추는 점수</th></tr></thead>
           <tbody>
-            <tr><td>1~2개</td><td>300</td></tr>
-            <tr><td>3개</td><td>400</td></tr>
-            <tr><td>4개</td><td>600</td></tr>
-            <tr><td>5개</td><td>1300</td></tr>
+            <tr><td>1개</td><td>500</td></tr>
+            <tr><td>2개</td><td>450</td></tr>
+            <tr><td>3개</td><td>600</td></tr>
+            <tr><td>4개</td><td>1500</td></tr>
+            <tr><td>5개</td><td>4000</td></tr>
             <tr><td>6개 모두 득점</td><td>다시 굴리기</td></tr>
           </tbody>
         </table>
-        <p class="sub">1과 5만 나왔고 더 굴릴 거라면 하나만 고르세요. 이 기준만 따르면 추천 1위 덱은 평균 약 746점, 꽝은 14%예요.</p>
+        <p class="sub">1과 5만 나왔고 더 굴릴 거라면 하나만 고르세요. 흑단목이 있으면 흑단목부터, 흑요석은 마지막에 골라요. 이 기준만 따르면 평균 약 935점, 꽝은 15%예요.</p>
       </section>
       <section aria-labelledby="scoreTitle">
         <h2 id="scoreTitle">득점 규칙</h2>
@@ -104,7 +135,7 @@
     </div>
   </main>
   <footer class="wrap foot">
-    <p>득점이 하나도 없으면 그 턴은 0점으로 계산했어요. 상대 점수나 목표 점수에 따른 판단은 들어 있지 않아요.</p>
+    <p>상대의 남은 HP와 대결마다 다른 환경 효과는 계산에 들어 있지 않아요. 상대를 쓰러뜨릴 점수가 모였으면 바로 멈추세요.</p>
     <p><a href="../">다른 작업 보기</a></p>
   </footer>
   <div class="dock" aria-hidden="true"><span>기대 점수</span><b id="dockEv"></b><span id="dockRank"></span></div>
