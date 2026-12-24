@@ -3,18 +3,22 @@ import { GOLD, ORANGE } from './extra.js';
 import { ELIXIR, LAUREL } from './laurel.js';
 import { LIME, LIME_GOLD } from './lime.js';
 
-// 덱 열쇠 → decks.js 와 같은 자리의 값 15개, 이어서 빨간 열쇠가 더해 주는 점수 [기본, 울림의 휘장].
+// 덱 열쇠 → decks.js 와 같은 자리의 값 15개, 이어서 빨간 열쇠가 더해 주는 점수 [기본, 울림의 휘장],
+// 영약의 휘장 기대 점수, 나머지 소장품이 더해 주는 점수 [기본, 울림의 휘장] 6쌍과 흐르는 별빛.
 // 빨간 열쇠는 덱 8가지를 계산해 보니 흑금색이 있는지에 따라서만 달라져서 평균을 쓴다.
 // 회색과 보라는 점수에 영향이 없어 하양과 같다. 흑금색은 노랑이 없으면 정확한 값이고, 주황이나 노랑+흑금색이 든 덱은
 // 그 주사위 하나를 하양 대신 넣었을 때의 차이를 더한 근삿값이다.
+// 격려의 손, 에너지 결정체, 사냥 나팔, 불안정한 리듬, 진주 조개, 기울어진 균열: 덱 9가지를 6만 턴씩 굴려 낸 평균
+const MORE = { gold: [6, 4, 37, 76, 39, 42, 49, 99, 6, 13, 0, 58], plain: [6, 3, 31, 56, 36, 33, 47, 92, 14, 16, 0, 43] };
+
 const cache = new Map();
 const plus = (row, more, base) => row.map((x, i) => x + more[i] - base[i]);
 
-export const isEstimate = (key) => key.includes('a') || (/[bvu]/.test(key) && key.includes('y'));
+export const isEstimate = (key) => /[aj]/.test(key) || (/[bvu]/.test(key) && key.includes('y'));
 
 export function row(key) {
   if (cache.has(key)) return cache.get(key);
-  const base = key.replace(/[ablvpu]/g, '');
+  const base = key.replace(/[ablvpuj]/g, '');
   const plain = base.replace('y', '');
   let r = DECKS[base];
   if (key.includes('b')) r = base === plain ? GOLD[base] : plus(r, GOLD[plain], DECKS[plain]);
@@ -34,10 +38,16 @@ export function row(key) {
     const [ev, bad, rev, rbad] = LAUREL[plain];
     r = r.map((x, i) => x + ({ 0: ev, 1: bad, 8: rev, 9: rbad }[i] ?? d[i]) - d[i]);
   }
+  // 비취: 하양 대신 넣었을 때 늘어나는 점수 (덱 6가지를 계산한 평균)
+  if (key.includes('j')) {
+    const more = key.includes('oo') ? 39 : key.includes('b') ? 32 : 19;
+    r = r.map((x, i) => x + (i === 0 ? 14 : i === 8 ? more : 0));
+  }
   r = [...r, ...(key.includes('b') ? [54, 82] : [48, 64])];
   // 영약의 휘장: 계산해 둔 덱은 그 값, 나머지는 같은 종류의 덱에서 평균으로 늘어난 점수를 더한 어림값
   const same = key.replace(/[lp]/g, '');
-  r.push(ELIXIR.exact[same] ?? r[0] + ELIXIR.gain[key.includes('u') ? 'u' : key.includes('b') ? 'b' : '']);
+  r.push(ELIXIR.exact[same] ?? r[0] + ELIXIR.gain[key.includes('u') ? 'u' : key.includes('b') ? 'b' : ''] + (key.includes('j') ? 58 : 0));
+  r.push(...MORE[key.includes('b') ? 'gold' : 'plain'], key.includes('u') ? 124 : 91);
   cache.set(key, r);
   return r;
 }
@@ -45,5 +55,5 @@ export function row(key) {
 // 순위에 넣는 덱. 회색이나 보라가 든 덱은 하양으로 바꾼 덱과 점수가 같아 따로 세지 않는다.
 export const ALL = Object.keys(DECKS).flatMap((k) => {
   const [head, pair] = [k.replace('oo', ''), k.includes('oo') ? 'oo' : ''];
-  return ['', 'a', 'b', 'ab', 'v', 'av', 'bv', 'abv', 'u', 'au', 'vu', 'avu'].filter((x) => k.length + x.length <= 6).map((x) => head + x + pair);
+  return ['', 'a', 'b', 'ab', 'v', 'av', 'bv', 'abv', 'u', 'au', 'vu', 'avu'].flatMap((x) => [x, `${x}j`]).filter((x) => k.length + x.length <= 6).map((x) => head + x + pair);
 });
