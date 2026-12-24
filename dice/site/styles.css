@@ -152,8 +152,18 @@ th:last-child, td:last-child { text-align: right; }
   html { scroll-padding-bottom: 5rem; }
 }
 
-.have { margin-top: 12px; }
-.have summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
-.have div { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0 12px; }
-.have label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
-.have input { width: 20px; height: 20px; flex: none; }
+.have { margin-bottom: 1.5rem; padding: 0 1rem; background: var(--card); border: 1px solid var(--rule); border-radius: 14px; }
+.have[open] { padding-bottom: 1rem; }
+.have summary { min-height: 3.5rem; padding-block: 0.5rem; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 1rem; list-style: none; }
+.have summary::-webkit-details-marker { display: none; }
+.have summary::after { content: "펼치기"; flex: none; color: var(--accent); font-weight: 600; font-size: 0.9375rem; }
+.have[open] summary::after { content: "접기"; }
+.have summary b { display: block; }
+#ownCount { font-size: 0.875rem; color: var(--muted); }
+.have ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 0 1rem; }
+#ownDice { grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
+.have li { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-height: 2.875rem; }
+.have .check { flex: 1; min-height: 2.75rem; display: flex; align-items: center; gap: 0.625rem; cursor: pointer; }
+.have .check input { width: 1.25rem; height: 1.25rem; flex: none; accent-color: var(--accent); }
+.have li select { width: 5rem; min-height: 2.5rem; }
+.have select:disabled { opacity: 0.45; }

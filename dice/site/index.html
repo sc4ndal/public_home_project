@@ -24,6 +24,19 @@
       <p>추천 덱에서 시작해 칸마다 바꿔 보고, 마음에 드는 덱은 프리셋으로 저장하세요.</p>
     </header>
 
+    <details class="have">
+      <summary><span><b>갖고 있는 것</b><span id="ownCount"></span></span></summary>
+      <p class="sub">없는 것은 체크를 푸세요. 추천 덱과 순위를 가진 것만으로 다시 계산해요. 하양은 항상 있는 것으로 봐요.</p>
+      <h3>주사위</h3>
+      <ul id="ownDice"></ul>
+      <h3>엠블럼</h3>
+      <ul id="ownEmblems"></ul>
+      <h3>소장품</h3>
+      <ul id="ownCurios"></ul>
+      <p id="ownStatus" class="status" role="status"></p>
+      <button id="buildBest" class="fill-btn" type="button">가진 것으로 가장 좋은 덱 짜기</button>
+    </details>
+
     <section class="reco" aria-labelledby="rankTitle">
       <h2 id="rankTitle">추천 덱 5개</h2>
       <p class="sub">아래에서 고른 운명 레벨과 엠블럼에 맞춰, 가장 좋은 소장품까지 끼워 계산했어요. 누르면 소장품도 함께 들어가요.</p>
@@ -64,11 +77,6 @@
           </div>
         </div>
         <button id="fillCurios" class="fill-btn" type="button">이 덱에 맞는 소장품으로 채우기</button>
-        <details class="have">
-          <summary>갖고 있는 소장품 고르기</summary>
-          <p class="sub">체크를 풀면 추천에서 빠져요.</p>
-          <div id="have"></div>
-        </details>
         <p class="sub">운명 레벨 4부터는 휘장 Lv.2 효과까지 넣어 계산해요. Lv.3에서 더 붙는 효과는 아직 넣지 않았어요.</p>
         <h3 id="presetTitle">프리셋</h3>
         <form id="presetForm" class="preset-form">
@@ -115,6 +123,7 @@
         <ul id="first" class="first"></ul>
         <h2 class="next">이 덱에서 소장품이 더해 주는 점수</h2>
         <ul id="gains" class="first"></ul>
+        <p id="noGains" class="sub" hidden>가진 소장품 중에는 점수를 더해 주는 것이 없어요.</p>
       </section>
     </div>
 

@@ -23,7 +23,23 @@ export const DICE = {
 export const ORDER = 'mygeirndabvupljo'; // decks.js 열쇠의 글자 순서
 export const PAIR = 'o'; // 꼭 2개를 함께 넣는 주사위
 export const LEGENDS = ['b', 'u']; // 전설은 한 덱에 하나만
-export const owned = (id) => (id === WHITE ? 6 : id === 'g' || id === 'l' || id === PAIR ? 2 : 1);
+// 한 덱에 넣을 수 있는 최대 개수와, 갖고 있는 개수
+export const most = (id) => (id === WHITE ? 6 : LEGENDS.includes(id) ? 1 : id === PAIR ? 2 : 3);
+export const HAVE = Object.fromEntries([...ORDER].map((id) => [id, id === 'g' || id === 'l' || id === PAIR ? 2 : 1]));
+let have = { ...HAVE };
+export const owned = (id) => (id === WHITE ? 6 : have[id]);
+export const setHave = (next) => {
+  for (const id of ORDER) {
+    const n = next?.[id];
+    have[id] = Number.isInteger(n) && n >= 0 && n <= most(id) && !(id === PAIR && n === 1) ? n : HAVE[id];
+  }
+  return { ...have };
+};
+// 갖고 있지 않은 주사위는 하양으로 바꾼다
+export const trim = (slots) => {
+  const used = {};
+  return slots.map((c) => ((used[c] = (used[c] ?? 0) + 1) > owned(c) ? WHITE : c));
+};
 export const countOf = (slots, id) => slots.filter((s) => s === id).length;
 
 export const deckKey = (slots) => [...ORDER].map((c) => c.repeat(countOf(slots, c))).join('');
@@ -34,7 +50,7 @@ export const slotsFromKey = (key) => {
 
 // 주소나 저장된 값에서 읽은 글자 6개가 만들 수 있는 덱인지
 export const isDeck = (s) => typeof s === 'string' && s.length === 6
-  && [...s].every((c) => Object.hasOwn(DICE, c) && countOf([...s], c) <= owned(c))
+  && [...s].every((c) => Object.hasOwn(DICE, c) && countOf([...s], c) <= most(c))
   && countOf([...s], PAIR) !== 1 && LEGENDS.filter((c) => s.includes(c)).length < 2;
 
 // i번 칸에 id 를 넣은 덱. 가진 수를 넘으면 그 주사위가 있던 칸과 맞바꾸고, 흑요석은 짝까지 함께 넣고 뺀다.
