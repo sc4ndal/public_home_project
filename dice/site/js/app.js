@@ -33,7 +33,10 @@ const saved = store.get('deck');
 let slots = fromHash() ?? (isDeck(saved) ? [...saved] : null);
 
 const savedGear = store.get('gear');
-let gear = normal(isGear(savedGear) ? savedGear : { ...NO_GEAR, emblem: 'resound' });
+// 휘장이 레벨 3인 것을 화면으로 확인했다: 예전에 저장한 운명 레벨을 한 번만 올린다
+if (isGear(savedGear) && savedGear.fate < 6 && !store.get('fateSet')) savedGear.fate = 6;
+store.set('fateSet', 1);
+let gear = normal(isGear(savedGear) ? savedGear : { ...NO_GEAR, emblem: 'resound', fate: 6 });
 // 갖고 있지 않은 소장품은 추천에서 뺀다
 const savedSkip = store.get('skip');
 // 보상 화면에서만 본 소장품은 처음에 없는 것으로 둔다
@@ -212,8 +215,9 @@ function renderGear(key) {
     $(`curioIcon${i}`).replaceChildren(icon(i < open ? gear.curios[i] : 'none'));
     $(`curioEffect${i}`).textContent = i >= open ? `운명 레벨 ${i === 1 ? 4 : 6}에 열려요.` : CURIOS[gear.curios[i]].effect;
   });
-  $('gearNote').hidden = !(EMBLEMS[gear.emblem].guess || EMBLEMS[gear.emblem].elixir);
-  $('gearNote').textContent = EMBLEMS[gear.emblem].elixir
+  const note = { ensemble: '트리플도 득점하는 것으로 계산했어요. 득점 규칙 화면에는 싱글과 스트레이트만 보여서, 트리플이 안 되면 점수는 400점쯤 낮아져요.', flare: '상대가 턴마다 4번 던지고, 에너지 7이 된 다음 굴림부터 화염 상태가 된다고 보고 여러 턴의 평균을 냈어요.' }[gear.emblem];
+  $('gearNote').hidden = !(note || EMBLEMS[gear.emblem].guess || EMBLEMS[gear.emblem].elixir);
+  $('gearNote').textContent = note ? note : EMBLEMS[gear.emblem].elixir
     ? '영약의 휘장은 피해 100을 100점으로 쳐서 더한 값이에요. 일부 덱만 따로 계산했고 나머지는 어림값이에요.'
     : '페어 점수는 게임 화면 값이에요. 노랑·주황·비취가 든 덱의 점수와 소장품 효과는 근삿값이에요.';
 
@@ -231,6 +235,7 @@ function renderGear(key) {
 
   const gains = Object.entries(CURIOS).filter(([id, x]) => x.at && !skip.includes(id) && curioGain(row(key), gear.emblem, id) > 0).map(([id, x]) => [x.name, curioGain(row(key), gear.emblem, id), id]);
   if (!skip.includes('bubble')) gains.push([`${CURIOS.bubble.name} (첫 2턴만)`, score(key) * CURIOS.bubble.early, 'bubble']);
+  if (!skip.includes('ship')) gains.push([`${CURIOS.ship.name} (도전에 1번만)`, CURIOS.ship.once[gear.emblem === 'resound' ? 1 : 0], 'ship']);
   if (!skip.includes('pan')) gains.push([`${CURIOS.pan.name} (HP가 밀릴 때만)`, score(key) * CURIOS.pan.behind, 'pan']);
   $('noGains').hidden = gains.length > 0;
   gains.sort((a, b) => b[1] - a[1]);
@@ -350,7 +355,8 @@ function render() {
   $('dockEv').textContent = Math.round(ev);
   $('dockRank').textContent = `${rank}위`;
   $('rankOf').textContent = `덱 ${order.length}가지 중`;
-  $('bust').textContent = pct(bust(row(key), gear));
+  const bad = bust(row(key), gear);
+  $('bust').textContent = bad === null ? '계산 안 함' : pct(bad);
   const gap = Math.round(top) - Math.round(ev);
   $('gap').textContent = rank === 1 ? '가장 좋은 덱이에요' : gap ? `1위보다 ${gap}점 낮아요` : '1위와 거의 같아요';
 

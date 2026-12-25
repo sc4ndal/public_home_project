@@ -38,7 +38,7 @@ test('어떤 덱에서 어느 칸을 바꿔도 만들 수 있는 덱이 된다',
     const { next } = place(slotsFromKey(key), i, id);
     assert.equal(next[i], id);
     assert.ok(isDeck(next.join('')), `${key} ${i} ${id} -> ${next.join('')}`);
-    assert.equal(row(deckKey(next)).length, 45);
+    assert.equal(row(deckKey(next)).length, 50);
     assert.ok(row(deckKey(next)).every(Number.isFinite), deckKey(next));
   }
   assert.ok(!isDeck('omgewn') && !isDeck('mmmmwn') && !isDeck('ggggww') && !isDeck('mg'));
@@ -81,9 +81,13 @@ test('장비: 점수가 줄지 않고, 같은 소장품은 한 번만 낀다', (
     const [lv1, lv2] = [3, 4].map((fate) => expected(row('mggboo'), { ...NO_GEAR, emblem: e, fate }));
     assert.ok(lv2 > lv1, e);
   }
+  const best = (emblem) => ALL.reduce((a, b) => (expected(row(b), { ...NO_GEAR, emblem }) > expected(row(a), { ...NO_GEAR, emblem }) ? b : a));
+  assert.equal(best('ensemble'), 'mggsxx');
+  assert.equal(best('flare'), 'mggboo');
+  assert.ok(curioGain(row('mggboo'), 'flare', 'shell') > 0 && curioGain(row('mggboo'), 'resound', 'shell') === 0);
   const top = { ...NO_GEAR, emblem: 'resound', fate: 6 };
-  assert.deepEqual(recommend(row('mggboo'), top).curios, ['candy', 'cook', 'rhythm']);
-  assert.deepEqual(recommend(row('mggboo'), top, [], ['rhythm', 'candy', 'cook']).curios, ['alarm', 'key', 'mech']);
+  assert.deepEqual(recommend(row('mggboo'), top).curios, ['candy', 'cook', 'mini']);
+  assert.deepEqual(recommend(row('mggboo'), top, [], ['rhythm', 'candy', 'cook', 'mini']).curios, ['alarm', 'key', 'mech']);
   assert.equal(recommend(row('mggboo'), { ...top, emblem: 'elixir' }).curios[0], 'starlight');
   assert.equal(curioGain(row('mggboo'), 'resound', 'starlight'), 0);
   assert.deepEqual(normal({ emblem: 'none', curios: ['mech', 'key', 'sword'], fate: 1 }).curios, ['mech', 'none', 'none']);
@@ -103,18 +107,18 @@ test('성흔은 전설이라 하나만 들어가고, 아이콘이 모두 있다'
 });
 
 test('가진 주사위와 개수로만 덱을 만든다', () => {
-  assert.equal(ALL.filter((k) => !/[szk]|yy/.test(k)).length, 5376);
+  assert.equal(ALL.filter((k) => !/[szkxf]|yy/.test(k)).length, 5376);
   assert.equal(new Set(ALL).size, ALL.length);
   const none = Object.fromEntries([...ORDER].map((c) => [c, 0]));
   assert.deepEqual(decksFrom(none), ['']);
   const some = setHave({ ...none, m: 3, n: 2, b: 1, u: 1, o: 2 });
   for (const k of decksFrom(some)) {
-    assert.ok(isDeck(slotsFromKey(k).join('')) && row(k).length === 45 && row(k).every(Number.isFinite), k);
+    assert.ok(isDeck(slotsFromKey(k).join('')) && row(k).length === 50 && row(k).every(Number.isFinite), k);
     assert.ok([...k].every((c) => countOf([...k], c) <= owned(c)), k);
   }
   assert.ok(decksFrom(some).includes('mmmboo') && row('mmmboo')[8] > row('mboo')[8]);
   assert.equal(trim([...'mggboo']).join(''), 'mwwboo');
-  const big = decksFrom(Object.fromEntries([...ORDER].map((c) => [c, 'bus'.includes(c) ? 1 : 'otqx'.includes(c) ? 2 : 3])));
+  const big = decksFrom(Object.fromEntries([...ORDER].map((c) => [c, 'busf'.includes(c) ? 1 : 'otqx'.includes(c) ? 2 : 3])));
   assert.ok(big.every((k) => row(k).every(Number.isFinite)));
   setHave(null);
 });

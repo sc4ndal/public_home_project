@@ -2,6 +2,7 @@ import { HAVE, LEGENDS, ORDER, PAIRS } from './dice.js';
 import { DECKS } from './decks.js';
 import { GOLD, ORANGE } from './extra.js';
 import { ELIXIR, LAUREL } from './laurel.js';
+import { ENSEMBLE, FLARE } from './ensemble.js';
 import { LEVEL2 } from './level2.js';
 import { LIME, LIME_GOLD } from './lime.js';
 import { LAPIS, LAPIS_GOLD, STIGMA } from './stigma.js';
@@ -23,16 +24,32 @@ const plus = (row, more, base) => row.map((x, i) => x + more[i] - base[i]);
 const extra = (key) => [...ORDER].find((c) => key.split(c).length - 1 > (c === 'g' || PAIRS.includes(c) ? 2 : 1));
 // 같은 주사위 여러 개를 직접 계산한 덱 [기본, 울림의 휘장]
 const TWINS = { mmgboo: [1213, 2223], gggboo: [1191, 2170], mmggoo: [930, 1912], mmmboo: [1233, 2276], mm: [700, 1149] };
-export const isEstimate = (key) => extra(key) || /[ajktqx]/.test(key) || (/[bvusz]/.test(key) && key.includes('y')) || (key.includes('z') && /[vus]/.test(key));
+export const isEstimate = (key) => extra(key) || /[ajktqxf]/.test(key) || (/[bvusz]/.test(key) && key.includes('y')) || (key.includes('z') && /[vus]/.test(key));
 
 // 자수정 I·II 와 연보라 2개: 하양 2개 대신 넣었을 때 줄어드는 점수 [기본, 울림] (덱 10가지씩 계산한 평균)
 // 차례대로 그냥, 흑금색, 흑요석, 흑요석+흑금색이 든 덱
 const LOSS = { tt: [[32, 43], [60, 60], [39, 107], [69, 113]], qq: [[27, 37], [52, 53], [33, 92], [55, 90]], xx: [[20, 30], [39, 45], [25, 60], [41, 66]] };
 
+const full = new Map();
+// 이어서 미니어처 월드 [기본, 울림], 군무의 휘장 [기대 점수, 무효 확률], 불꽃의 휘장 기대 점수
 export function row(key) {
+  if (full.has(key)) return full.get(key);
+  const r = core(key);
+  const count = (c) => key.split(c).length - 1;
+  const x = [1, ...[...ENSEMBLE.kinds].map(count), count('oo'), count('xx'), count('tt'), count('qq')];
+  const dot = (w) => x.reduce((sum, v, i) => sum + v * w[i], 0);
+  const [ens, bad] = ENSEMBLE.exact[key.replace(/[lpch]/g, '')] ?? [dot(ENSEMBLE.w), Math.min(1, Math.max(0, dot(ENSEMBLE.b)))];
+  // 용암, 마노, 석회암은 하양 대신 넣어 계산한 차이
+  const flare = FLARE[key.replace(/[lp]/g, '')] ?? 130 + 1.4 * r[0] + 83 * count('f') + 30 * count('h') + 20 * count('c');
+  const all = [...r, r[0] * 0.05, r[8] * 0.05, ens, bad, flare];
+  full.set(key, all);
+  return all;
+}
+
+function core(key) {
   if (cache.has(key)) return cache.get(key);
   for (const [pair, loss] of Object.entries(LOSS)) if (key.includes(pair)) {
-    const r = [...row(key.replace(pair, ''))];
+    const r = [...core(key.replace(pair, ''))];
     const [basic, resound] = loss[(key.includes('oo') ? 2 : 0) + (key.includes('b') ? 1 : 0)];
     r[0] -= basic;
     r[8] -= resound;
@@ -43,8 +60,8 @@ export function row(key) {
   const c = extra(key);
   if (c) {
     // 하나 더 넣을 때 앞의 하나와 같은 비율로 늘어난다고 본다
-    const one = row(key.replace(c, ''));
-    const two = row(key.replace(c, '').replace(c, ''));
+    const one = core(key.replace(c, ''));
+    const two = core(key.replace(c, '').replace(c, ''));
     const r = [...one];
     for (const i of [0, 8]) r[i] = TWINS[key]?.[i / 8] ?? one[i] ** 2 / two[i];
     for (const i of [1, 9]) r[i] = Math.min(1, Math.max(0, 2 * one[i] - two[i]));
@@ -52,7 +69,7 @@ export function row(key) {
     cache.set(key, r);
     return r;
   }
-  const base = key.replace(/[ablvpujszkc]/g, '');
+  const base = key.replace(/[ablvpujszkcfh]/g, '');
   const plain = base.replace('y', '');
   let r = DECKS[base];
   if (key.includes('b')) r = base === plain ? GOLD[base] : plus(r, GOLD[plain], DECKS[plain]);
@@ -83,6 +100,8 @@ export function row(key) {
     const [ev, bad, rev, rbad] = (gold ? LAPIS_GOLD : LAPIS)[plain];
     r = r.map((x, i) => x + ({ 0: ev, 1: bad, 8: rev, 9: rbad }[i] ?? d[i]) - d[i]);
   }
+  // 용암: 덱 6가지
+  if (key.includes('f')) r = r.map((x, i) => x + (i === 0 ? 60 : i === 8 ? (key.includes('oo') ? 182 : 118) : 0));
   // 비취: 하양 대신 넣었을 때 늘어나는 점수 (덱 6가지를 계산한 평균)
   if (key.includes('j')) {
     const more = key.includes('oo') ? 39 : key.includes('b') ? 32 : 19;
@@ -94,13 +113,13 @@ export function row(key) {
   }
   r = [...r, ...(key.includes('b') ? [54, 82] : [48, 64])];
   // 영약의 휘장: 계산해 둔 덱은 그 값, 나머지는 같은 종류의 덱에서 평균으로 늘어난 점수를 더한 어림값
-  const same = key.replace(/[lpc]/g, '');
+  const same = key.replace(/[lpch]/g, '');
   r.push(ELIXIR.exact[same] ?? r[0] + ELIXIR.gain[LEGENDS.find((l) => key.includes(l)) ?? ''] + (key.includes('j') ? 58 : 0) + (key.includes('k') ? 96 : 0));
   r.push(...MORE[key.includes('b') ? 'gold' : 'plain'], key.includes('u') ? 124 : 91);
   // 휘장 레벨 2: 반석, 울림
   const n = (c) => key.split(c).length - 1;
   const x = [1, n('m'), n('g'), n('e'), n('i'), n('r'), n('n'), n('d'), n('oo'), n('b'), n('v'), n('u'), n('oo') * n('b')];
-  const plainKey = key.replace(/[lpyajszkc]/g, '');
+  const plainKey = key.replace(/[lpyajszkcfh]/g, '');
   for (const { w, exact } of [LEVEL2.bedrock, LEVEL2.resound]) r.push(exact[plainKey] ?? x.reduce((sum, v, i) => sum + v * w[i], 0));
   // 무지개 사탕: 덱 9가지를 6만 턴씩 굴려 센 횟수 × 30점에 맞춘 식
   r.push(33 + 0.034 * r[0], 0.111 * r[8]);
@@ -116,11 +135,11 @@ export function row(key) {
 }
 
 // 갖고 있는 주사위로 만들 수 있는 덱. 회색이나 보라가 든 덱은 하양으로 바꾼 덱과 점수가 같아 따로 세지 않는다.
-// 석회암도 하양과 같고, 자수정과 연보라는 계산한 덱마다 하양보다 낮아 세지 않는다.
+// 석회암과 마노도 불꽃의 휘장이 아니면 하양과 같고, 자수정 II 와 연보라는 계산한 덱마다 하양보다 낮아 세지 않는다.
 export function decksFrom(have) {
   let keys = [''];
   for (const c of ORDER) {
-    if ('pltcqx'.includes(c)) continue;
+    if ('pltchq'.includes(c)) continue;
     const next = [];
     for (const k of keys) {
       if (LEGENDS.includes(c) && LEGENDS.some((l) => k.includes(l))) { next.push(k); continue; }
