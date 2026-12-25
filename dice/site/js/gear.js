@@ -6,8 +6,17 @@ export const EMBLEMS = {
   bedrock: { name: '반석의 휘장', effect: '싱글 1의 기본 점수 +50, 싱글 5의 기본 점수 +25.', more: '주사위 4개 이상으로 된 조합은 기본 점수 +20%.', add: 2, up: 31 },
   resound: { name: '울림의 휘장', effect: '같은 숫자 2개(페어)로도 득점해요. 대신 같은 숫자 4개 이상과 쓰리 페어는 무효예요.', more: '한 번에 페어를 2개 이상 고르면 그 페어의 기본 점수 +10%.', base: 8, up: 32, guess: true },
   elixir: { name: '영약의 휘장', effect: '턴마다 2·3·4·6 중 하나가 영약 숫자가 돼요. 싱글로도 고를 수 있고(0점), 고른 1개마다 상대에게 피해 100. 턴마다 3회. Lv.2 기준이에요.', elixir: true },
-  // wait: 짧은 스트레이트의 점수를 몰라 아직 계산하지 못한다
-  ensemble: { name: '군무의 휘장', effect: '스트레이트가 3개부터 득점하고 기본 점수 +20%. 대신 쓰리 페어와 같은 숫자 4개 이상은 무효예요.', wait: true },
+  // own: 기대 점수가 있는 자리, bust: 무효 확률의 자리, gain: 기대 점수 v 일 때 소장품이 더해 주는 점수 (덱 2~3가지에 맞춘 식)
+  ensemble: {
+    name: '군무의 휘장', own: 47, bust: 48,
+    effect: '스트레이트가 3개부터 득점하고(3개 600, 4개 750, 5개 900, 6개 1250점) 기본 점수 +20%. 대신 쓰리 페어와 같은 숫자 4개 이상은 무효예요. Lv.2 기준이에요.',
+    gain: { mech: (v) => v * 0.031, sword: (v) => v * 0.023, bike: (v) => v * 0.055, alarm: () => 0, crystal: () => 0, key: () => 64, candy: (v) => v * 0.068, amber: () => 15, scout: () => 10, tube: (v) => v * 0.022, cook: (v) => v * 0.12 - 50, prism: () => 8, mini: (v) => v * 0.05 },
+  },
+  flare: {
+    name: '불꽃의 휘장', own: 49, bust: null,
+    effect: '던질 때마다 고열 에너지 +1, 상대가 2번 던질 때마다 +1. 무효면 절반을 잃어요. 7이 되면 화염 상태가 되어 던질 때마다 숫자 합 × 20점을 받고 점수가 20% 늘어요. 결산하거나 무효가 되면 끝나요. Lv.3 기준이에요.',
+    gain: { mech: () => 44, sword: () => 38, bike: () => 3, alarm: (v) => v * 0.027, candy: (v) => v * 0.057, tube: () => 33, cook: (v) => v * 0.1 - 16, mini: (v) => v * 0.05, shell: () => 80 },
+  },
 };
 export const CURIOS = {
   none: { name: '비움', effect: '' },
@@ -24,13 +33,15 @@ export const CURIOS = {
   pearl: { name: '진주 조개', effect: '주사위 4개 이상인 스트레이트를 고르면 +150점. 턴마다 1번.', at: 26 },
   rift: { name: '기울어진 균열', effect: '페어를 한 번에 2개 이상 고르면 +150점. 턴마다 1번. 울림의 휘장에서만 계산했어요.', at: 28 },
   starlight: { name: '흐르는 별빛', effect: '한 턴에 영약의 휘장 효과가 2번 나오면 +150점.', at: 30 },
-  shell: { name: '정체된 껍데기', effect: '화염 상태에서 다시 던질 때마다 +75점. 화염 상태가 되는 휘장 정보가 없어 점수에 넣지 않았어요.' },
+  shell: { name: '정체된 껍데기', effect: '화염 상태에서 다시 던질 때마다 +75점. 불꽃의 휘장에서만 쓸모가 있어요.', at: 50 },
   candy: { name: '무지개 사탕', effect: '주사위를 던질 때마다 +30점. 많이 굴리는 덱일수록 좋아요.', at: 33 },
   amber: { name: '곤충 호박석', effect: '결산할 때 고르지 않은 주사위가 정확히 3개면 +150점.', at: 35 },
   scout: { name: '자율 메카스카우트', effect: '결산할 때 점수가 900점 미만이면 +150점.', at: 37 },
   tube: { name: '악몽 튜브', effect: '무효가 돼도 이번 턴 점수의 15%를 지켜요.', at: 39 },
   cook: { name: '요리 에코', effect: '결산할 때 점수가 1200점을 넘으면 그 점수의 10%를 더 받아요.', at: 41 },
   prism: { name: '프리즘 파편', effect: '이번 턴에 고른 숫자가 모두 홀수면 결산할 때 +120점.', at: 43 },
+  mini: { name: '미니어처 월드', effect: '얻는 모든 점수 +5%.', at: 45 },
+  ship: { name: '우인의 배', effect: '주사위 1개만 남기고 던지면 +450점. 도전마다 1번이에요.', once: [21, 24] },
   pan: { name: '휴대용 조리 도구', effect: '우리 HP 비율이 상대보다 낮으면 얻는 모든 점수 +10%.', behind: 0.1 },
   bubble: { name: '버블 트랩', effect: '도전마다 첫 2턴 동안 얻는 점수 +10%.', early: 0.1 },
   star: { name: '별의 소리 모조품', effect: '아군 HP +400. 점수는 그대로예요.' },
@@ -45,6 +56,14 @@ export const STOPS = {
     at: [900, 1400, 4500, null, null],
     tip: '6개를 모두 쓸 수 있으면 다 고르고, 아니면 한두 개만 골라 나머지를 다시 굴리세요. 흑요석 2개만 남았다면 4500점까지는 더 굴려도 좋아요. 메카 모형을 낀 1위 덱에 맞춘 기준이에요.',
   },
+};
+STOPS.ensemble = {
+  at: [1000, 900, 2700, 10000, null],
+  tip: '성흔이 아직 1을 임의의 숫자로 쓰지 않았을 때의 기준이에요. 이미 썼다면 1000, 850, 2400점으로 낮추세요. 소장품 없이 군무의 휘장 1위 덱에 맞췄어요.',
+};
+STOPS.flare = {
+  at: [900, 900, 2500, 4000, null],
+  tip: '에너지가 적을 때의 기준이에요. 에너지가 6이면 1~2개 남았을 때 바로, 3개는 800점, 4개는 1300점부터 멈추세요. 화염 상태에서는 1~2개 1400점, 3개 4200점, 4개 8000점까지 더 굴려도 좋아요. 추천 1위 덱에 맞췄어요.',
 };
 export const SLOTS = 3;
 // 운명 레벨이 오르면 소장품 칸이 열린다
@@ -73,10 +92,15 @@ export function recommend(row, gear, keep = [], skip = []) {
 }
 
 // 턴당 기대 점수. 장비를 여러 개 끼면 하나씩 낀 효과를 더한 근삿값이다.
-export const bust = (row, gear) => row[(EMBLEMS[gear.emblem].base ?? 0) + 1];
+export const bust = (row, gear) => {
+  const e = EMBLEMS[gear.emblem];
+  return e.bust === null ? null : row[e.bust ?? (e.base ?? 0) + 1];
+};
 export const curioGain = (row, emblem, id) => {
   const { at } = CURIOS[id];
   if (!at) return 0;
+  const { own, gain } = EMBLEMS[emblem];
+  if (gain?.[id]) return Math.max(0, gain[id](row[own] ?? 0));
   const { base } = EMBLEMS[emblem];
   if (id === 'starlight') return EMBLEMS[emblem].elixir ? row[at] ?? 0 : 0;
   if (at >= 15) return row[base ? at + 1 : at] ?? 0;
@@ -85,7 +109,7 @@ export const curioGain = (row, emblem, id) => {
 export const expected = (row, gear) => {
   const e = EMBLEMS[gear.emblem];
   const up = e.up && emblemLevel(gear.fate ?? 1) > 1 ? row[e.up] ?? 0 : 0; // 휘장 레벨 2
-  const start = up + (e.elixir ? row[17] : row[e.base ?? 0] + (e.add ? row[e.add] : 0));
+  const start = up + (e.own ? row[e.own] : e.elixir ? row[17] : row[e.base ?? 0] + (e.add ? row[e.add] : 0));
   return gear.curios.reduce((sum, c) => sum + curioGain(row, gear.emblem, c), start);
 };
 

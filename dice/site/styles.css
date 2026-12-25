@@ -193,3 +193,5 @@ th:last-child, td:last-child { text-align: right; }
 .die-c { --c: oklch(88% 0.012 95); --pip: oklch(62% 0.01 95); }
 .die-q { --c: oklch(80% 0.05 310); --pip: oklch(24% 0.02 300); }
 .die-x { --c: linear-gradient(135deg, oklch(45% 0.24 275), oklch(56% 0.25 320)); --pip: oklch(99% 0.01 300); }
+.die-f { --c: linear-gradient(135deg, oklch(66% 0.22 45), oklch(48% 0.21 27)); --pip: oklch(92% 0.12 90); }
+.die-h { --c: oklch(60% 0.23 28); --pip: oklch(94% 0.03 80); }
