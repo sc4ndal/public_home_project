@@ -23,19 +23,25 @@ export const DICE = {
   q: { name: '연보라', grade: '희귀', effect: '2개를 장착하면 둘의 합이 반드시 7이 돼요. 2개가 한 세트예요.', p: fair },
   z: { name: '청금색 II', grade: '희귀', effect: '고르면 나온 숫자 × 6점을 더 받아요. 영약 숫자가 나오면 × 12점이에요.', p: fair },
   f: { name: '용암', grade: '전설', effect: '고르면 +75점. 불꽃의 휘장에서는 고열 에너지 +1, 화염 상태면 +125점을 더 받아요.', p: fair },
+  G: { name: '순금', grade: '전설', effect: '2가 나오면 싱글 50점으로 고를 수 있어요. 수익 표식이 있으면 고를 때마다 표식 수 × 50점을 더 받아요.', p: fair },
   h: { name: '마노 II', grade: '희귀', effect: '화염 상태에서 고르면 숫자 × 20만큼 바로 피해를 줘요. 불꽃의 휘장이 없으면 하양과 같아요.', p: fair },
+  A: { name: '마노 I', grade: '특수', effect: '화염 상태에서 고르면 숫자 × 25만큼 바로 피해를 줘요. 불꽃의 휘장이 없으면 하양과 같아요.', p: fair },
+  P: { name: '오팔린 II', grade: '희귀', effect: '화염 상태에서 고르면 숫자 × 75만큼 HP를 회복해요. 점수는 하양과 같아요.', p: fair },
+  D: { name: '다이아 I', grade: '특수', effect: '수익 표식이 2개 이상이고 이 주사위만 던지면 반드시 1이나 5가 나와요. 불야의 휘장이 없으면 하양과 같아요.', p: fair },
+  E: { name: '다이아 II', grade: '희귀', effect: '수익 표식이 2개 이상이고 이 주사위만 던지면 반드시 홀수가 나와요. 불야의 휘장이 없으면 하양과 같아요.', p: fair },
+  T: { name: '황옥 II', grade: '희귀', effect: '수익 표식이 1개 이상일 때 2가 나오면 싱글(0점)로 고를 수 있어요. 불야의 휘장이 없으면 하양과 같아요.', p: fair },
   x: { name: '자수정 I', grade: '공명', effect: '2개를 장착하면 50% 확률로 서로 바로 옆 숫자가 나와요. 2개가 한 세트예요.', p: fair },
   t: { name: '자수정 II', grade: '공명', effect: '2개를 장착하면 둘이 반드시 서로 다른 숫자가 나와요. 2개가 한 세트예요.', p: fair },
   o: { name: '흑요석', grade: '공명', effect: '2개를 장착하면 50% 확률로 둘이 같은 숫자가 나와요. 2개가 한 세트예요.', p: fair },
   w: { name: '하양', grade: '기본', effect: '효과가 없는 것으로 계산했어요.', p: fair },
 };
-export const ORDER = 'mygeirndabvusfplchjkzqxto'; // decks.js 열쇠의 글자 순서
+export const ORDER = 'mygeirndabvusfGplchAPDETjkzqxto'; // decks.js 열쇠의 글자 순서
 export const PAIR = 'o';
 export const PAIRS = ['o', 't', 'q', 'x']; // 꼭 2개를 함께 넣는 주사위
-export const LEGENDS = ['b', 'u', 's', 'f']; // 전설은 한 덱에 하나만
+export const LEGENDS = ['b', 'u', 's', 'f', 'G']; // 전설은 한 덱에 하나만
 // 한 덱에 넣을 수 있는 최대 개수와, 갖고 있는 개수
 export const most = (id) => (id === WHITE ? 6 : LEGENDS.includes(id) ? 1 : PAIRS.includes(id) ? 2 : 3);
-export const HAVE = Object.fromEntries([...ORDER].map((id) => [id, 'gly'.includes(id) || PAIRS.includes(id) ? 2 : 1]));
+export const HAVE = Object.fromEntries([...ORDER].map((id) => [id, 'glyc'.includes(id) || PAIRS.includes(id) ? 2 : 1]));
 let have = { ...HAVE };
 export const owned = (id) => (id === WHITE ? 6 : have[id]);
 export const setHave = (next) => {
@@ -163,8 +169,14 @@ export function synergies(slots, resound = false) {
   if (has('l')) s.push(['회색', resound ? '페어만 골라 멈추거나 이어 가면 HP 100을 회복해요. 점수는 하양과 같아서 버티는 싸움에 어울려요.' : '쓰리 페어나 같은 숫자 4개 이상만 골라야 HP 100을 회복해서 기회가 적어요. 울림의 휘장과 함께 쓰세요.']);
   if (has('s')) s.push(['성흔', '1이 나오면 원하는 숫자가 돼요. 트리플이나 스트레이트의 빈자리를 채울 때 쓰면 좋아요. 전설이라 흑금색·월계관과 함께 넣을 수 없어요.']);
   if (has('z')) s.push(['청금색', '6이 낀 조합에 넣으면 +36점, 5를 싱글로 고르면 +30점이에요.']);
-  if (has('f')) s.push(['용암', '어떤 조합에 넣어도 +75점이에요. 전설이라 흑금색·성흔·월계관과 함께 넣을 수 없어요.']);
-  if (has('h')) s.push(['마노', '화염 상태에서만 쓸모가 있어요. 6이 나온 마노를 고르면 피해 120이에요.']);
+  if (has('f')) s.push(['용암', '어떤 조합에 넣어도 +75점이에요. 전설이라 다른 전설 주사위와 함께 넣을 수 없어요.']);
+  if (has('G')) s.push(['순금', '2가 나와도 싱글 50점으로 고를 수 있어요. 불야의 휘장에서 수익 표식이 쌓이면 고를 때마다 표식 수 × 50점을 더 받아요. 전설이라 다른 전설 주사위와 함께 넣을 수 없어요.']);
+  if (has('h')) s.push(['마노 II', '화염 상태에서만 쓸모가 있어요. 6이 나온 마노 II를 고르면 피해 120이에요.']);
+  if (has('A')) s.push(['마노 I', '화염 상태에서만 쓸모가 있어요. 6이 나온 마노 I을 고르면 피해 150이에요.']);
+  if (has('P')) s.push(['오팔린 II', '화염 상태에서 고르면 숫자 × 75만큼 HP를 회복해요. 점수는 하양과 같아요.']);
+  if (has('D')) s.push(['다이아 I', '불야의 휘장에서 수익 표식이 2개 이상일 때 마지막 1개로 던지면 반드시 1이나 5가 나와요.']);
+  if (has('E')) s.push(['다이아 II', '불야의 휘장에서 수익 표식이 2개 이상일 때 마지막 1개로 던지면 반드시 홀수(1·3·5)가 나와요.']);
+  if (has('T')) s.push(['황옥 II', '불야의 휘장에서 수익 표식이 1개 이상일 때 2가 나오면 싱글(0점)로 고를 수 있어요.']);
   if (has('x')) s.push(['자수정 I 2개', '3과 4처럼 이어지는 숫자가 잘 나와요. 스트레이트가 3개부터 되는 군무의 휘장에서 좋아요. 다른 휘장에서는 계산한 덱 10가지 모두 하양 2개보다 점수가 낮았어요.']);
   if (has('t')) s.push(['자수정 II 2개', '둘이 항상 다른 숫자라 같은 숫자를 모으기 어려워요. 계산한 덱 10가지 모두 하양 2개를 넣었을 때보다 점수가 낮았어요.']);
   if (has(PAIR)) s.push(['흑요석 2개', `함께 던지면 절반 넘게 같은 숫자가 나와서 ${resound ? '페어가' : '트리플과 쿼드가'} 늘어요. 둘 다 남겨 같이 굴려야 효과를 받아요.`]);

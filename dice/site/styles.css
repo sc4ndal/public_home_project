@@ -195,3 +195,16 @@ th:last-child, td:last-child { text-align: right; }
 .die-x { --c: linear-gradient(135deg, oklch(45% 0.24 275), oklch(56% 0.25 320)); --pip: oklch(99% 0.01 300); }
 .die-f { --c: linear-gradient(135deg, oklch(66% 0.22 45), oklch(48% 0.21 27)); --pip: oklch(92% 0.12 90); }
 .die-h { --c: oklch(60% 0.23 28); --pip: oklch(94% 0.03 80); }
+.die-G { --c: linear-gradient(135deg, oklch(78% 0.16 88), oklch(58% 0.15 72)); --pip: oklch(96% 0.08 92); }
+.die-A { --c: oklch(54% 0.24 25); --pip: oklch(93% 0.01 240); }
+.die-D { --c: linear-gradient(135deg, oklch(94% 0.015 240), oklch(78% 0.03 245)); --pip: oklch(54% 0.22 258); }
+.die-E { --c: oklch(90% 0.012 240); --pip: oklch(48% 0.18 258); }
+.die-P { --c: linear-gradient(135deg, oklch(58% 0.22 26), oklch(68% 0.16 155), oklch(55% 0.19 250)); --pip: oklch(96% 0.02 90); }
+.die-T { --c: linear-gradient(135deg, oklch(93% 0.04 85), oklch(78% 0.11 72)); --pip: oklch(52% 0.12 68); }
+
+.reco-tabs { display: flex; flex-wrap: wrap; gap: 0.375rem; margin-top: 0.75rem; }
+.reco-tabs button { min-height: 2.25rem; padding: 0.25rem 0.75rem; border: 1px solid var(--rule); border-radius: 99px; background: var(--card); font-size: 0.875rem; display: inline-flex; align-items: center; gap: 0.375rem; }
+.reco-tabs button:hover { background: var(--tint); }
+.reco-tabs button .icon { width: 1.125rem; height: 1.125rem; }
+.reco-tabs button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.picks .emblem-pick { font-weight: 600; color: var(--ink); }
