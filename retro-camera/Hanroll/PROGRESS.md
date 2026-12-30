@@ -80,6 +80,14 @@
 3. (선택) Appetize.io로 시뮬레이터 화면 확인
 4. (선택) 확대 보기(돋보기), 깊이 센서(LiDAR·듀얼 카메라 깊이) 기반 흐림
 5. (선택) 장노출 해상도 높이기(사진 출력 연속 촬영), 회전 떨림 맞춤
+6. (후보, 미구현) **색 확인용 모드**: Apple Constant Color로 조명 영향을 줄인 기준 사진. 필름 룩이 아니라 선택형 모드로 둔다. 조건은 Apple 문서 기준(2026-12-30 확인):
+   - iOS 18 이상 + `AVCapturePhotoOutput.isConstantColorSupported`가 참일 때만 보인다. 지원 여부는 카메라·포맷을 바꾸면 달라지므로 전환할 때마다 다시 확인한다. 앱 최소 버전은 16.4 그대로(`#available`).
+   - 기기 종류는 후면 광각(`builtInWideAngleCamera`) 또는 `builtInDualWideCamera`. 초광각·망원에서는 끈다.
+   - 플래시는 `.on`(또는 `.auto`). `.off`면 예외로 앱이 죽으므로 모드에 들어갈 때 강제하고, 나가면 이전 설정으로 되돌린다.
+   - 출력의 `isConstantColorEnabled`는 촬영 파이프라인을 다시 구성하므로 `beginConfiguration`~`commitConfiguration` 안에서, 모드에 들어갈 때만 켠다. RAW 불가.
+   - 몇 초 걸릴 수 있어 촬영 중 표시와 셔터 잠금이 필요하다. 플래시가 닿지 않는 풍경·직사광에는 맞지 않는다.
+   - `isConstantColorFallbackPhotoDeliveryEnabled`를 켜면 결과 콜백이 두 번 온다(`isConstantColorFallbackPhoto`로 구분). 신뢰도가 낮으면 일반 사진을 쓰고 알린다.
+   - 문서에 없음(실기기 확인): 수동 노출·화이트밸런스, 최대 해상도, 줌, 전면 카메라와 함께 쓸 수 있는지. 처음에는 자동 노출만 허용한다.
 
 ## 빌드·테스트 결과
 
