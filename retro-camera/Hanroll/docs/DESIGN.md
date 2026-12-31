@@ -110,7 +110,7 @@ UI는 `CameraService` 프로토콜에만 의존하므로 시뮬레이터에서�
 2. `CITemperatureAndTint`로 `temperatureShift`가 양수일 때 따뜻해지는 방향인지.
 3. 전면 카메라 미러링 시 탭 좌표 → 관심 지점 변환이 맞는지.
 4. 세로 고정 + iOS 17 `RotationCoordinator`가 기기 방향을 올바르게 주는지, iOS 16.4에서는 CoreMotion 대체 경로가 맞는지.
-5. custom 노출에서 `photoQualityPrioritization = .speed`가 셔터·ISO를 유지하는지.
+5. 수동·고정 노출은 `.speed`로 찍어 셔터·ISO를 유지한다(Apple `setExposureModeCustom` 문서). 실기기에서는 사진 정보의 "수동 설정값"으로 확인한다. 적용 완료 신호를 기다리는 최대 시간(`ExposureSettle.timeout`, 0.4초 + 두 셔터 합의 2배, 상한 3초)은 가정이다.
 6. 초점 성공 판단(조정 종료 + 2.5초 타임아웃) 휴리스틱이 적절한지.
 7. 후면 물리 카메라(광각·망원)가 모든 대상 기기에서 custom 노출과 렌즈 위치 고정을 지원하는지. 가상 카메라(builtInTripleCamera·DualWide·Dual)가 둘 다 지원하지 않는 것은 Apple 문서로 확인한 사실이고, 아이폰 16 Pro에서 0.2.1이 '지원하지 않음'을 보인 것과 맞는다(사용자 보고).
 7. 프리뷰 FPS 저하 감지가 카메라 프레임 기준이라 렌더 지연을 과소평가할 수 있음.

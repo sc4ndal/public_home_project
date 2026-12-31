@@ -169,7 +169,7 @@ final class AVCameraService: NSObject, CameraService {
             }
             session.addOutput(videoOutput)
             session.addOutput(photoOutput)
-            photoOutput.maxPhotoQualityPrioritization = .quality
+            photoOutput.maxPhotoQualityPrioritization = .balanced
             outputsAdded = true
         }
         configurePreviewConnection(front: position == .front)

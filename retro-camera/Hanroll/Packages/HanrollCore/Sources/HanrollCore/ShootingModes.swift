@@ -23,8 +23,10 @@ public enum SelfTimer: Int, Codable, CaseIterable, Identifiable {
 /// 필름 카메라 데이트백처럼 사진 오른쪽 아래에 찍는 날짜('26 12 11).
 /// 빛(주황 LED)으로 필름 뒤에서 노광하므로 필름 단계(번짐·입자) 앞에서 더한다.
 public enum DateStamp {
-    /// 각인 글자. 연도는 끝 두 자리.
-    public static func text(for date: Date, calendar: Calendar = .current) -> String {
+    /// 각인 글자. 연도는 끝 두 자리. 기기 달력 설정(불기·일본 연호 등)과 상관없이 양력으로 찍는다.
+    public static func text(for date: Date, timeZone: TimeZone = .current) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
         let c = calendar.dateComponents([.year, .month, .day], from: date)
         let y = (c.year ?? 2000) % 100, m = c.month ?? 1, d = c.day ?? 1
         return String(format: "'%02d %02d %02d", y, m, d)

@@ -8,7 +8,9 @@ final class ShootingModesTests: XCTestCase {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "Asia/Seoul")!
         let date = cal.date(from: DateComponents(year: 2026, month: 3, day: 7, hour: 23))!
-        XCTAssertEqual(DateStamp.text(for: date, calendar: cal), "'26 03 07")
+        XCTAssertEqual(DateStamp.text(for: date, timeZone: cal.timeZone), "'26 03 07")
+        // 같은 순간이라도 시간대에 따라 날짜가 바뀐다
+        XCTAssertEqual(DateStamp.text(for: date.addingTimeInterval(7200), timeZone: cal.timeZone), "'26 03 08")
     }
 
     func testDateStampSitsBottomRightAndScalesWithImage() {

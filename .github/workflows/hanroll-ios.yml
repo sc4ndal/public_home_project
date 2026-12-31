@@ -36,9 +36,10 @@ on:
         options: [xcode-27, macos-26-intel]
         default: xcode-27
 
+# 새 push 는 같은 브랜치의 이전 push 빌드만 취소한다. 릴리스(Run workflow·태그)는 도중에 끊기지 않게 한다.
 concurrency:
-  group: hanroll-ios-${{ github.ref }}
-  cancel-in-progress: true
+  group: hanroll-ios-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' && github.ref_type == 'branch' }}
 
 jobs:
   build:
@@ -105,10 +106,11 @@ jobs:
         run: |
           set -o pipefail
           UDID=$(xcrun simctl list devices available -j | python3 -c '
-          import json, sys
+          import json, re, sys
           d = json.load(sys.stdin)["devices"]
-          ios = sorted((k for k in d if "iOS" in k), key=lambda k: [int(x) for x in k.rsplit("iOS-", 1)[-1].split("-")])
-          for k in reversed(ios):
+          # iOS-27-2 처럼 버전만 있는 것. 특정 기종 전용 런타임(iOS-iPhone19...)은 뺀다.
+          ios = [(tuple(map(int, m.group(1).split("-"))), k) for k in d for m in [re.search(r"iOS-(\d+(?:-\d+)*)$", k)] if m]
+          for _, k in sorted(ios, reverse=True):
               for dev in d[k]:
                   if dev["name"].startswith("iPhone") and "Duo" not in dev["name"]:
                       print(dev["udid"]); sys.exit(0)
