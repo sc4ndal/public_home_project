@@ -10,8 +10,9 @@
 # 새 버전 내기: App/Info.plist 의 CFBundleShortVersionString 을 올려 커밋한 뒤 둘 중 하나
 #   - GitHub Actions 탭 → Hanroll iOS → Run workflow → "릴리스 버전"에 같은 버전 입력
 #   - git tag hanroll-v<같은 버전> && git push origin hanroll-v<같은 버전>
+# 도구는 최신 정식 버전을 쓴다: Xcode 27 러너에서 베타·RC가 아닌 가장 높은 Xcode, Homebrew 최신 XcodeGen·xcbeautify.
 # "The job was not acquired by Runner" 로 15분 만에 취소되면 GitHub 쪽 맥(arm64) 대기열이 막힌 것.
-#   Run workflow 의 "빌드할 맥"을 macos-26-intel 로 골라 다시 실행한다.
+#   Run workflow 의 "빌드할 맥"을 macos-26-intel 로 골라 다시 실행한다(그 러너는 Xcode 26까지만 있다).
 name: Hanroll iOS
 
 on:
@@ -30,10 +31,10 @@ on:
         required: false
         default: ""
       runner:
-        description: "빌드할 맥. arm64 대기열이 막혀 실패하면 인텔(macos-26-intel)로 다시 실행해요."
+        description: "빌드할 맥. xcode-27(arm64) 대기열이 막혀 실패하면 인텔(macos-26-intel, Xcode 26)로 다시 실행해요."
         type: choice
-        options: [macos-latest, macos-26-intel]
-        default: macos-latest
+        options: [xcode-27, macos-26-intel]
+        default: xcode-27
 
 concurrency:
   group: hanroll-ios-${{ github.ref }}
@@ -41,10 +42,9 @@ concurrency:
 
 jobs:
   build:
-    # push 빌드는 inputs 가 비어 있어 인텔 맥(macos-26-intel)을 쓴다. 2026-12-10에 arm64 대기열이
-    # 여러 번 막혀(15분 안에 러너 배정 실패) 확인용 push 빌드는 인텔로 돌린다. Run workflow 기본값은 arm64.
-    # 인텔 러너는 느리므로 제한 시간을 넉넉히 둔다.
-    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    # push 빌드(inputs 가 비어 있음)도 릴리스와 같은 Xcode 27 러너를 쓴다. Xcode 27 러너는 arm64 뿐이다.
+    # 인텔로 다시 돌릴 때는 느리므로 제한 시간을 넉넉히 둔다.
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 60
     permissions:
       contents: write   # Release 와 태그 만들기
@@ -53,7 +53,7 @@ jobs:
       run:
         working-directory: retro-camera/Hanroll
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0   # 릴리스 노트에 이전 태그 이후 커밋을 적기 위해
 
@@ -83,8 +83,16 @@ jobs:
 
       - name: 도구 확인
         run: |
+          # 러너 기본값보다 새 정식 버전이 깔려 있을 수 있다. 베타·RC 는 이름에 붙어 있고,
+          # 버전만 적힌 이름이 RC 를 가리키는 링크일 수 있어 진짜 폴더만 본다.
+          newest=$(find /Applications -maxdepth 1 -type d -name 'Xcode_*.app' \
+            | grep -E '/Xcode_[0-9.]+\.app$' | sort -V | tail -1)
+          if [ -n "$newest" ]; then sudo xcode-select -s "$newest"; fi
           xcodebuild -version
-          brew install xcodegen xcbeautify
+          swift --version
+          brew update --quiet
+          brew install --quiet xcodegen xcbeautify
+          echo "::notice title=도구::$(xcodebuild -version | tr '\n' ' ')· XcodeGen $(xcodegen --version) · xcbeautify $(xcbeautify --version)"
 
       - name: HanrollCore 단위 테스트
         working-directory: retro-camera/Hanroll/Packages/HanrollCore
@@ -102,7 +110,7 @@ jobs:
           ios = sorted((k for k in d if "iOS" in k), key=lambda k: [int(x) for x in k.rsplit("iOS-", 1)[-1].split("-")])
           for k in reversed(ios):
               for dev in d[k]:
-                  if dev["name"].startswith("iPhone"):
+                  if dev["name"].startswith("iPhone") and "Duo" not in dev["name"]:
                       print(dev["udid"]); sys.exit(0)
           sys.exit(1)')
           echo "simulator: $UDID"
@@ -160,7 +168,7 @@ jobs:
           cp -R build/device/Build/Products/Release-iphoneos/Hanroll.app Payload/
           zip -qry "$GITHUB_WORKSPACE/Hanroll-unsigned.ipa" Payload
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Hanroll-builds
           path: |
@@ -197,6 +205,10 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             # 같은 버전을 다시 돌리면 파일만 바꿔 올린다.
             gh release upload "$TAG" Hanroll.ipa Hanroll.ipa.sha256 Hanroll-simulator.zip --clobber
+            # 새 ipa 의 빌드 번호에 맞춰 노트의 표시도 바꾼다. 다르면 SideStore 소스가 틀린 빌드 번호를 알린다.
+            gh release view "$TAG" --json body --jq .body | sed '/<!-- hanroll-build: [0-9]* -->/d' > body.md
+            printf '\n<!-- hanroll-build: %s -->\n' "$GITHUB_RUN_NUMBER" >> body.md
+            gh release edit "$TAG" --notes-file body.md
           else
             # 태그가 없으면 이 커밋에 새로 만든다(Run workflow 로 릴리스할 때).
             gh release create "$TAG" Hanroll.ipa Hanroll.ipa.sha256 Hanroll-simulator.zip \

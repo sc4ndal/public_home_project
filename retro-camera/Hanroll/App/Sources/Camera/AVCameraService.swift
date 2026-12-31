@@ -33,6 +33,12 @@ final class AVCameraService: NSObject, CameraService {
     private var manualFocusActive = false
     private var exposureLocked = false
     private var currentCommand: DeviceExposureCommand = .auto(bias: 0)
+    /// 노출 고정을 예약한 작업(측광이 끝날 시간을 준 뒤 고정)
+    private var exposureLockWork: DispatchWorkItem?
+    /// 수동 노출이 센서에 적용될 때까지 촬영을 미룬다. sessionQueue에서만 다룬다.
+    private var exposureSettle = ExposureSettle()
+    private var exposureWaitLimit: Double = 0
+    private var waitingCaptures: [Int: (Bool) -> Void] = [:]
     private var lensFocal: Double = 28
     private(set) var capabilities = DeviceCapabilities.none
 
@@ -65,12 +71,13 @@ final class AVCameraService: NSObject, CameraService {
 
     // MARK: 세션
 
-    func start(position: CameraPosition) {
+    func start(position: CameraPosition, lensFocal: Double) {
         sessionQueue.async { [weak self] in
             guard let self else { return }
+            self.lensFocal = lensFocal
             guard self.authorizationStatus() == .authorized else { return }
             do {
-                if self.device == nil || self.position != position {
+                if self.device == nil || self.position != position || self.lensNeedsOtherCamera() {
                     try self.configure(position: position)
                 }
                 if !self.session.isRunning {
@@ -89,6 +96,7 @@ final class AVCameraService: NSObject, CameraService {
             guard let self else { return }
             self.meterTimer?.cancel()
             self.meterTimer = nil
+            self.dropWaitingCaptures()
             if self.session.isRunning { self.session.stopRunning() }
             self.emit(.state(.idle))
         }
@@ -121,8 +129,17 @@ final class AVCameraService: NSObject, CameraService {
         return cameras[i]
     }
 
+    /// 후면에서 지금 렌즈에 맞는 물리 카메라가 쓰는 중인 것과 다른지(예: 망원이 있는 기기의 85mm)
+    private func lensNeedsOtherCamera() -> Bool {
+        guard position == .back, let current = device,
+              let best = AVCameraService.findDevice(.back, lensFocal: lensFocal) else { return false }
+        return best.uniqueID != current.uniqueID
+    }
+
     /// sessionQueue에서만 호출
     private func configure(position: CameraPosition) throws {
+        // 이전 카메라의 노출을 기다리던 촬영은 찍을 수 없다.
+        dropWaitingCaptures()
         guard let newDevice = AVCameraService.findDevice(position, lensFocal: lensFocal) else { throw CameraError.noDevice }
         let newInput: AVCaptureDeviceInput
         do {
@@ -263,13 +280,17 @@ final class AVCameraService: NSObject, CameraService {
     /// sessionQueue에서만 호출. 하드웨어 범위로 한 번 더 제한한 값만 넘긴다.
     private func applyExposureLocked(_ command: DeviceExposureCommand) {
         guard let d = device else { return }
+        var relock = false
         do {
             try d.lockForConfiguration()
             defer { d.unlockForConfiguration() }
             switch command {
             case .auto(let bias):
-                if !exposureLocked, d.isExposureModeSupported(.continuousAutoExposure), d.exposureMode == .custom {
+                if d.isExposureModeSupported(.continuousAutoExposure), d.exposureMode == .custom {
+                    // 수동에서 자동으로 돌아오면 다시 측광한다. 초점·노출 고정 중이었으면 측광 뒤 다시 고정한다.
                     d.exposureMode = .continuousAutoExposure
+                    exposureLocked = false
+                    relock = focusLocked
                 }
                 let b = Float(min(max(bias, Double(d.minExposureTargetBias)), Double(d.maxExposureTargetBias)))
                 if b.isFinite { d.setExposureTargetBias(b, completionHandler: nil) }
@@ -283,11 +304,38 @@ final class AVCameraService: NSObject, CameraService {
                 let i = Float(min(max(iso.isFinite ? iso : Double(fmt.minISO), Double(fmt.minISO)), Double(fmt.maxISO)))
                 // custom 모드에서는 EV를 duration·ISO 계산에 이미 반영했으므로 bias는 0으로 둔다.
                 if d.exposureTargetBias != 0 { d.setExposureTargetBias(0, completionHandler: nil) }
-                d.setExposureModeCustom(duration: t, iso: i, completionHandler: nil)
+                exposureLocked = false
+                exposureWaitLimit = ExposureSettle.timeout(previousShutter: d.exposureDuration.seconds, newShutter: t.seconds)
+                let generation = exposureSettle.issue()
+                d.setExposureModeCustom(duration: t, iso: i) { [weak self] _ in
+                    self?.sessionQueue.async { self?.exposureApplied(generation) }
+                }
             }
         } catch {
             emit(.state(.failed("노출을 바꾸지 못했어요.")))
         }
+        if relock { lockExposureAfterMetering() }
+    }
+
+    /// 보낸 노출 값이 센서에 적용됐다. 그 값을 기다리던 촬영을 한다.
+    private func exposureApplied(_ generation: Int) {
+        for id in exposureSettle.complete(generation) { waitingCaptures.removeValue(forKey: id)?(true) }
+    }
+
+    /// 카메라가 바뀌거나 멈출 때: 기다리던 촬영을 실패로 끝낸다(컷은 쓰지 않는다).
+    private func dropWaitingCaptures() {
+        for id in exposureSettle.reset() { waitingCaptures.removeValue(forKey: id)?(false) }
+    }
+
+    /// 측광이 끝날 시간을 준 뒤 노출을 고정한다(구현 가정). 그사이 고정이 풀리면 하지 않는다.
+    private func lockExposureAfterMetering() {
+        exposureLockWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.focusLocked else { return }
+            self.setExposureLock(true)
+        }
+        exposureLockWork = work
+        sessionQueue.asyncAfter(deadline: .now() + 0.6, execute: work)
     }
 
     func setExposureLock(_ locked: Bool) {
@@ -385,13 +433,8 @@ final class AVCameraService: NSObject, CameraService {
                 self.emit(.focus(.failed))
                 return
             }
-            if lock, case .auto = self.currentCommand {
-                // 노출 측정이 끝날 시간을 준 뒤 고정한다(구현 가정).
-                self.sessionQueue.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-                    guard let self, self.focusLocked else { return }
-                    self.setExposureLock(true)
-                }
-            }
+            self.exposureLockWork?.cancel()
+            if lock, case .auto = self.currentCommand { self.lockExposureAfterMetering() }
             if focusing {
                 self.awaitingFocusResult = true
                 self.emit(.focus(.focusing(p)))
@@ -414,6 +457,7 @@ final class AVCameraService: NSObject, CameraService {
             guard let self, let d = self.device else { return }
             self.focusLocked = false
             self.manualFocusActive = false
+            self.forgetFocusResult()
             do {
                 try d.lockForConfiguration()
                 defer { d.unlockForConfiguration() }
@@ -430,6 +474,12 @@ final class AVCameraService: NSObject, CameraService {
         }
     }
 
+    /// 탭 초점의 결과를 더 기다리지 않는다(다른 초점 방식으로 바뀜).
+    private func forgetFocusResult() {
+        awaitingFocusResult = false
+        focusTimeout?.cancel()
+    }
+
     func setManualFocus(lensPosition: Double?) {
         sessionQueue.async { [weak self] in
             guard let self, let d = self.device else { return }
@@ -440,6 +490,12 @@ final class AVCameraService: NSObject, CameraService {
             }
             guard d.isLockingFocusWithCustomLensPositionSupported else { return }
             let value = Float(min(max(lp.isFinite ? lp : 0.5, 0), 1))
+            self.forgetFocusResult()
+            if self.focusLocked {
+                // 화면의 "초점·노출 고정"이 풀리므로 노출 고정도 같이 푼다.
+                self.focusLocked = false
+                self.setExposureLock(false)
+            }
             do {
                 try d.lockForConfiguration()
                 defer { d.unlockForConfiguration() }
@@ -457,8 +513,7 @@ final class AVCameraService: NSObject, CameraService {
             guard let self else { return }
             self.lensFocal = focal35
             // 후면에서 렌즈에 맞는 물리 카메라가 바뀌면(예: 망원이 있는 기기의 85mm) 입력을 바꾼다.
-            if self.position == .back, let current = self.device,
-               let best = AVCameraService.findDevice(.back, lensFocal: focal35), best.uniqueID != current.uniqueID {
+            if self.lensNeedsOtherCamera() {
                 do {
                     try self.configure(position: .back)   // 줌·노출도 새 카메라에 다시 적용한다
                 } catch {
@@ -489,40 +544,66 @@ final class AVCameraService: NSObject, CameraService {
     func capture(_ request: CaptureRequest, completion: @escaping (Result<CapturedPhoto, Error>) -> Void) {
         sessionQueue.async { [weak self] in
             guard let self else { return }
-            guard self.session.isRunning, self.device != nil else {
-                completion(.failure(CameraError.notRunning))
+            // 수동 노출: 다이얼에서 고른 마지막 값이 센서에 적용된 뒤 찍는다.
+            if request.customExposure, let id = self.exposureSettle.wait() {
+                self.waitingCaptures[id] = { [weak self] ready in
+                    guard ready, let self else { completion(.failure(CameraError.notRunning)); return }
+                    self.takePhoto(request, completion: completion)
+                }
+                self.sessionQueue.asyncAfter(deadline: .now() + self.exposureWaitLimit) { [weak self] in
+                    // 완료 신호가 오지 않아도 셔터가 멈추지 않게 찍는다. 실제 값은 사진 정보에 남는다.
+                    guard let self, self.exposureSettle.timeOut(id) else { return }
+                    self.waitingCaptures.removeValue(forKey: id)?(true)
+                }
                 return
             }
-            self.configurePhotoConnection(request.orientation)
-
-            let settings: AVCapturePhotoSettings
-            if self.photoOutput.availablePhotoCodecTypes.contains(.hevc) {
-                settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc])
-            } else {
-                settings = AVCapturePhotoSettings()
-            }
-            let maxDims = self.photoOutput.maxPhotoDimensions
-            if maxDims.width > 0, maxDims.height > 0 { settings.maxPhotoDimensions = maxDims }
-            let flashMode: AVCaptureDevice.FlashMode
-            switch request.flash {
-            case .off: flashMode = .off
-            case .auto: flashMode = .auto
-            case .on: flashMode = .on
-            }
-            if self.photoOutput.supportedFlashModes.contains(flashMode) { settings.flashMode = flashMode }
-            // 수동 노출은 요청한 duration·ISO 유지를 위해 .speed, 자동은 .balanced (실기기 확인 항목)
-            let desired: AVCapturePhotoOutput.QualityPrioritization = request.customExposure ? .speed : .balanced
-            let maxAllowed = self.photoOutput.maxPhotoQualityPrioritization
-            settings.photoQualityPrioritization = desired.rawValue <= maxAllowed.rawValue ? desired : maxAllowed
-
-            let id = settings.uniqueID
-            let delegate = PhotoCaptureDelegate { [weak self] result in
-                self?.sessionQueue.async { self?.inFlight[id] = nil }
-                completion(result)
-            }
-            self.inFlight[id] = delegate
-            self.photoOutput.capturePhoto(with: settings, delegate: delegate)
+            self.takePhoto(request, completion: completion)
         }
+    }
+
+    /// 셔터·ISO를 지켜야 하는 상태인지(수동 또는 노출 고정. 고정하려고 측광하는 짧은 동안도 포함)
+    private func exposureIsFixed(_ request: CaptureRequest, _ d: AVCaptureDevice) -> Bool {
+        request.customExposure || focusLocked || exposureLocked || d.exposureMode == .custom || d.exposureMode == .locked
+    }
+
+    /// sessionQueue에서만 호출
+    private func takePhoto(_ request: CaptureRequest, completion: @escaping (Result<CapturedPhoto, Error>) -> Void) {
+        // 연결이 꺼진 상태에서 capturePhoto를 부르면 예외로 앱이 종료된다.
+        guard session.isRunning, let device,
+              let connection = photoOutput.connection(with: .video), connection.isActive, connection.isEnabled else {
+            completion(.failure(CameraError.notRunning))
+            return
+        }
+        configurePhotoConnection(request.orientation)
+
+        let settings: AVCapturePhotoSettings
+        if photoOutput.availablePhotoCodecTypes.contains(.hevc) {
+            settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc])
+        } else {
+            settings = AVCapturePhotoSettings()
+        }
+        let maxDims = photoOutput.maxPhotoDimensions
+        if maxDims.width > 0, maxDims.height > 0 { settings.maxPhotoDimensions = maxDims }
+        let flashMode: AVCaptureDevice.FlashMode
+        switch request.flash {
+        case .off: flashMode = .off
+        case .auto: flashMode = .auto
+        case .on: flashMode = .on
+        }
+        if photoOutput.supportedFlashModes.contains(flashMode) { settings.flashMode = flashMode }
+        // 수동·고정 노출은 .speed라야 셔터·ISO가 지켜진다. .balanced는 어두우면 여러 장을 합치느라 값을 바꿀 수 있다
+        // (Apple setExposureModeCustom 문서). 자동 노출은 화질을 위해 .balanced.
+        let desired: AVCapturePhotoOutput.QualityPrioritization = exposureIsFixed(request, device) ? .speed : .balanced
+        let maxAllowed = photoOutput.maxPhotoQualityPrioritization
+        settings.photoQualityPrioritization = desired.rawValue <= maxAllowed.rawValue ? desired : maxAllowed
+
+        let id = settings.uniqueID
+        let delegate = PhotoCaptureDelegate { [weak self] result in
+            self?.sessionQueue.async { self?.inFlight[id] = nil }
+            completion(result)
+        }
+        inFlight[id] = delegate
+        photoOutput.capturePhoto(with: settings, delegate: delegate)
     }
 
     /// 결과 사진 방향: 사진 출력 연결 한 곳에서만 반영한다(EXIF 방향으로 기록됨).
@@ -582,6 +663,7 @@ final class AVCameraService: NSObject, CameraService {
                 guard let d = self.device, (note.object as? AVCaptureDevice) === d else { return }
                 guard !self.focusLocked, !self.manualFocusActive else { return }
                 self.resetFocus()
+                self.emit(.focus(.released))
             }
         })
     }

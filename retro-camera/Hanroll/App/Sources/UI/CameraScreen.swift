@@ -511,23 +511,22 @@ struct StarGlyph: Shape {
 
 struct ShutterButton: View {
     @EnvironmentObject var model: AppModel
-    @State private var pressed = false
+    /// 손을 떼거나 시스템이 제스처를 취소하면(알림 센터 등) 저절로 false로 돌아간다.
+    @GestureState private var pressed = false
+
+    private var press: some Gesture {
+        DragGesture(minimumDistance: 0).updating($pressed) { _, state, _ in state = true }
+    }
 
     var body: some View {
         if model.bulbEnabled {
             // 벌브: 누르는 동안 노광, 떼면 끝
             face
                 .contentShape(Circle())
-                .gesture(DragGesture(minimumDistance: 0)
-                    .onChanged { _ in
-                        guard !pressed else { return }
-                        pressed = true
-                        model.bulbPress()
-                    }
-                    .onEnded { _ in
-                        pressed = false
-                        model.bulbRelease()
-                    })
+                .gesture(press)
+                .onChange(of: pressed) { down in
+                    if down { model.bulbPress() } else { model.bulbRelease() }
+                }
                 .allowsHitTesting(model.canShoot)
                 .accessibilityElement()
                 .accessibilityLabel("셔터, 벌브")
@@ -536,9 +535,7 @@ struct ShutterButton: View {
         } else {
             Button { model.shutter() } label: { face }
                 .buttonStyle(.plain)
-                .simultaneousGesture(DragGesture(minimumDistance: 0)
-                    .onChanged { _ in pressed = true }
-                    .onEnded { _ in pressed = false })
+                .simultaneousGesture(press)
                 .disabled(!model.canShoot)
                 .accessibilityLabel("셔터")
                 .accessibilityHint(hint)

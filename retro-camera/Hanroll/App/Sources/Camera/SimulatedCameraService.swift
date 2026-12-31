@@ -40,10 +40,11 @@ final class SimulatedCameraService: CameraService {
     func authorizationStatus() -> CameraAuthorization { .authorized }
     func requestAuthorization(_ completion: @escaping (Bool) -> Void) { completion(true) }
 
-    func start(position: CameraPosition) {
+    func start(position: CameraPosition, lensFocal: Double) {
         queue.async { [weak self] in
             guard let self else { return }
             self.position = position
+            self.lensFocal = lensFocal
             var caps = SimulatedCameraService.capabilities
             caps.position = position
             self.emit(.capabilities(caps))

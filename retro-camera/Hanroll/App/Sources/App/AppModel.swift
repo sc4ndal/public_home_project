@@ -126,8 +126,12 @@ final class AppModel: ObservableObject {
     static let maxInFlightCaptures = 2
     private var lastAppliedCommand: DeviceExposureCommand?
     private var exposureApplyWork: DispatchWorkItem?
+    /// 아직 기기에 보내지 않고 미뤄 둔 노출 값
+    private var pendingExposure: DeviceExposureCommand?
     private var lastExposureApply = Date.distantPast
     private var photosProcessing = false
+    /// 사진 앱 저장 중에 새로 들어온 사진이 있어 끝나면 한 번 더 처리해야 하는지
+    private var photosNeedAnotherPass = false
     private var launched = false
     /// 사진 앱 저장 설정을 한 번도 저장한 적 없음(첫 실행). 기본값 켜짐을 안내하는 데 쓴다.
     private let photosChoiceUnset: Bool
@@ -138,8 +142,8 @@ final class AppModel: ObservableObject {
     private var timerToken: UUID?
     /// 다중 노출·하프 프레임의 첫 장
     private var heldFrame: PhotoProcessor.HeldFrame? { didSet { hasHeldFrame = heldFrame != nil } }
-    /// 첫 장을 처리 중(두 번째 셔터를 막는다)
-    private var firstFrameInFlight = false
+    /// 두 장짜리 컷의 한 장을 처리 중(다음 셔터를 막는다)
+    private var compositeInFlight = false
 
     private enum Keys {
         static let look = "sel.look", backLens = "sel.lens", frontLens = "sel.lens.front", aspect = "sel.aspect"
@@ -277,7 +281,7 @@ final class AppModel: ObservableObject {
         cameraAuthorization = camera.authorizationStatus()
         switch cameraAuthorization {
         case .authorized:
-            camera.start(position: position)
+            camera.start(position: position, lensFocal: lens.focalLength)
             motion.start()
         case .notDetermined:
             camera.requestAuthorization { [weak self] granted in
@@ -309,7 +313,9 @@ final class AppModel: ObservableObject {
             if case .failed(let message) = s { post(.error, message) }
         case .capabilities(let caps):
             let previousMode = exposure.mode
+            let previousMinimumFocus = capabilities.focus.minimumFocusDistanceMM.map(Double.init)
             capabilities = caps
+            restoreFocusAfterCameraChange(previousMinimumFocusMM: previousMinimumFocus)
             // 선택 기기가 현재 모드를 지원하지 않을 때만 Auto로 복귀하고 이유를 알린다.
             let resolved = ExposureMath.resolveMode(previousMode, caps: caps.exposure)
             if resolved.mode != previousMode {
@@ -323,12 +329,37 @@ final class AppModel: ObservableObject {
             meter = reading
             recomputePlan(forceApply: false)
         case .focus(let f):
+            if case .released = f {
+                // 장면이 바뀌어 가운데 자동 초점으로 돌아갔다. 옛 위치 표시를 지운다.
+                if focusMarker != nil { focusMarker = nil }
+                if focusEvent != nil { focusEvent = nil }
+                return
+            }
             focusEvent = f
             if case .succeeded = f { SoundEffects.shared.play(.focus) }
         case .zoom(let z):
             zoomPlan = z
             recomputePlan(forceApply: false)
         }
+    }
+
+    /// 물리 카메라가 바뀌면(예: 28mm → 85mm) 초점 고정은 풀리고 수동 초점도 자동으로 돌아간다.
+    /// 화면 표시를 맞추고, 수동 초점은 같은 거리로 새 카메라에 다시 건다.
+    private func restoreFocusAfterCameraChange(previousMinimumFocusMM: Double?) {
+        focusLocked = false
+        focusMarker = nil
+        focusEvent = nil
+        guard let old = manualFocusPosition else { return }
+        guard capabilities.focus.manualLensPosition else {
+            manualFocusPosition = nil
+            post(.info, "이 렌즈의 카메라는 수동 초점을 지원하지 않아 자동 초점으로 바꿨어요.")
+            return
+        }
+        let position = DepthOfField.convertLensPosition(
+            old, fromMinimumFocusMM: previousMinimumFocusMM,
+            toMinimumFocusMM: capabilities.focus.minimumFocusDistanceMM.map(Double.init))
+        manualFocusPosition = position
+        camera.setManualFocus(lensPosition: position)
     }
 
     // MARK: 노출
@@ -366,15 +397,21 @@ final class AppModel: ObservableObject {
     /// 슬라이더 조작 중 초당 여러 번 하드웨어 값을 바꾸지 않도록 최소 0.12초 간격으로 마지막 값만 적용한다.
     private func scheduleExposureApply(_ cmd: DeviceExposureCommand) {
         exposureApplyWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            self.lastAppliedCommand = cmd
-            self.lastExposureApply = Date()
-            self.camera.apply(exposure: cmd)
-        }
+        pendingExposure = cmd
+        let work = DispatchWorkItem { [weak self] in self?.applyPendingExposure() }
         exposureApplyWork = work
         let wait = max(0, 0.12 - Date().timeIntervalSince(lastExposureApply))
         DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
+    }
+
+    /// 미뤄 둔 노출 값을 지금 보낸다. 셔터를 누를 때도 불러, 방금 고른 값이 촬영보다 먼저 기기에 가게 한다.
+    private func applyPendingExposure() {
+        guard let cmd = pendingExposure else { return }
+        exposureApplyWork?.cancel()
+        pendingExposure = nil
+        lastAppliedCommand = cmd
+        lastExposureApply = Date()
+        camera.apply(exposure: cmd)
     }
 
     // MARK: 수동 노출(다이얼)
@@ -487,12 +524,13 @@ final class AppModel: ObservableObject {
         defaults.set(frontLensID, forKey: Keys.frontLens)
     }
 
-    private func lensChanged() {
+    /// startingCamera: 이어서 camera.start가 같은 렌즈로 카메라를 연다(두 번 구성하지 않게 렌즈를 따로 보내지 않음).
+    private func lensChanged(startingCamera: Bool = false) {
         // 렌즈를 바꾸면 가상 조리개는 그 렌즈의 최대 개방에서 시작한다(인물 렌즈의 흐림이 바로 보이게).
         if abs(exposure.virtualAperture - lens.maxAperture) > 0.01 {
             exposure.virtualAperture = lens.maxAperture
         }
-        camera.setLensFocal(lens.focalLength)
+        if !startingCamera { camera.setLensFocal(lens.focalLength) }
         refreshPreview()
     }
 
@@ -612,16 +650,16 @@ final class AppModel: ObservableObject {
     // MARK: 카메라 전환·플래시
 
     func switchCamera() {
-        cancelLongExposure()
         let next = position.toggled
         if next == .front && !capabilities.hasFrontCamera { post(.info, "전면 카메라가 없어요."); return }
         if next == .back && !capabilities.hasBackCamera { post(.info, "후면 카메라가 없어요."); return }
+        cancelLongExposure()
         position = next
         focusMarker = nil
         focusLocked = false
         manualFocusPosition = nil
-        lensChanged()   // 카메라마다 따로 기억한 렌즈로 바뀐다
-        camera.start(position: next)
+        lensChanged(startingCamera: true)   // 카메라마다 따로 기억한 렌즈로 바뀐다
+        camera.start(position: next, lensFocal: lens.focalLength)
         Haptics.tick()
     }
 
@@ -666,9 +704,9 @@ final class AppModel: ObservableObject {
             Haptics.warning()
             return false
         }
-        if compositeMode != nil, firstFrameInFlight {
+        if compositeInFlight {
             Haptics.warning()
-            post(.info, "첫 장을 처리하고 있어요. 잠시 후 두 번째를 찍어 주세요.")
+            post(.info, "앞 장을 처리하고 있어요. 잠시 후 다시 눌러 주세요.")
             return false
         }
         return true
@@ -680,6 +718,9 @@ final class AppModel: ObservableObject {
         var sensorISO = meter?.iso ?? 0
         var shutterSeconds = meter?.duration ?? 0
         if case let .custom(d, i) = currentPlan.device { sensorISO = i; shutterSeconds = d }
+        // 셔터·ISO를 모두 고정했을 때만 기록된 값과 비교한다(하나라도 자동이면 측광을 따라 바뀌는 게 정상).
+        var requested: (shutter: Double, iso: Double)?
+        if currentPlan.mode == .manual, case let .custom(d, i) = currentPlan.device { requested = (d, i) }
         return CaptureSnapshot(
             body: body, lens: lens, film: film,
             aspect: compositeMode == .halfFrame ? .threeTwo : aspect, mode: currentPlan.mode,
@@ -701,14 +742,15 @@ final class AppModel: ObservableObject {
             bwFilter: bwFilterActive ? bwFilter : nil,
             pushPull: pushPull == 0 ? nil : pushPull,
             composite: compositeMode,
-            selfTimer: selfTimer == .off || bulbEnabled ? nil : selfTimer.seconds)
+            selfTimer: selfTimer == .off || bulbEnabled ? nil : selfTimer.seconds,
+            requestedShutter: requested?.shutter, requestedISO: requested?.iso)
     }
 
     /// 이번 셔터가 다중 노출·하프 프레임의 몇 번째 장인지 정한다.
     private func nextRole() -> CaptureRole {
         guard compositeMode != nil else { return .single }
+        compositeInFlight = true
         if let held = heldFrame { return .second(held) }
-        firstFrameInFlight = true
         return .first
     }
 
@@ -716,6 +758,7 @@ final class AppModel: ObservableObject {
     private func fire() {
         inFlightCaptures += 1
         Haptics.shutter()
+        applyPendingExposure()
         let snapshot = makeSnapshot()
         let wantsPhotos = savePhotosEnabled
         let role = nextRole()
@@ -776,14 +819,15 @@ final class AppModel: ObservableObject {
         guard old != compositeMode else { return }
         if heldFrame != nil {
             heldFrame = nil
-            post(.info, "찍어 둔 첫 장을 버렸어요. 컷은 사용되지 않았어요.")
+            // 두 번째 장을 처리 중이면 그 컷은 그대로 저장된다.
+            if !compositeInFlight { post(.info, "찍어 둔 첫 장을 버렸어요. 컷은 사용되지 않았어요.") }
         }
         refreshPreview()
     }
 
     /// 찍어 둔 첫 장을 버린다(컷은 쓰지 않는다).
     func discardHeldFrame() {
-        guard heldFrame != nil else { return }
+        guard heldFrame != nil, !compositeInFlight else { return }
         heldFrame = nil
         Haptics.warning()
         post(.info, "첫 장을 버렸어요. 컷은 사용되지 않았어요.")
@@ -796,6 +840,7 @@ final class AppModel: ObservableObject {
         guard bulbEnabled, longExposureRun == nil, readyToShoot() else { return }
         inFlightCaptures += 1
         Haptics.shutter()
+        applyPendingExposure()
         let snapshot = makeSnapshot()
         let frame = currentShutter ?? meter?.duration ?? 1.0 / 60
         startLongExposure(Bulb.plan(frameShutter: frame), snapshot: snapshot, wantsPhotos: savePhotosEnabled,
@@ -832,7 +877,7 @@ final class AppModel: ObservableObject {
             // 첫 장은 처리하지 않고 들고 있다가 두 번째와 합친다.
             DispatchQueue.main.async {
                 self.inFlightCaptures -= 1
-                self.firstFrameInFlight = false
+                self.compositeInFlight = false
                 switch result {
                 case .success(let photo):
                     // 그사이 모드를 바꿨으면 버린다.
@@ -876,6 +921,7 @@ final class AppModel: ObservableObject {
         }
         DispatchQueue.main.async {
             self.inFlightCaptures -= 1
+            if held != nil { self.compositeInFlight = false }
             switch outcome {
             case .success(let record):
                 if held != nil { self.heldFrame = nil }
@@ -965,7 +1011,7 @@ final class AppModel: ObservableObject {
         frameTap.set(nil)
         job.stacker.finish { _, _, _ in }
         inFlightCaptures -= 1
-        if case .first = job.role { firstFrameInFlight = false }
+        if case .single = job.role {} else { compositeInFlight = false }
         Haptics.warning()
         post(.info, message)
     }
@@ -986,7 +1032,13 @@ final class AppModel: ObservableObject {
 
     /// pending 항목만 자동 처리한다. allowPrompt가 false면 권한이 아직 정해지지 않은 경우 기다린다.
     func processPendingPhotosSaves(allowPrompt: Bool) {
-        guard let store, !photosProcessing else { return }
+        guard let store else { return }
+        guard !photosProcessing else {
+            // 저장하는 사이 찍은 사진은 지금 줄에 없다. 끝난 뒤 다시 본다.
+            photosNeedAnotherPass = true
+            return
+        }
+        photosNeedAnotherPass = false
         let pending = store.pendingPhotosSaves
         guard !pending.isEmpty else { return }
         let status = photos.authorizationStatus()
@@ -1012,6 +1064,7 @@ final class AppModel: ObservableObject {
         guard let store, let rec = queue.first else {
             photosProcessing = false
             reloadAlbum()
+            if photosNeedAnotherPass { processPendingPhotosSaves(allowPrompt: false) }
             return
         }
         let rest = queue.dropFirst()

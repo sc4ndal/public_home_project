@@ -65,6 +65,9 @@ public struct CaptureSnapshot: Codable, Equatable {
     public var bulbSeconds: Double?
     /// 셀프 타이머(초)
     public var selfTimer: Int?
+    /// 수동(custom) 노출로 찍을 때 기기에 보낸 셔터(초)·ISO. 사진에 기록된 값과 비교해 보여 준다.
+    public var requestedShutter: Double?
+    public var requestedISO: Double?
 
     public init(body: BodyPreset, lens: LensPreset, film: FilmPreset, aspect: AspectRatio, mode: ExposureMode,
                 sensorISO: Double, shutter: Double, bias: Double, virtualAperture: Double, renderEV: Double,
@@ -74,7 +77,8 @@ public struct CaptureSnapshot: Codable, Equatable {
                 manualFocus: Bool? = nil, minimumFocusMM: Double? = nil, depthOfField: DepthOfField.Plan? = nil,
                 ndFilter: NDFilter? = nil, stackedFrames: Int? = nil, frameShutter: Double? = nil,
                 dateStamp: String? = nil, bwFilter: BWFilter? = nil, pushPull: Int? = nil,
-                composite: FrameComposite? = nil, bulbSeconds: Double? = nil, selfTimer: Int? = nil) {
+                composite: FrameComposite? = nil, bulbSeconds: Double? = nil, selfTimer: Int? = nil,
+                requestedShutter: Double? = nil, requestedISO: Double? = nil) {
         self.body = body
         self.lens = lens
         self.film = film
@@ -105,6 +109,8 @@ public struct CaptureSnapshot: Codable, Equatable {
         self.composite = composite
         self.bulbSeconds = bulbSeconds
         self.selfTimer = selfTimer
+        self.requestedShutter = requestedShutter
+        self.requestedISO = requestedISO
     }
 }
 

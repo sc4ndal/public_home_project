@@ -93,6 +93,8 @@ enum FocusEvent: Equatable {
     case failed
     /// 초점 지정 미지원(노출만 맞춤)
     case exposureOnly
+    /// 장면이 바뀌어 탭한 위치를 버리고 가운데 연속 자동 초점으로 돌아감
+    case released
 }
 
 enum CameraEvent {
@@ -146,7 +148,8 @@ protocol CameraService: AnyObject {
     func authorizationStatus() -> CameraAuthorization
     func requestAuthorization(_ completion: @escaping (Bool) -> Void)
 
-    func start(position: CameraPosition)
+    /// lensFocal: 처음부터 이 렌즈(35mm 환산)에 맞는 물리 카메라로 연다.
+    func start(position: CameraPosition, lensFocal: Double)
     func stop()
     func apply(exposure: DeviceExposureCommand)
     func setExposureLock(_ locked: Bool)

@@ -58,6 +58,14 @@ public enum DepthOfField {
         return min(max(1 - minM / d, 0), 1)
     }
 
+    /// 카메라가 바뀌었을 때 같은 초점 거리를 유지하는 렌즈 위치(카메라마다 최소 초점 거리가 다르다).
+    public static func convertLensPosition(_ position: Double, fromMinimumFocusMM old: Double?,
+                                           toMinimumFocusMM new: Double?) -> Double {
+        guard old != new else { return position }
+        let d = focusDistance(lensPosition: position, minimumFocusMM: old)
+        return lensPosition(forDistance: d >= farDistance ? .infinity : d, minimumFocusMM: new)
+    }
+
     /// 한 장에 적용할 심도 계획. 흐림 값은 대각선 대비 지름 비율.
     public struct Plan: Codable, Equatable {
         public var fNumber: Double

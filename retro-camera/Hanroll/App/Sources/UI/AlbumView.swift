@@ -216,6 +216,14 @@ struct PhotoDetailView: View {
             ("비율 · 크기", "\(s.aspect == .panorama ? "파노라마 65:24" : s.aspect.rawValue) · \(rec.pixelWidth)×\(rec.pixelHeight)"),
             ("노출 모드", s.mode.label),
             ("센서 ISO · 셔터", "\(formatISO(s.sensorISO)) · \(ExposureMath.shutterLabel(s.shutter))"),
+        ]
+        // 셔터·ISO를 모두 고정한 사진: 설정한 값대로 찍혔는지. 장노출은 셔터가 모은 시간이라 비교하지 않는다.
+        if s.stackedFrames == nil, let t = s.requestedShutter, let i = s.requestedISO,
+           let check = ExposureCheck.describe(requestedShutter: t, requestedISO: i,
+                                              actualShutter: s.shutter, actualISO: s.sensorISO) {
+            rows.append(("수동 설정값", check))
+        }
+        rows += [
             ("노출 보정", formatEV(s.bias) + " EV"),
             ("가상 조리개", formatF(s.virtualAperture) + " (실제 조리개 아님)"),
         ]

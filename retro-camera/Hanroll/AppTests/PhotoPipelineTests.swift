@@ -302,7 +302,7 @@ final class EndToEndTests: XCTestCase {
         let camera = SimulatedCameraService()
         let done = expectation(description: "capture")
         var captured: CapturedPhoto?
-        camera.start(position: .back)
+        camera.start(position: .back, lensFocal: 28)
         camera.capture(CaptureRequest(flash: .off, orientation: .portrait, customExposure: false)) { result in
             captured = try? result.get()
             done.fulfill()
