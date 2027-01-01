@@ -4,7 +4,7 @@ import Photos
 import XCTest
 @testable import Hanroll
 
-/// 0.3.2: 셔터를 누르는 순서·초점 표시·사진 앱 저장 순서. 호출을 기록하는 가짜 카메라로 확인한다.
+/// 셔터를 누르는 순서·초점 표시·사진 앱 저장 순서·촬영 실패·열 부담·백업 제외. 호출을 기록하는 가짜 카메라로 확인한다.
 final class CameraFlowTests: XCTestCase {
     private enum Call: Equatable {
         case start(CameraPosition, Double)
@@ -19,6 +19,7 @@ final class CameraFlowTests: XCTestCase {
         var onEvent: ((CameraEvent) -> Void)?
         let isSimulated = true
         var calls: [Call] = []
+        var requests: [CaptureRequest] = []
         var pending: [(Result<CapturedPhoto, Error>) -> Void] = []
 
         func authorizationStatus() -> CameraAuthorization { .authorized }
@@ -33,6 +34,7 @@ final class CameraFlowTests: XCTestCase {
         func setLensFocal(_ focal35: Double) { calls.append(.lens(focal35)) }
         func capture(_ request: CaptureRequest, completion: @escaping (Result<CapturedPhoto, Error>) -> Void) {
             calls.append(.capture(custom: request.customExposure))
+            requests.append(request)
             pending.append(completion)
         }
     }
@@ -162,6 +164,91 @@ final class CameraFlowTests: XCTestCase {
         XCTAssertEqual(camera.calls.filter { if case .start = $0 { return true } else { return false } }, [.start(.front, front)])
         XCTAssertFalse(camera.calls.contains { if case .lens = $0 { return true } else { return false } },
                        "후면 카메라를 전면 렌즈로 한 번 더 구성하지 않는다")
+    }
+
+    /// 촬영이 오류로 끝나면 앱 앨범에도 사진 앱에도 저장하지 않고 컷을 쓰지 않는다.
+    func testFailedCaptureSavesNothing() throws {
+        let cut = model.counter.nextCut
+        model.shutter()
+        XCTAssertEqual(model.inFlightCaptures, 1)
+        camera.pending.removeFirst()(.failure(CameraError.noPhotoData))
+        waitUntil("촬영 끝") { self.model.inFlightCaptures == 0 }
+        XCTAssertTrue(model.records.isEmpty)
+        XCTAssertTrue(store.records.isEmpty)
+        XCTAssertEqual(model.counter.nextCut, cut)
+        XCTAssertTrue(photos.pending.isEmpty)
+        XCTAssertTrue(model.banners.contains { $0.kind == .error })
+        let files = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent("photos").path)
+        XCTAssertEqual(files, [])
+
+        model.shutter()
+        XCTAssertEqual(camera.pending.count, 1, "실패한 뒤에도 바로 다시 찍을 수 있다")
+    }
+
+    /// 방향은 셔터를 누른 순간 값으로 정해지고, 처리 중에 기기를 돌려도 바뀌지 않는다.
+    func testOrientationIsFixedAtShutter() {
+        for (held, turned) in [(PhysicalOrientation.landscapeLeft, PhysicalOrientation.portrait),
+                               (.portrait, .landscapeRight)] {
+            model.orientation = held
+            model.shutter()
+            model.orientation = turned
+            settle(0.05)
+            XCTAssertEqual(camera.requests.last?.orientation, held)
+        }
+        XCTAssertEqual(camera.requests.count, 2)
+    }
+
+    func testPressureLightensPreviewOnlyAndRecovers() {
+        func notices() -> Int { model.banners.filter { $0.text.contains("부담") }.count }
+        camera.onEvent?(.pressure(.fair))
+        XCTAssertFalse(model.renderer.effectsReduced)
+        XCTAssertEqual(notices(), 0)
+
+        camera.onEvent?(.pressure(.serious))
+        XCTAssertTrue(model.renderer.effectsReduced)
+        XCTAssertFalse(model.renderer.pressurePlan.pauseSubjectAnalysis)
+        XCTAssertEqual(notices(), 1)
+
+        camera.onEvent?(.pressure(.critical))
+        XCTAssertTrue(model.renderer.pressurePlan.pauseSubjectAnalysis)
+        XCTAssertEqual(notices(), 2)
+        model.shutter()
+        XCTAssertEqual(camera.pending.count, 1, "부담이 커도 촬영은 막지 않는다")
+
+        camera.onEvent?(.pressure(.nominal))
+        XCTAssertFalse(model.renderer.effectsReduced)
+        XCTAssertEqual(notices(), 2, "나아질 때는 알리지 않는다")
+    }
+
+    /// 프레임을 줄인 동안에는 모을 수 있는 장수로 장노출 여부를 정한다.
+    func testShortLongExposureFallsBackToSinglePhotoUnderPressure() {
+        camera.onEvent?(.meter(MeterReading(duration: 1.0 / 60, iso: 100, targetOffset: 0)))
+        model.ndFilter = .nd8
+        XCTAssertEqual(model.longExposurePlan?.isStacked, true)
+        camera.onEvent?(.pressure(.critical))
+        XCTAssertEqual(model.longExposurePlan?.isStacked, false)
+        model.ndFilter = .none
+    }
+
+    /// 앱 안 앨범은 백업에서 빠지고, 사진을 저장한 뒤에도 그대로다.
+    func testAlbumIsExcludedFromBackup() throws {
+        // 임시 폴더는 시스템이 원래 백업하지 않으므로 실제와 같은 위치에서 확인한다.
+        let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        let album = base.appendingPathComponent("AlbumTest-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: album) }
+        let store = try AlbumStore(root: album)
+        XCTAssertFalse(BackupExclusion.isApplied(to: album), "전제: 새 폴더는 백업 대상이다")
+        let model = AppModel(camera: camera, photos: photos, store: store, catalog: try Catalog.bundled(),
+                             defaults: try XCTUnwrap(UserDefaults(suiteName: suite)), fetchUpdateSource: { _, done in done(nil) })
+        model.launch()
+        XCTAssertTrue(BackupExclusion.isApplied(to: album))
+
+        camera.onEvent?(.capabilities(SimulatedCameraService.capabilities))
+        camera.onEvent?(.state(.running))
+        model.shutter()
+        camera.pending.removeFirst()(.success(try photo()))
+        waitUntil("저장") { model.records.count == 1 }
+        XCTAssertTrue(BackupExclusion.isApplied(to: album))
     }
 
     func testPhotoTakenDuringPhotosSaveIsAlsoSaved() throws {

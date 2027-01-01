@@ -1,6 +1,8 @@
 import CoreImage
 import HanrollCore
 import ImageIO
+import Photos
+import UniformTypeIdentifiers
 import XCTest
 @testable import Hanroll
 
@@ -44,6 +46,40 @@ final class PhotoPipelineTests: XCTestCase {
         XCTAssertNil(props[kCGImagePropertyGPSDictionary as String])
         let orientation = props[kCGImagePropertyOrientation as String] as? Int
         XCTAssertTrue(orientation == nil || orientation == 1)
+    }
+
+    /// 파일 내용·확장자·사진 앱에 알리는 형식이 모두 같다. HEIC를 먼저 쓰고, 못 만들면 JPEG.
+    func testFileContentExtensionAndPhotosTypeAgree() throws {
+        let capture = try sampleCapture()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        func photosType(_ url: URL) -> String? {
+            let options = PhotosLibrarySaver.resourceOptions(for: url)
+            XCTAssertFalse(options.shouldMoveFile, "앱 안 원본은 옮기지 않는다")
+            if #available(iOS 26.0, *) { return options.contentType?.identifier }
+            return options.uniformTypeIdentifier
+        }
+        for formats in [PhotoFileFormat.preference, [.jpeg]] {
+            let out = try PhotoProcessor.process(capture, snapshot: snapshot(), formats: formats)
+            let source = try XCTUnwrap(CGImageSourceCreateWithData(out.data as CFData, nil))
+            XCTAssertEqual(CGImageSourceGetType(source) as String?, out.format.typeIdentifier, "실제 내용")
+            XCTAssertEqual(UTType(filenameExtension: out.fileExtension)?.identifier, out.format.typeIdentifier, "확장자")
+            let url = dir.appendingPathComponent("\(out.format).\(out.fileExtension)")
+            try out.data.write(to: url)
+            XCTAssertEqual(photosType(url), out.format.typeIdentifier, "사진 앱에 알리는 형식")
+            // 확장자가 잘못된 파일이어도 내용대로 알린다
+            let wrong = dir.appendingPathComponent("wrong-\(out.format).\(out.format == .heic ? "jpg" : "heic")")
+            try out.data.write(to: wrong)
+            XCTAssertEqual(photosType(wrong), out.format.typeIdentifier)
+            if formats == [.jpeg] { XCTAssertEqual(out.format, .jpeg) }
+        }
+        let encodable = CGImageDestinationCopyTypeIdentifiers() as? [String] ?? []
+        if encodable.contains(PhotoFileFormat.heic.typeIdentifier) {
+            XCTAssertEqual(try PhotoProcessor.process(capture, snapshot: snapshot()).format, .heic, "만들 수 있으면 HEIC")
+        }
+        XCTAssertThrowsError(try PhotoProcessor.process(capture, snapshot: snapshot(), formats: []), "아무 형식도 안 되면 저장하지 않는다")
+        XCTAssertNil(photosType(dir.appendingPathComponent("none.heic")), "읽을 수 없으면 형식을 지어내지 않는다")
     }
 
     func testProcessProducesUprightCroppedPortrait() throws {

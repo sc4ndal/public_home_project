@@ -72,6 +72,8 @@ final class AppModel: ObservableObject {
     @Published var orientation: PhysicalOrientation = .portrait
     @Published var frameSize: CGSize = .zero
     @Published var observedFPS: Double = 0
+    /// 카메라에 걸린 열·전력 부담. 미리보기를 줄이는 기준이다(CapturePressurePlan).
+    @Published private(set) var pressure: CapturePressure = .nominal
 
     // MARK: 사용자 설정
     /// 필름 룩(예전의 바디+필름). id는 예전 필름 id와 같다.
@@ -121,6 +123,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var inFlightCaptures = 0
     @Published var banners: [Banner] = []
     @Published var showAlbum = false
+    /// 사진 앱에도 저장할지 묻는 창
     @Published var showICloudNotice = false
 
     static let maxInFlightCaptures = 2
@@ -133,7 +136,7 @@ final class AppModel: ObservableObject {
     /// 사진 앱 저장 중에 새로 들어온 사진이 있어 끝나면 한 번 더 처리해야 하는지
     private var photosNeedAnotherPass = false
     private var launched = false
-    /// 사진 앱 저장 설정을 한 번도 저장한 적 없음(첫 실행). 기본값 켜짐을 안내하는 데 쓴다.
+    /// 사진 앱에도 저장할지 사용자가 아직 고른 적 없음(첫 실행)
     private let photosChoiceUnset: Bool
     private let previewSeed: UInt64 = 0x5EED
     /// 카메라 프레임을 장노출 스태커에도 넘긴다.
@@ -249,12 +252,15 @@ final class AppModel: ObservableObject {
     func launch() {
         guard !launched else { return }
         launched = true
-        if photosChoiceUnset {
-            // 첫 실행: 기본값을 기록하고 iCloud 동기화 가능성을 한 번 알린다(권한 창은 첫 저장 때 뜬다).
-            defaults.set(savePhotosEnabled, forKey: Keys.savePhotos)
-            showICloudNotice = true
-        }
+        // 사진 앱 저장만 기기 밖(iCloud 사진)으로 나갈 수 있다. 첫 실행 때 사용자가 고르게 하고,
+        // 고르기 전에 앱이 꺼지면 다음에 다시 묻는다(권한 창은 첫 저장 때 뜬다).
+        if photosChoiceUnset { showICloudNotice = true }
         if let store {
+            do {
+                try BackupExclusion.apply(to: store.root)
+            } catch {
+                post(.warning, "앱 안 앨범을 백업에서 빼지 못했어요. 기기 백업에 사진이 들어갈 수 있어요.")
+            }
             let report = store.loadAndRecover()
             reloadAlbum()
             if report.outcomeUnknown > 0 {
@@ -340,6 +346,22 @@ final class AppModel: ObservableObject {
         case .zoom(let z):
             zoomPlan = z
             recomputePlan(forceApply: false)
+        case .pressure(let level):
+            pressureChanged(to: level)
+        }
+    }
+
+    /// 열·전력 부담에 맞춰 미리보기만 가볍게 한다. 찍는 사진의 필터·심도·크기는 그대로다.
+    private func pressureChanged(to level: CapturePressure) {
+        let old = CapturePressurePlan(pressure), new = CapturePressurePlan(level)
+        let worse = level > pressure && new != old
+        pressure = level
+        renderer.setPressure(new)
+        guard worse else { return }
+        if level >= .critical {
+            post(.warning, "기기의 열·전력 부담이 아주 커요. 더 커지면 카메라가 멈추니 잠시 쉬게 해 주세요.")
+        } else {
+            post(.info, "기기의 열·전력 부담이 커져 미리보기를 가볍게 했어요. 찍는 사진에는 효과가 모두 들어가요.")
         }
     }
 
@@ -946,7 +968,9 @@ final class AppModel: ObservableObject {
     /// ND 필터를 끼웠을 때의 장노출 계획(지금 셔터 × 2^스톱). ND가 없으면 nil.
     var longExposurePlan: LongExposure.Plan? {
         guard ndFilter != .none else { return nil }
-        return LongExposure.plan(sensorShutter: currentShutter ?? meter?.duration ?? 1.0 / 60, filter: ndFilter)
+        // 부담 때문에 카메라 프레임을 줄였으면 모을 수 있는 장수도 그만큼 준다.
+        return LongExposure.plan(sensorShutter: currentShutter ?? meter?.duration ?? 1.0 / 60, filter: ndFilter,
+                                 frameRate: CapturePressurePlan(pressure).maxFrameRate ?? LongExposure.defaultFrameRate)
     }
 
     private func startLongExposure(_ p: LongExposure.Plan, snapshot: CaptureSnapshot, wantsPhotos: Bool,
@@ -1024,9 +1048,8 @@ final class AppModel: ObservableObject {
 
     // MARK: 사진 앱 저장
 
-    /// explain이 false면 iCloud 안내 창을 띄우지 않는다(앨범 화면 토글은 같은 설명을 바로 아래에 보여 준다).
-    func setSavePhotos(_ enabled: Bool, explain: Bool = true) {
-        if explain && enabled && !savePhotosEnabled { showICloudNotice = true }
+    /// 사진 앱에도 저장할지 사용자가 고름(첫 실행 창, 앨범 화면 토글). 고른 값을 기억한다.
+    func setSavePhotos(_ enabled: Bool) {
         savePhotosEnabled = enabled
     }
 

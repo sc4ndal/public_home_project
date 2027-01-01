@@ -29,7 +29,7 @@ final class ShootingModesAppTests: XCTestCase {
         let img = CIImage(color: color).cropped(to: CGRect(origin: .zero, size: size))
         let cg = try XCTUnwrap(SharedCI.context.createCGImage(img, from: img.extent, format: .RGBA8,
                                                               colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!))
-        let data = try XCTUnwrap(PhotoProcessor.encode(cg, props: [:], type: .jpeg))
+        let data = try XCTUnwrap(PhotoProcessor.encode(cg, props: [:], format: .jpeg))
         return CapturedPhoto(data: data, actualISO: 100, actualDuration: 1.0 / 125)
     }
 

@@ -39,6 +39,10 @@ final class AVCameraService: NSObject, CameraService {
     private var exposureSettle = ExposureSettle()
     private var exposureWaitLimit: Double = 0
     private var waitingCaptures: [Int: (Bool) -> Void] = [:]
+    /// 열·전력 부담에 따라 프레임을 줄인다. sessionQueue에서만 다룬다.
+    private var pressureObservation: NSKeyValueObservation?
+    private var pressureGovernor = CapturePressureGovernor()
+    private var frameRateLimited = false
     private var lensFocal: Double = 28
     private(set) var capabilities = DeviceCapabilities.none
 
@@ -141,6 +145,7 @@ final class AVCameraService: NSObject, CameraService {
         // 이전 카메라의 노출을 기다리던 촬영은 찍을 수 없다.
         dropWaitingCaptures()
         guard let newDevice = AVCameraService.findDevice(position, lensFocal: lensFocal) else { throw CameraError.noDevice }
+        if frameRateLimited, let old = device { releaseFrameRateLimit(old) }
         let newInput: AVCaptureDeviceInput
         do {
             newInput = try AVCaptureDeviceInput(device: newDevice)
@@ -192,6 +197,7 @@ final class AVCameraService: NSObject, CameraService {
         }
         configureDeviceDefaults(newDevice)
         observeFocus(newDevice)
+        observePressure(newDevice)
         capabilities = readCapabilities(newDevice)
         emit(.capabilities(capabilities))
         applyLensFocalLocked()
@@ -226,6 +232,8 @@ final class AVCameraService: NSObject, CameraService {
             defer { d.unlockForConfiguration() }
             if d.isFocusModeSupported(.continuousAutoFocus) { d.focusMode = .continuousAutoFocus }
             if d.isExposureModeSupported(.continuousAutoExposure) { d.exposureMode = .continuousAutoExposure }
+            // 화이트밸런스는 자동만 쓴다(WhiteBalancePolicy). 지원하지 않으면 기기 상태를 그대로 둔다.
+            if d.isWhiteBalanceModeSupported(.continuousAutoWhiteBalance) { d.whiteBalanceMode = .continuousAutoWhiteBalance }
             d.isSubjectAreaChangeMonitoringEnabled = true
         } catch {
             emit(.state(.failed("카메라 설정을 바꾸지 못했어요.")))
@@ -367,6 +375,8 @@ final class AVCameraService: NSObject, CameraService {
                                        lensPosition: Double(d.lensPosition),
                                        whiteBalanceKelvin: Self.sceneKelvin(d))
             self.emit(.meter(reading))
+            self.pressureChanged(self.pressureGovernor.tick(at: Self.now()))
+            self.updateFrameRateLimit(d)
         }
         timer.resume()
         meterTimer = timer
@@ -381,8 +391,61 @@ final class AVCameraService: NSObject, CameraService {
         func clamp(_ v: Float) -> Float { min(max(v, 1), maxGain) }
         let safe = AVCaptureDevice.WhiteBalanceGains(redGain: clamp(g.redGain), greenGain: clamp(g.greenGain),
                                                      blueGain: clamp(g.blueGain))
-        let k = Double(d.temperatureAndTintValues(for: safe).temperature)
-        return k.isFinite && k > 1000 && k < 20000 ? k : nil
+        let auto = d.whiteBalanceMode == .continuousAutoWhiteBalance || d.whiteBalanceMode == .autoWhiteBalance
+        return WhiteBalancePolicy.sceneKelvin(autoRunning: auto,
+                                              measured: Double(d.temperatureAndTintValues(for: safe).temperature))
+    }
+
+    // MARK: 열·전력 부담
+
+    private static func now() -> Double { Date().timeIntervalSinceReferenceDate }
+
+    private func observePressure(_ d: AVCaptureDevice) {
+        pressureObservation = d.observe(\.systemPressureState, options: [.initial, .new]) { [weak self] dev, _ in
+            let level = CapturePressure(dev.systemPressureState.level)
+            self?.sessionQueue.async {
+                guard let self, self.device === dev else { return }
+                self.pressureChanged(self.pressureGovernor.report(level, at: Self.now()))
+            }
+        }
+    }
+
+    private func pressureChanged(_ changed: Bool) {
+        if changed { emit(.pressure(pressureGovernor.applied)) }
+    }
+
+    /// 부담 단계에 맞춰 카메라가 보내는 프레임 상한을 걸거나 푼다. 찍는 중이거나 노출 적용을 기다릴 때는 바꾸지 않는다
+    /// (측광 주기마다 다시 보므로 끝나면 반영된다). sessionQueue에서만 호출.
+    private func updateFrameRateLimit(_ d: AVCaptureDevice) {
+        guard inFlight.isEmpty, waitingCaptures.isEmpty else { return }
+        var shutter: Double?
+        if case .custom(let t, _) = currentCommand { shutter = t }
+        let ranges = d.activeFormat.videoSupportedFrameRateRanges.filter { $0.minFrameRate <= $0.maxFrameRate }
+        let change = CapturePressurePlan(pressureGovernor.applied)
+            .frameRateChange(supported: ranges.map { $0.minFrameRate...$0.maxFrameRate }, fixedShutter: shutter,
+                             limited: frameRateLimited)
+        switch change {
+        case .keep: break
+        case .reset: releaseFrameRateLimit(d)
+        case .limit(let rate):
+            // 지원 범위의 끝값은 기기가 준 시간을 그대로 쓴다. 범위를 조금이라도 벗어나면 예외가 난다.
+            let duration = ranges.first { $0.minFrameRate == rate }?.maxFrameDuration
+                ?? ranges.first { $0.maxFrameRate == rate }?.minFrameDuration
+                ?? CMTime(value: 1, timescale: CMTimeScale(rate.rounded()))
+            guard d.activeVideoMinFrameDuration != duration, (try? d.lockForConfiguration()) != nil else { return }
+            if d.activeVideoMaxFrameDuration < duration { d.activeVideoMaxFrameDuration = duration }
+            d.activeVideoMinFrameDuration = duration
+            d.unlockForConfiguration()
+            frameRateLimited = true
+        }
+    }
+
+    private func releaseFrameRateLimit(_ d: AVCaptureDevice) {
+        guard (try? d.lockForConfiguration()) != nil else { return }
+        d.activeVideoMinFrameDuration = .invalid
+        d.activeVideoMaxFrameDuration = .invalid
+        d.unlockForConfiguration()
+        frameRateLimited = false
     }
 
     // MARK: 초점
@@ -544,11 +607,13 @@ final class AVCameraService: NSObject, CameraService {
     func capture(_ request: CaptureRequest, completion: @escaping (Result<CapturedPhoto, Error>) -> Void) {
         sessionQueue.async { [weak self] in
             guard let self else { return }
+            // 방향은 셔터를 누른 지금 정한다. 노출 적용을 기다리는 사이(최대 3초) 기기를 돌려도 바뀌지 않는다.
+            let rotation = self.captureRotation(request.orientation)
             // 수동 노출: 다이얼에서 고른 마지막 값이 센서에 적용된 뒤 찍는다.
             if request.customExposure, let id = self.exposureSettle.wait() {
                 self.waitingCaptures[id] = { [weak self] ready in
                     guard ready, let self else { completion(.failure(CameraError.notRunning)); return }
-                    self.takePhoto(request, completion: completion)
+                    self.takePhoto(request, rotation: rotation, completion: completion)
                 }
                 self.sessionQueue.asyncAfter(deadline: .now() + self.exposureWaitLimit) { [weak self] in
                     // 완료 신호가 오지 않아도 셔터가 멈추지 않게 찍는다. 실제 값은 사진 정보에 남는다.
@@ -557,8 +622,30 @@ final class AVCameraService: NSObject, CameraService {
                 }
                 return
             }
-            self.takePhoto(request, completion: completion)
+            self.takePhoto(request, rotation: rotation, completion: completion)
         }
+    }
+
+    /// 결과 사진의 방향. 셔터 순간의 값을 들고 있다가 촬영할 때 연결에 적용한다.
+    private enum CaptureRotation {
+        case angle(CGFloat)                       // iOS 17 이상
+        case video(AVCaptureVideoOrientation)     // iOS 16
+    }
+
+    private func captureRotation(_ orientation: PhysicalOrientation) -> CaptureRotation {
+        if #available(iOS 17.0, *), let rc = rotationCoordinator as? AVCaptureDevice.RotationCoordinator {
+            return .angle(rc.videoRotationAngleForHorizonLevelCapture)
+        }
+        return .video(AVCaptureVideoOrientation(rawValue: orientation.videoOrientationRawValue) ?? .portrait)
+    }
+
+    /// 촬영 데이터 형식. HEIC(HEVC)를 먼저 쓰고, 기기가 지원하지 않으면 JPEG(기본 설정).
+    private func makePhotoSettings() -> AVCapturePhotoSettings {
+        if photoOutput.availablePhotoCodecTypes.contains(.hevc),
+           photoOutput.supportedPhotoCodecTypes(for: .heic).contains(.hevc) {
+            return AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc])
+        }
+        return AVCapturePhotoSettings()
     }
 
     /// 셔터·ISO를 지켜야 하는 상태인지(수동 또는 노출 고정. 고정하려고 측광하는 짧은 동안도 포함)
@@ -567,21 +654,16 @@ final class AVCameraService: NSObject, CameraService {
     }
 
     /// sessionQueue에서만 호출
-    private func takePhoto(_ request: CaptureRequest, completion: @escaping (Result<CapturedPhoto, Error>) -> Void) {
+    private func takePhoto(_ request: CaptureRequest, rotation: CaptureRotation, completion: @escaping (Result<CapturedPhoto, Error>) -> Void) {
         // 연결이 꺼진 상태에서 capturePhoto를 부르면 예외로 앱이 종료된다.
         guard session.isRunning, let device,
               let connection = photoOutput.connection(with: .video), connection.isActive, connection.isEnabled else {
             completion(.failure(CameraError.notRunning))
             return
         }
-        configurePhotoConnection(request.orientation)
+        configurePhotoConnection(connection, rotation)
 
-        let settings: AVCapturePhotoSettings
-        if photoOutput.availablePhotoCodecTypes.contains(.hevc) {
-            settings = AVCapturePhotoSettings(format: [AVVideoCodecKey: AVVideoCodecType.hevc])
-        } else {
-            settings = AVCapturePhotoSettings()
-        }
+        let settings = makePhotoSettings()
         let maxDims = photoOutput.maxPhotoDimensions
         if maxDims.width > 0, maxDims.height > 0 { settings.maxPhotoDimensions = maxDims }
         let flashMode: AVCaptureDevice.FlashMode
@@ -597,6 +679,8 @@ final class AVCameraService: NSObject, CameraService {
         let maxAllowed = photoOutput.maxPhotoQualityPrioritization
         settings.photoQualityPrioritization = desired.rawValue <= maxAllowed.rawValue ? desired : maxAllowed
 
+        // 촬영마다 설정과 delegate를 새로 만들고, 최종 완료 콜백이 올 때까지 들고 있는다
+        // (Apple "Tracking photo capture progress"의 방식. 콜백은 settings.uniqueID로 짝을 맞춘다).
         let id = settings.uniqueID
         let delegate = PhotoCaptureDelegate { [weak self] result in
             self?.sessionQueue.async { self?.inFlight[id] = nil }
@@ -607,14 +691,12 @@ final class AVCameraService: NSObject, CameraService {
     }
 
     /// 결과 사진 방향: 사진 출력 연결 한 곳에서만 반영한다(EXIF 방향으로 기록됨).
-    private func configurePhotoConnection(_ orientation: PhysicalOrientation) {
-        guard let conn = photoOutput.connection(with: .video) else { return }
-        if #available(iOS 17.0, *), let rc = rotationCoordinator as? AVCaptureDevice.RotationCoordinator {
-            let angle = rc.videoRotationAngleForHorizonLevelCapture
-            if conn.isVideoRotationAngleSupported(angle) { conn.videoRotationAngle = angle }
-        } else {
-            let vo = AVCaptureVideoOrientation(rawValue: orientation.videoOrientationRawValue) ?? .portrait
-            if conn.isVideoOrientationSupported { conn.videoOrientation = vo }
+    private func configurePhotoConnection(_ conn: AVCaptureConnection, _ rotation: CaptureRotation) {
+        switch rotation {
+        case .angle(let angle):
+            if #available(iOS 17.0, *), conn.isVideoRotationAngleSupported(angle) { conn.videoRotationAngle = angle }
+        case .video(let orientation):
+            if conn.isVideoOrientationSupported { conn.videoOrientation = orientation }
         }
         if conn.isVideoMirroringSupported {
             conn.automaticallyAdjustsVideoMirroring = false
@@ -634,7 +716,7 @@ final class AVCameraService: NSObject, CameraService {
                 case .videoDeviceNotAvailableInBackground: message = "앱이 백그라운드에 있어 카메라를 멈췄어요."
                 case .audioDeviceInUseByAnotherClient, .videoDeviceInUseByAnotherClient: message = "다른 앱이나 통화가 카메라를 사용 중이에요."
                 case .videoDeviceNotAvailableWithMultipleForegroundApps: message = "여러 앱을 함께 띄운 상태에서는 카메라를 쓸 수 없어요."
-                case .videoDeviceNotAvailableDueToSystemPressure: message = "기기가 뜨거워 카메라를 잠시 멈췄어요."
+                case .videoDeviceNotAvailableDueToSystemPressure: message = "기기의 열·전력 부담이 너무 커서 카메라를 잠시 멈췄어요."
                 default: break  // 새 SDK에서 추가된 이유는 기본 문구로 안내
                 }
             }
@@ -680,10 +762,23 @@ extension AVCameraService: AVCaptureVideoDataOutputSampleBufferDelegate {
     }
 }
 
-/// 사진 한 장의 촬영 콜백을 모은다.
+private extension CapturePressure {
+    init(_ level: AVCaptureDevice.SystemPressureState.Level) {
+        switch level {
+        case .nominal: self = .nominal
+        case .fair: self = .fair
+        case .serious: self = .serious
+        case .critical: self = .critical
+        case .shutdown: self = .shutdown
+        default: self = .nominal   // 나중에 생긴 단계는 뜻을 모르므로 줄이지 않는다
+        }
+    }
+}
+
+/// 사진 한 장의 촬영 콜백을 모은다. 저장해도 되는지는 CaptureOutcome이 최종 완료 콜백에서 정한다.
 final class PhotoCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate {
     private let completion: (Result<CapturedPhoto, Error>) -> Void
-    private var result: Result<CapturedPhoto, Error>?
+    private var outcome = CaptureOutcome<CapturedPhoto>()
 
     init(completion: @escaping (Result<CapturedPhoto, Error>) -> Void) {
         self.completion = completion
@@ -691,24 +786,20 @@ final class PhotoCaptureDelegate: NSObject, AVCapturePhotoCaptureDelegate {
 
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
         if let error {
-            result = .failure(error)
+            outcome.processed(.failure(error))
             return
         }
         guard let data = photo.fileDataRepresentation() else {
-            result = .failure(CameraError.noPhotoData)
+            outcome.processed(.failure(CameraError.noPhotoData))
             return
         }
         let exif = photo.metadata[kCGImagePropertyExifDictionary as String] as? [String: Any]
         let iso = (exif?[kCGImagePropertyExifISOSpeedRatings as String] as? [NSNumber])?.first?.doubleValue
         let duration = (exif?[kCGImagePropertyExifExposureTime as String] as? NSNumber)?.doubleValue
-        result = .success(CapturedPhoto(data: data, actualISO: iso, actualDuration: duration))
+        outcome.processed(.success(CapturedPhoto(data: data, actualISO: iso, actualDuration: duration)))
     }
 
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings, error: Error?) {
-        if let result {
-            completion(result)
-        } else {
-            completion(.failure(error ?? CameraError.noPhotoData))
-        }
+        completion(outcome.finish(error: error, missing: CameraError.noPhotoData))
     }
 }

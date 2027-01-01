@@ -79,10 +79,12 @@ struct AlbumView: View {
 extension AlbumView {
     /// 사진 앱 저장 켜기·끄기(예전에는 노출 패널에 있었다)
     var photosToggle: some View {
-        Toggle(isOn: Binding(get: { model.savePhotosEnabled }, set: { model.setSavePhotos($0, explain: false) })) {
+        Toggle(isOn: Binding(get: { model.savePhotosEnabled }, set: { model.setSavePhotos($0) })) {
             VStack(alignment: .leading, spacing: 1) {
                 Text("사진 앱에도 저장").font(.subheadline.weight(.semibold))
-                Text("위치 정보는 빼고 저장해요. 기기의 iCloud 사진 설정에 따라 동기화될 수 있어요.")
+                Text(model.savePhotosEnabled
+                     ? "위치 정보는 빼고 저장해요. 기기의 iCloud 사진 설정에 따라 기기 밖으로 동기화될 수 있어요."
+                     : "앱 안 앨범에만 저장해요. 백업에서도 빼므로 앱을 지우거나 기기를 바꾸면 되살릴 수 없어요.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

@@ -183,6 +183,70 @@ final class OrientationTests: XCTestCase {
         XCTAssertEqual(e.update(gx: .nan, gy: 0, gz: 0), .portrait)
     }
 
+    private static let gravity: [(PhysicalOrientation, gx: Double, gy: Double)] = [
+        (.portrait, 0, -1), (.portraitUpsideDown, 0, 1), (.landscapeLeft, -1, 0), (.landscapeRight, 1, 0),
+    ]
+
+    /// 화면이 위(faceUp)·아래(faceDown)를 향하거나 값을 모를 때(unknown)는 네 방향 모두 마지막 유효 방향을 지킨다.
+    func testEveryOrientationIsHeldWhileFlatOrUnknown() {
+        for (o, gx, gy) in Self.gravity {
+            var e = OrientationEstimator()
+            XCTAssertEqual(e.update(gx: gx, gy: gy, gz: 0), o)
+            for other in Self.gravity {
+                // 거의 평평한 채 다른 쪽으로 기운다
+                XCTAssertEqual(e.update(gx: other.gx * 0.4, gy: other.gy * 0.4, gz: -0.917), o, "faceUp \(o)")
+                XCTAssertEqual(e.update(gx: other.gx * 0.4, gy: other.gy * 0.4, gz: 0.917), o, "faceDown \(o)")
+            }
+            XCTAssertEqual(e.update(gx: 0, gy: 0, gz: 0), o, "자유 낙하처럼 중력이 없을 때")
+            for bad in [Double.nan, .infinity, -.infinity] {
+                XCTAssertEqual(e.update(gx: bad, gy: 0, gz: 0), o)
+                XCTAssertEqual(e.update(gx: 0, gy: bad, gz: 0), o)
+                XCTAssertEqual(e.update(gx: 0, gy: -1, gz: bad), o)
+            }
+        }
+    }
+
+    /// 평평하게 두었다가 다시 들면 그때의 방향으로 바뀐다(옛 방향에 갇히지 않는다).
+    func testLeavesFlatToAnyOrientation() {
+        for (from, fx, fy) in Self.gravity {
+            for (to, tx, ty) in Self.gravity {
+                var e = OrientationEstimator()
+                e.update(gx: fx, gy: fy, gz: 0)
+                XCTAssertEqual(e.update(gx: 0, gy: 0, gz: -1), from)
+                XCTAssertEqual(e.update(gx: tx * 0.6, gy: ty * 0.6, gz: -0.8), to, "\(from) → 평평 → \(to)")
+            }
+        }
+    }
+
+    /// 대각선 부근에서 손이 떨려도 방향이 왔다 갔다 하지 않는다.
+    func testShakeAroundDiagonalDoesNotFlip() {
+        for (start, angle) in [(PhysicalOrientation.portrait, 45.0), (.landscapeLeft, 45.0),
+                               (.landscapeRight, 135.0), (.portraitUpsideDown, 135.0)] {
+            var e = OrientationEstimator(initial: start)
+            for i in 0..<200 {
+                let wobble = (i % 2 == 0 ? 1.0 : -1.0) * Double(i % 8)   // ±7도
+                // 각도 0은 세로, 90은 가로. 부호는 시작 방향이 있는 쪽.
+                let a = (angle + wobble) * .pi / 180
+                let side: Double = start == .landscapeLeft || start == .portrait ? -1 : 1
+                XCTAssertEqual(e.update(gx: side * sin(a), gy: -cos(a), gz: 0.05), start, "\(start) \(angle + wobble)도")
+            }
+        }
+    }
+
+    func testSwitchesOnlyPastHysteresis() {
+        var e = OrientationEstimator(initial: .portrait)
+        XCTAssertEqual(e.update(gx: -0.69, gy: -0.5, gz: 0), .portrait, "차이 0.19")
+        XCTAssertEqual(e.update(gx: -0.71, gy: -0.5, gz: 0), .landscapeLeft, "차이 0.21")
+        XCTAssertEqual(e.update(gx: -0.5, gy: -0.69, gz: 0), .landscapeLeft, "돌아올 때도 0.2를 넘어야 한다")
+        XCTAssertEqual(e.update(gx: -0.5, gy: -0.71, gz: 0), .portrait)
+    }
+
+    func testFirstReadingFlatStartsPortrait() {
+        var e = OrientationEstimator()
+        XCTAssertEqual(e.update(gx: 0.1, gy: 0, gz: -0.99), .portrait)
+        XCTAssertEqual(e.update(gx: 0.95, gy: 0, gz: -0.3), .landscapeRight)
+    }
+
     func testRotationMappings() {
         XCTAssertEqual(PhysicalOrientation.portrait.captureRotationAngle, 90)
         XCTAssertEqual(PhysicalOrientation.landscapeLeft.captureRotationAngle, 0)

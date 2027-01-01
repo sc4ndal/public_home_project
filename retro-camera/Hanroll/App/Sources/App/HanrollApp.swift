@@ -23,7 +23,7 @@ struct HanrollApp: App {
         _model = StateObject(wrappedValue: AppModel(camera: camera, photos: PhotosLibrarySaver(), store: store, catalog: catalog))
     }
 
-    /// 앱 전용 저장소(Application Support). 파일 앱에 노출되지 않으며 기본 기기 백업 정책을 따른다.
+    /// 앱 전용 저장소(Application Support). 파일 앱에 노출되지 않고, 켤 때 백업에서 뺀다(BackupExclusion).
     static func albumDirectory() throws -> URL {
         let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                                appropriateFor: nil, create: true)

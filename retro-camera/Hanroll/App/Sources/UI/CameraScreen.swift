@@ -20,11 +20,11 @@ struct CameraScreen: View {
         .sheet(isPresented: $model.showAlbum) {
             AlbumView().environmentObject(model)
         }
-        .alert("사진 앱에도 저장", isPresented: $model.showICloudNotice) {
-            Button("확인", role: .cancel) {}
-            Button("저장 안 함") { model.savePhotosEnabled = false }
+        .alert("사진 앱에도 저장할까요?", isPresented: $model.showICloudNotice) {
+            Button("사진 앱에도 저장") { model.setSavePhotos(true) }
+            Button("앱 안에만 저장") { model.setSavePhotos(false) }
         } message: {
-            Text("찍은 사진을 앱 안 앨범과 함께 사진 앱에도 저장해요(위치 정보는 빼요). 사진 앱의 사진은 기기의 iCloud 사진 설정에 따라 동기화될 수 있어요. 앱은 iCloud 설정을 바꾸지 않아요. 첫 저장 때 '사진 추가' 권한을 물어봐요. 나중에 앨범 화면 위쪽에서 끌 수 있어요.")
+            Text("앱 안 앨범은 이 기기에만 두고 백업에서도 빼요. 앱을 지우거나 기기를 바꾸면 되살릴 수 없어요.\n\n사진 앱에도 저장하면 사본이 남지만, iCloud 사진을 켜 두었다면 기기 밖으로 동기화될 수 있어요(위치 정보는 빼고 저장해요). 나중에 앨범 화면 위쪽에서 바꿀 수 있어요.")
         }
     }
 

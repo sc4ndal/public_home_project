@@ -2,7 +2,6 @@ import CoreImage
 import Foundation
 import HanrollCore
 import ImageIO
-import UniformTypeIdentifiers
 
 enum PhotoProcessingError: LocalizedError {
     case decodeFailed
@@ -22,7 +21,8 @@ enum PhotoProcessingError: LocalizedError {
 
 struct ProcessedPhoto {
     var data: Data
-    var fileExtension: String
+    var format: PhotoFileFormat
+    var fileExtension: String { format.fileExtension }
     var width: Int
     var height: Int
     /// 실제로 적용한 심도 계획(피사체를 찾지 못했거나 흐림이 없으면 nil)
@@ -30,7 +30,7 @@ struct ProcessedPhoto {
 }
 
 /// 촬영 원본 → 방향(EXIF) 정규화 → 화면 비율 크롭 → (다중 노출·하프 프레임 합치기) → 피사체 분리(심도)
-/// → 바디/렌즈/(날짜 각인 빛)/필름 → 위치 메타데이터 제거 → HEIC(불가 시 JPEG).
+/// → 바디/렌즈/(날짜 각인 빛)/필름 → 위치 메타데이터 제거 → HEIC(불가 시 JPEG, PhotoFileFormat.preference).
 enum PhotoProcessor {
     static let software = "Hanroll"
 
@@ -112,7 +112,9 @@ enum PhotoProcessor {
     }
 
     /// held가 있으면 snapshot.composite 방식으로 먼저 찍은 한 장과 합친다.
-    static func process(_ photo: CapturedPhoto, snapshot: CaptureSnapshot, held: HeldFrame? = nil) throws -> ProcessedPhoto {
+    /// formats: 앞에서부터 써 볼 파일 형식(테스트에서 바꿔 끼움)
+    static func process(_ photo: CapturedPhoto, snapshot: CaptureSnapshot, held: HeldFrame? = nil,
+                        formats: [PhotoFileFormat] = PhotoFileFormat.preference) throws -> ProcessedPhoto {
         try autoreleasepool {
             let output: CIImage
             let outSize: CGSize
@@ -168,23 +170,18 @@ enum PhotoProcessor {
                 props[kCGImagePropertyExifDictionary as String] = exif
             }
 
-            // 인코딩
-            let encoded: (Data, String)
-            if let heic = encode(cg, props: props, type: UTType.heic) {
-                encoded = (heic, "heic")
-            } else if let jpeg = encode(cg, props: props, type: UTType.jpeg) {
-                encoded = (jpeg, "jpg")
-            } else {
+            // 인코딩: HEIC를 먼저, 안 되면 JPEG. 내용이 그 형식이 맞는지 확인한 결과만 쓴다.
+            guard let encoded = PhotoFileFormat.firstUsable(formats, encode: { encode(cg, props: props, format: $0) }) else {
                 throw PhotoProcessingError.encodeFailed
             }
 
             // 저장 직전 확인: 결과 파일에 위치 정보가 남아 있으면 저장하지 않는다.
-            if let out = CGImageSourceCreateWithData(encoded.0 as CFData, nil),
+            if let out = CGImageSourceCreateWithData(encoded.data as CFData, nil),
                let outProps = CGImageSourceCopyPropertiesAtIndex(out, 0, nil) as? [String: Any],
                MetadataSanitizer.containsLocation(outProps) {
                 throw PhotoProcessingError.locationNotRemoved
             }
-            return ProcessedPhoto(data: encoded.0, fileExtension: encoded.1, width: cg.width, height: cg.height,
+            return ProcessedPhoto(data: encoded.data, format: encoded.format, width: cg.width, height: cg.height,
                                   depthOfField: depthPlan)
         }
     }
@@ -206,9 +203,9 @@ enum PhotoProcessor {
         return layer.isVisible ? (layer, plan) : nil
     }
 
-    static func encode(_ image: CGImage, props: [String: Any], type: UTType) -> Data? {
+    static func encode(_ image: CGImage, props: [String: Any], format: PhotoFileFormat) -> Data? {
         let data = NSMutableData()
-        guard let dest = CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil) else { return nil }
+        guard let dest = CGImageDestinationCreateWithData(data, format.typeIdentifier as CFString, 1, nil) else { return nil }
         var p = props
         p[kCGImageDestinationLossyCompressionQuality as String] = 0.9
         CGImageDestinationAddImage(dest, image, p as CFDictionary)

@@ -103,10 +103,13 @@ enum CameraEvent {
     case meter(MeterReading)
     case focus(FocusEvent)
     case zoom(LensMapping.ZoomPlan)
+    /// 열·전력 부담 단계가 바뀜(되돌릴 때는 잠시 지켜본 뒤)
+    case pressure(CapturePressure)
 }
 
 struct CaptureRequest {
     var flash: FlashSetting
+    /// 셔터를 누른 순간의 기기 방향
     var orientation: PhysicalOrientation
     /// 수동(custom) 노출로 찍는지. 화질 우선순위 선택에 쓴다.
     var customExposure: Bool
