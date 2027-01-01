@@ -13,11 +13,13 @@ final class FilterRecipeTests: XCTestCase {
         }
     }
 
-    func testSeedChangesOnlyGrainOffset() {
+    func testSeedChangesOnlyGrain() {
         let a = FilterRecipe.compose(body: c.looks[0].body, lens: c.lenses[0], film: films[0], virtualAperture: 4, renderEV: 0, shortSidePx: 2000, seed: 1)
         var b = FilterRecipe.compose(body: c.looks[0].body, lens: c.lenses[0], film: films[0], virtualAperture: 4, renderEV: 0, shortSidePx: 2000, seed: 2)
         XCTAssertNotEqual(a.grainOffset, b.grainOffset)
+        XCTAssertEqual([a.grainSeed, b.grainSeed], [1, 2])
         b.grainOffset = a.grainOffset
+        b.grainSeed = a.grainSeed
         XCTAssertEqual(a, b)
     }
 

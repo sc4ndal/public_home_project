@@ -55,7 +55,7 @@ enum FilterPipeline {
             img = light.cropped(to: ext).applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: img])
                 .settingAlphaOne(in: ext)
         }
-        img = applyFilm(img, r, extent: ext, reduced: reduced)
+        img = applyFilm(img, r, extent: ext, reduced: reduced, preview: preview)
         return img.cropped(to: ext)
     }
 
@@ -374,7 +374,7 @@ enum FilterPipeline {
         return data
     }
 
-    static func applyFilm(_ input: CIImage, _ r: FilterRecipe, extent ext: CGRect, reduced: Bool) -> CIImage {
+    static func applyFilm(_ input: CIImage, _ r: FilterRecipe, extent ext: CGRect, reduced: Bool, preview: Bool) -> CIImage {
         var img = input.applyingFilter("CIColorCubeWithColorSpace", parameters: [
             "inputCubeDimension": ColorCubeBuilder.defaultDimension,
             "inputCubeData": cubeData(for: r),
@@ -398,14 +398,11 @@ enum FilterPipeline {
             img = glow.applyingFilter("CIScreenBlendMode", parameters: [kCIInputBackgroundImageKey: img]).cropped(to: ext)
         }
 
-        // 그레인: 시드에서 정한 위치의 난수 평면을 그레인 크기만큼 확대해 소프트 라이트로 합성
-        if r.grainAmount > 0.001, let noise = CIFilter(name: "CIRandomGenerator")?.outputImage {
-            let size = CGFloat(max(1, r.grainSizePx))
+        // 그레인: 난수 평면을 그레인 크기만큼 확대해 소프트 라이트로 합성
+        if r.grainAmount > 0.001, let noise = grainNoise(r, extent: ext, preview: preview) {
             let a = r.grainAmount
             let c = r.grainChroma
             let grain = noise
-                .transformed(by: CGAffineTransform(translationX: -CGFloat(r.grainOffset.x), y: -CGFloat(r.grainOffset.y))
-                    .concatenating(CGAffineTransform(scaleX: size, y: size)))
                 .cropped(to: ext)
                 .settingAlphaOne(in: ext)
                 .applyingFilter("CIColorMatrix", parameters: [
@@ -419,6 +416,27 @@ enum FilterPipeline {
             img = grain.applyingFilter("CISoftLightBlendMode", parameters: [kCIInputBackgroundImageKey: img]).cropped(to: ext)
         }
         return img
+    }
+
+    /// 그레인 크기로 늘린 난수 평면(ext를 덮는다).
+    /// - 프리뷰: `CIRandomGenerator`를 시드에서 정한 위치부터. 가볍지만 512칸마다 같은 무늬가 되풀이된다.
+    /// - 결과 사진: 시드에서 만든 난수(`GrainNoise`)로 사진 전체를 덮어 되풀이되지 않게 한다.
+    private static func grainNoise(_ r: FilterRecipe, extent ext: CGRect, preview: Bool) -> CIImage? {
+        let size = CGFloat(max(1, r.grainSizePx))
+        let scale = CGAffineTransform(scaleX: size, y: size)
+        if preview {
+            return CIFilter(name: "CIRandomGenerator")?.outputImage?
+                .transformed(by: CGAffineTransform(translationX: -CGFloat(r.grainOffset.x), y: -CGFloat(r.grainOffset.y))
+                    .concatenating(scale))
+        }
+        let w = GrainNoise.cells(covering: Double(ext.width), grainSize: Double(size))
+        let h = GrainNoise.cells(covering: Double(ext.height), grainSize: Double(size))
+        guard w > 0, h > 0 else { return nil }
+        // 색이 아니라 수치이므로 색공간을 지정하지 않는다(CIRandomGenerator와 같이 값 그대로 쓴다).
+        return CIImage(bitmapData: GrainNoise.rgba(width: w, height: h, seed: r.grainSeed), bytesPerRow: w * 4,
+                       size: CGSize(width: w, height: h), format: .RGBA8, colorSpace: nil)
+            .transformed(by: CGAffineTransform(translationX: -1, y: -1).concatenating(scale)
+                .concatenating(CGAffineTransform(translationX: ext.minX, y: ext.minY)))
     }
 
     /// 수동 초점 보조: 경계선을 빨갛게 덧그린다(초점 피킹).

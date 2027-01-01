@@ -182,7 +182,10 @@ public struct FilterRecipe: Equatable {
     public var grainSizePx: Double
     public var grainAmount: Double
     public var grainChroma: Double
+    /// 프리뷰에서 CIRandomGenerator 무늬를 잘라 쓸 위치
     public var grainOffset: Point2
+    /// 결과 사진의 입자 난수 시드(GrainNoise)
+    public var grainSeed: UInt64
     /// 크기 계산 기준이 된 짧은 변(픽셀)
     public var shortSidePx: Double
 
@@ -236,6 +239,7 @@ public struct FilterRecipe: Equatable {
             grainAmount: clamp(film.grainIntensity * PushPull.grainScale(push), 0, 1),
             grainChroma: clamp(film.grainChroma, 0, 1),
             grainOffset: Point2(ox, oy),
+            grainSeed: seed,
             shortSidePx: short
         )
     }
